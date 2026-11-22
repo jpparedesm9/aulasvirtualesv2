@@ -3,22 +3,22 @@ package cloud.aulasvirtuales.lms.certificate.internal;
 /**
  * Enum: Outcome
  *
- * Estado de un participante frente a un tipo de certificado (spec frente C §4).
+ * Status of a participant with respect to a certificate type (spec front C §4).
  */
 public enum Outcome {
-    /** El curso no tiene activo ese tipo. */
+    /** The course does not have that type enabled. */
     NOT_ENABLED,
     /**
-     * Faltan ítems obligatorios, asistencia o que la nota oficial sea definitiva; también una nota definitiva sin nada que cuente
-     * («sin nota», p. ej. todo exonerado): no se toma como un 0 %.
+     * Required items, attendance or a definitive official grade are missing; also a definitive grade with nothing that counts
+     * («no grade», e.g. everything exempted): it is not taken as a 0 %.
      */
     IN_PROGRESS,
-    /** Alguna tarea que cuenta en la nota oficial está entregada y sin calificar. */
+    /** Some assignment that counts toward the official grade has been submitted and not graded. */
     AWAITING_GRADING,
-    /** Cumple lo demás; falta el visto bueno del instructor. */
+    /** Everything else is met; the instructor's approval is missing. */
     AWAITING_ENDORSEMENT,
-    /** La nota oficial es definitiva y no llega al mínimo. */
+    /** The official grade is definitive and does not reach the minimum. */
     NOT_REACHED,
-    /** Cumple. */
+    /** Qualified. */
     QUALIFIED
 }

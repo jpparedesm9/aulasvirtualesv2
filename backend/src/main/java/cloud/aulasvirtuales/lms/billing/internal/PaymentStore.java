@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: PaymentStore
  *
- * Pagos recibidos ({@code billing_payment}, tabla global).
+ * Payments received ({@code billing_payment}, global table).
  */
 @Component
 public class PaymentStore {
@@ -25,15 +25,16 @@ public class PaymentStore {
     /**
      * Class: Payment
      *
-     * Una fila de {@code billing_payment}: {@code kind} es {@code PLATFORM_PLAN}, {@code ADDON_PACK} o {@code MEMBERSHIP}; {@code status} es
-     * {@code COMPLETED} o {@code REFUNDED}; {@code lateCharge} marca el cobro ejecutado después de pedida la baja (spec §4.1.3).
+     * A {@code billing_payment} row: {@code kind} is {@code PLATFORM_PLAN}, {@code ADDON_PACK} or {@code MEMBERSHIP}; {@code status} is
+     * {@code COMPLETED} or {@code REFUNDED}; {@code lateCharge} marks the charge executed after the cancellation was requested (spec
+     * §4.1.3).
      */
     public record Payment(UUID id, UUID tenantId, UUID subscriptionId, String kind, int amountCents, String paypalSaleId, String status, Instant paidAt, Instant refundedAt,
                           boolean lateCharge) {
         /**
          * Function: Payment
          *
-         * Cobro normal (no tardío).
+         * Normal (non-late) charge.
          */
         public Payment(UUID id, UUID tenantId, UUID subscriptionId, String kind, int amountCents, String paypalSaleId, String status, Instant paidAt, Instant refundedAt) {
             this(id, tenantId, subscriptionId, kind, amountCents, paypalSaleId, status, paidAt, refundedAt, false);
@@ -43,14 +44,14 @@ public class PaymentStore {
     /**
      * Class: LateCharge
      *
-     * Cobro tardío aún sin reembolsar (spec §4.1.3).
+     * Late charge not yet refunded (spec §4.1.3).
      */
     public record LateCharge(UUID paymentId, String paypalSaleId) { }
 
     /**
      * Constant: PROVIDER_PAGOPLUX
      *
-     * Valor de {@code billing_payment.provider} de los pagos de PagoPlux (spec 2026-11-18 §4.8).
+     * Value of {@code billing_payment.provider} for PagoPlux payments (spec 2026-11-18 §4.8).
      */
     public static final String PROVIDER_PAGOPLUX = "PAGOPLUX";
 
@@ -67,7 +68,7 @@ public class PaymentStore {
     /**
      * Function: insertIfAbsent
      *
-     * {@code true} si se insertó ahora; un mismo paypal_sale_id nunca entra dos veces (Review Focus 2).
+     * {@code true} if it was inserted now; the same paypal_sale_id never enters twice (Review Focus 2).
      */
     @Transactional
     public boolean insertIfAbsent(Payment p) {
@@ -81,10 +82,10 @@ public class PaymentStore {
     /**
      * Function: insertExternalIfAbsent
      *
-     * Pago de un proveedor sin {@code paypal_sale_id} (PagoPlux): {@code provider} y {@code externalRef} (su id de transacción); el
-     * {@code paypalSaleId} de {@code p} se ignora y queda nulo, así los repasos de PayPal (filtran {@code paypal_sale_id IS NOT NULL}) lo
-     * saltan. {@code true} si se insertó ahora: el índice único parcial {@code (provider, external_ref)} decide, también entre dos
-     * llamadas solapadas (la segunda espera a que la primera termine y no inserta). Se une a la transacción del llamador.
+     * Payment from a provider without {@code paypal_sale_id} (PagoPlux): {@code provider} and {@code externalRef} (its transaction id); the
+     * {@code paypalSaleId} of {@code p} is ignored and left null, so the PayPal sweeps (they filter {@code paypal_sale_id IS NOT NULL})
+     * skip it. {@code true} if it was inserted now: the partial unique index {@code (provider, external_ref)} decides, also between two
+     * overlapping calls (the second waits for the first to finish and does not insert). It joins the caller's transaction.
      */
     @Transactional
     public boolean insertExternalIfAbsent(Payment p, String provider, String externalRef) {
@@ -101,7 +102,7 @@ public class PaymentStore {
     /**
      * Function: idByExternal
      *
-     * Id del pago de ese proveedor con esa referencia externa, si existe.
+     * Id of that provider's payment with that external reference, if it exists.
      */
     @Transactional(readOnly = true)
     public Optional<UUID> idByExternal(String provider, String externalRef) {
@@ -112,7 +113,7 @@ public class PaymentStore {
     /**
      * Function: linkSubscription
      *
-     * Asocia el pago a la suscripción de plan que pagó (tras crearla o extenderla en la misma transacción).
+     * Associates the payment with the plan subscription it paid (after creating or extending it in the same transaction).
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void linkSubscription(UUID paymentId, UUID subscriptionId) {
@@ -146,7 +147,7 @@ public class PaymentStore {
     /**
      * Function: latestOfSubscription
      *
-     * El último cobro (por fecha de pago) de la suscripción de plan indicada, si lo hay. Un cobro tardío no cuenta: no paga ningún periodo.
+     * The latest charge (by payment date) of the given plan subscription, if any. A late charge does not count: it pays no period.
      */
     @Transactional(readOnly = true)
     public Optional<Payment> latestOfSubscription(UUID subscriptionId) {
@@ -157,7 +158,8 @@ public class PaymentStore {
     /**
      * Function: markRefunded
      *
-     * Pasa el pago de COMPLETED a REFUNDED con la hora actual. Devuelve {@code false} si no estaba COMPLETED (ya reembolsado o inexistente).
+     * Moves the payment from COMPLETED to REFUNDED with the current time. Returns {@code false} if it was not COMPLETED (already refunded
+     * or nonexistent).
      */
     @Transactional
     public boolean markRefunded(UUID id) {
@@ -167,8 +169,8 @@ public class PaymentStore {
     /**
      * Function: insertMembershipIfAbsent
      *
-     * Cobro de membresía (cobros B) con sus cargos fijados al vender. {@code true} si se insertó ahora; un mismo paypal_sale_id nunca
-     * entra dos veces. Se une a la transacción del llamador.
+     * Membership charge (B charges) with its fees fixed at sale time. {@code true} if it was inserted now; the same paypal_sale_id never
+     * enters twice. It joins the caller's transaction.
      */
     @Transactional
     public boolean insertMembershipIfAbsent(UUID id, UUID tenantId, UUID memberSubscriptionId, int amountCents, String saleId, Instant paidAt, SaleCharges charges) {
@@ -185,10 +187,10 @@ public class PaymentStore {
     /**
      * Function: insertMembershipExternalIfAbsent
      *
-     * Cobro de membresía de un proveedor sin venta de PayPal (PagoPlux): las columnas de {@link #insertMembershipIfAbsent} más
-     * {@code provider} y {@code external_ref}, con {@code paypal_sale_id} nulo (los repasos de PayPal lo saltan). {@code true} si se insertó
-     * ahora: decide el índice único parcial {@code (provider, external_ref)}, también entre dos llamadas solapadas. Se une a la transacción
-     * del llamador.
+     * Membership charge from a provider without a PayPal sale (PagoPlux): the columns of {@link #insertMembershipIfAbsent} plus
+     * {@code provider} and {@code external_ref}, with a null {@code paypal_sale_id} (the PayPal sweeps skip it). {@code true} if it was
+     * inserted now: the partial unique index {@code (provider, external_ref)} decides, also between two overlapping calls. It joins the
+     * caller's transaction.
      */
     @Transactional
     public boolean insertMembershipExternalIfAbsent(UUID id, UUID tenantId, UUID memberSubscriptionId, int amountCents, String provider, String externalRef,
@@ -209,8 +211,8 @@ public class PaymentStore {
     /**
      * Function: insertLateMembershipIfAbsent
      *
-     * Cobro tardío de membresía (spec §4.1.3): sin cargos (tarifa y comisión nulas) porque no entra en el libro mayor. {@code true} si
-     * se insertó ahora; un mismo paypal_sale_id nunca entra dos veces. Se une a la transacción del llamador.
+     * Late membership charge (spec §4.1.3): without fees (null fee and commission) because it does not enter the ledger. {@code true} if it
+     * was inserted now; the same paypal_sale_id never enters twice. It joins the caller's transaction.
      */
     @Transactional
     public boolean insertLateMembershipIfAbsent(UUID id, UUID tenantId, UUID memberSubscriptionId, int amountCents, String saleId, Instant paidAt) {
@@ -225,8 +227,8 @@ public class PaymentStore {
     /**
      * Function: membershipSalesToVerify
      *
-     * Cobros de membresía (no tardíos) aún COMPLETED pagados desde {@code since}, los más antiguos primero: los que antes se vuelven
-     * retirables (ADR-0122).
+     * Membership charges (non-late) still COMPLETED paid since {@code since}, oldest first: those that become withdrawable first
+     * (ADR-0122).
      */
     @Transactional(readOnly = true)
     public List<Payment> membershipSalesToVerify(Instant since, int limit) {
@@ -239,7 +241,7 @@ public class PaymentStore {
     /**
      * Function: lateChargesToRefund
      *
-     * Cobros tardíos (de cualquier tipo) aún sin reembolsar, los más antiguos primero.
+     * Late charges (of any type) not yet refunded, oldest first.
      */
     @Transactional(readOnly = true)
     public List<LateCharge> lateChargesToRefund(int limit) {
@@ -252,7 +254,7 @@ public class PaymentStore {
     /**
      * Function: lastMembershipSale
      *
-     * El cobro de membresía más reciente de la suscripción de miembro (sin los tardíos), si lo hay.
+     * The most recent membership charge of the member subscription (excluding late ones), if any.
      */
     @Transactional(readOnly = true)
     public Optional<MembershipPayments.LastSale> lastMembershipSale(UUID memberSubscriptionId) {
@@ -270,7 +272,8 @@ public class PaymentStore {
     /**
      * Function: markAdminRefundRequested
      *
-     * Marca el reembolso pedido por la institución (solo la primera vez); la propia actualización bloquea la fila. {@code true} si la marcó ahora.
+     * Marks the refund requested by the institution (only the first time); the update itself locks the row. {@code true} if it was marked
+     * now.
      */
     @Transactional
     public boolean markAdminRefundRequested(UUID paymentId) {
@@ -281,7 +284,7 @@ public class PaymentStore {
     /**
      * Function: charges
      *
-     * Bruto y comisión del pago (0 si la columna es nula: pagos anteriores a la venta neta).
+     * Gross amount and commission of the payment (0 if the column is null: payments that predate the net sale).
      */
     @Transactional(readOnly = true)
     public Optional<MembershipPayments.PaymentCharges> charges(UUID paymentId) {
@@ -292,7 +295,7 @@ public class PaymentStore {
     /**
      * Function: source
      *
-     * Institución, tipo, proveedor y si es un cobro tardío.
+     * Institution, type, provider and whether it is a late charge.
      */
     @Transactional(readOnly = true)
     public Optional<MembershipPayments.PaymentSource> source(UUID paymentId) {
@@ -304,7 +307,7 @@ public class PaymentStore {
     /**
      * Function: membershipPage
      *
-     * Pagos de membresía de la institución, sin los cobros tardíos: nunca entraron en su saldo y se reembolsan enteros.
+     * Membership payments of the institution, excluding late charges: they never entered its balance and are refunded in full.
      */
     @Transactional(readOnly = true)
     public List<MembershipPayments.MembershipPayment> membershipPage(UUID tenantId, int page, int size) {
@@ -326,8 +329,8 @@ public class PaymentStore {
     /**
      * Function: lockForUpdate
      *
-     * Bloquea la fila del pago hasta el fin de la transacción: serializa los reembolsos y reversiones del mismo pago para que el
-     * cálculo de lo que queda por reembolsar y el asiento no se crucen (P3).
+     * Locks the payment row until the end of the transaction: serializes the refunds and reversals of the same payment so that the
+     * computation of what remains to be refunded and the ledger entry do not cross (P3).
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockForUpdate(UUID id) {
@@ -337,8 +340,9 @@ public class PaymentStore {
     /**
      * Function: refundedCents
      *
-     * Centavos ya reembolsados del pago (en positivo): suma de sus asientos {@code REFUND} y {@code REVERSAL}, con referencia o sin ella
-     * (los anteriores a la referencia externa también cuentan). Solo lectura de la tabla; billing no depende del módulo que la escribe.
+     * Cents already refunded of the payment (positive): sum of its {@code REFUND} and {@code REVERSAL} entries, with or without a reference
+     * (those that predate the external reference also count). Read-only access to the table; billing does not depend on the module that
+     * writes it.
      */
     @Transactional(readOnly = true)
     public long refundedCents(UUID paymentId) {

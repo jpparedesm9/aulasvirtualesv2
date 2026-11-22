@@ -5,68 +5,70 @@ import java.util.UUID;
 /**
  * Interface: Entitlements
  *
- * Puerta única del derecho de una institución. Caché de 30 s por institución, invalidada por {@link SubscriptionChanged}.
+ * Single gate for an institution's entitlement. 30 s cache per institution, invalidated by {@link SubscriptionChanged}.
  */
 public interface Entitlements {
     /**
      * Function: current
      *
-     * El derecho vigente de una institución.
+     * The current entitlement of an institution.
      *
      * Parameters:
      *
-     *    tenantId - Institución consultada.
+     *    tenantId - Institution queried.
      */
     Entitlement current(UUID tenantId);
     /**
      * Function: current
      *
-     * La institución del contexto ({@code TenantContext.require()}).
+     * The context's institution ({@code TenantContext.require()}).
      */
     Entitlement current();
     /**
      * Function: requireAi
      *
-     * Puerta de la IA.
+     * AI gate.
      *
      * Throws:
      *
-     *    DomainException - 403 {@code AI_NOT_IN_PLAN} si el plan vigente no incluye IA, o 409 {@code AI_QUOTA_EXCEEDED} si el cupo del mes
-     *    está agotado y los cupos se imponen.
+     *    DomainException - 403 {@code AI_NOT_IN_PLAN} if the current plan does not include AI, or 409 {@code AI_QUOTA_EXCEEDED} if the
+     *    month's allowance is exhausted and allowances are enforced.
      */
     void requireAi();
     /**
      * Function: requireMeetingMinutes
      *
-     * Puerta de las reuniones.
+     * Meetings gate.
      *
      * Throws:
      *
-     *    DomainException - 409 {@code MEETING_QUOTA_EXCEEDED} si no quedan minutos de reunión y los cupos se imponen.
+     *    DomainException - 409 {@code MEETING_QUOTA_EXCEEDED} if no meeting minutes remain and allowances are enforced.
      */
     void requireMeetingMinutes();
     /**
      * Function: requireTranscription
      *
-     * Puerta de la transcripción.
+     * Transcription gate.
      *
      * Parameters:
      *
-     *    seconds - Duración que se quiere transcribir.
+     *    seconds - Duration to be transcribed.
      *
      * Throws:
      *
-     *    DomainException - 409 {@code TRANSCRIPTION_QUOTA_EXCEEDED} si la duración no cabe en el cupo y los cupos se imponen.
+     *    DomainException - 409 {@code TRANSCRIPTION_QUOTA_EXCEEDED} if the duration does not fit in the allowance and allowances are
+     *    enforced.
      */
     void requireTranscription(long seconds);
     /**
      * Function: recordingAllowed
      *
-     * ¿Quedan minutos de grabación? (aviso, no bloqueo: RealtimeKit no pregunta antes de grabar). Siempre {@code true} si no se imponen cupos.
+     * Are there recording minutes left? (a warning, not a block: RealtimeKit does not ask before recording). Always {@code true} if
+     * allowances are not enforced.
      *
      * Parameters:
      *
-     *    tenantId - Institución consultada.
+     *    tenantId - Institution queried.
      */
     boolean recordingAllowed(UUID tenantId);
 }

@@ -5,15 +5,15 @@ import java.util.UUID;
 /**
  * Class: TenantRegistrationResult
  *
- * Resultado de registrar una institución.
+ * Result of registering an institution.
  *
  * Parameters:
  *
- *    tenantId     - Institución creada.
- *    slug         - Identificador normalizado (minúsculas).
- *    loginUrl     - URL de ingreso (HTTPS, subdominio de la plataforma).
- *    customDomain - Instrucciones para verificar el dominio propio, o nulo si no se pidió.
- *    coupon       - Plan concedido por el cupón; nulo si no se envió código o no se pudo canjear (ADR-0102).
+ *    tenantId     - Created institution.
+ *    slug         - Normalized identifier (lowercase).
+ *    loginUrl     - Sign-in URL (HTTPS, platform subdomain).
+ *    customDomain - Instructions to verify the custom domain, or null if none was requested.
+ *    coupon       - Plan granted by the coupon; null if no code was sent or it could not be redeemed (ADR-0102).
  */
 public record TenantRegistrationResult(UUID tenantId, String slug, String loginUrl, CustomDomainInstructions customDomain, RegistrationCoupons.Granted coupon) {
     public TenantRegistrationResult(UUID tenantId, String slug, String loginUrl, CustomDomainInstructions customDomain) {
@@ -22,14 +22,14 @@ public record TenantRegistrationResult(UUID tenantId, String slug, String loginU
     /**
      * Class: CustomDomainInstructions
      *
-     * Registro TXT que la institución debe publicar para verificar su dominio propio.
+     * TXT record that the institution must publish to verify its custom domain.
      *
      * Parameters:
      *
-     *    hostname       - Dominio propio solicitado.
-     *    status         - Estado inicial ({@code PENDING}).
-     *    txtRecordName  - Nombre completo del registro TXT.
-     *    txtRecordValue - Valor que debe contener.
+     *    hostname       - Requested custom domain.
+     *    status         - Initial status ({@code PENDING}).
+     *    txtRecordName  - Fully qualified name of the TXT record.
+     *    txtRecordValue - Value it must contain.
      */
     public record CustomDomainInstructions(String hostname, String status, String txtRecordName, String txtRecordValue) { }
 }

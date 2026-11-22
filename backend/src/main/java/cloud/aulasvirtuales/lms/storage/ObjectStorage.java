@@ -11,10 +11,10 @@ import java.util.Optional;
 /**
  * Interface: ObjectStorage
  *
- * Almacén de objetos S3 compatible (S3 o R2) con la configuración vigente. Opera sobre el bucket principal de la plataforma salvo
- * los métodos que reciben un {@code bucket} explícito (la bandeja de RealtimeKit y otros orígenes de la misma cuenta).
+ * S3-compatible object store (S3 or R2) with the current configuration. It operates on the platform's main bucket except for
+ * the methods that receive an explicit {@code bucket} (RealtimeKit's tray and other origins of the same account).
  *
- * Quien necesite subir archivos de usuario no usa esta interfaz sino {@link Assets}, que además gestiona filas, cuotas y propósito.
+ * Whoever needs to upload user files does not use this interface but {@link Assets}, which also manages rows, quotas and purpose.
  */
 public interface ObjectStorage {
     record ObjectMeta(long sizeBytes, String contentType, String etag) { }
@@ -22,21 +22,21 @@ public interface ObjectStorage {
     /**
      * Constant: DELETE_BATCH
      *
-     * Máximo de claves por llamada a {@code DeleteObjects} (límite de S3 y R2).
+     * Maximum keys per {@code DeleteObjects} call (S3 and R2 limit).
      */
     int DELETE_BATCH = 1000;
 
     /**
      * Function: presignPut
      *
-     * PUT prefirmado con Content-Type y Content-Length firmados (y, si está activado, escritura condicional If-None-Match: *).
+     * Presigned PUT with signed Content-Type and Content-Length (and, if enabled, conditional write If-None-Match: *).
      */
     String presignPut(String key, String contentType, long sizeBytes, Duration ttl);
 
     /**
      * Function: putHeaders
      *
-     * Cabeceras que el cliente debe enviar con el PUT prefirmado (Content-Type y, si está activa, la escritura condicional).
+     * Headers the client must send with the presigned PUT (Content-Type and, if active, the conditional write).
      */
     Map<String, String> putHeaders(String contentType);
 
@@ -45,7 +45,7 @@ public interface ObjectStorage {
     /**
      * Function: presignGet
      *
-     * GET prefirmado que fuerza {@code Content-Disposition} en la respuesta (p. ej. {@code attachment; filename="x.svg"}).
+     * Presigned GET that forces {@code Content-Disposition} in the response (e.g. {@code attachment; filename="x.svg"}).
      */
     String presignGet(String key, Duration ttl, String contentDisposition);
 
@@ -56,50 +56,50 @@ public interface ObjectStorage {
     /**
      * Function: listKeys
      *
-     * Todas las claves del bucket principal que empiezan por {@code prefix}, en el orden del almacén (sigue las páginas de
+     * All the keys of the main bucket that start with {@code prefix}, in the store's order (it follows the pages of
      * {@code ListObjectsV2}).
      *
      * Parameters:
      *
-     *    prefix - Carpeta: no vacía y terminada en {@code /}.
+     *    prefix - Folder: non-empty and ending in {@code /}.
      *
      * Throws:
      *
-     *    IllegalArgumentException si el prefijo no cumple esa forma.
+     *    IllegalArgumentException if the prefix does not have that form.
      */
     List<String> listKeys(String prefix);
 
     /**
      * Function: deleteAll
      *
-     * Borra las claves del bucket principal en lotes de {@link #DELETE_BATCH} ({@code DeleteObjects}); una clave que no existe no es
-     * error. Cualquier fallo, también el de una sola clave dentro de un lote que respondió 200, se propaga; los lotes anteriores
-     * quedan borrados.
+     * Deletes the main bucket's keys in batches of {@link #DELETE_BATCH} ({@code DeleteObjects}); a key that does not exist is not an
+     * error. Any failure, also that of a single key inside a batch that answered 200, is propagated; the previous batches
+     * stay deleted.
      */
     void deleteAll(Collection<String> keys);
 
     /**
      * Function: upload
      *
-     * Sube el fichero local (temporal de trabajo, nunca almacenamiento definitivo) al objeto {@code key}.
+     * Uploads the local file (working temporary, never final storage) to the object {@code key}.
      */
     void upload(String key, String contentType, Path file);
 
     /**
      * Function: download
      *
-     * Descarga el objeto a {@code target}; el fichero no debe existir.
+     * Downloads the object to {@code target}; the file must not exist.
      */
     void download(String key, Path target);
 
     /**
      * Function: read
      *
-     * Flujo de lectura de un objeto del bucket principal (el llamante lo cierra).
+     * Read stream of an object in the main bucket (the caller closes it).
      *
      * Throws:
      *
-     *    MissingObjectException si el objeto no existe; cualquier otro fallo del almacén se propaga tal cual.
+     *    MissingObjectException if the object does not exist; any other store failure is propagated as is.
      */
     InputStream read(String key);
 
@@ -108,7 +108,7 @@ public interface ObjectStorage {
     /**
      * Class: CopyUnsupportedException
      *
-     * El almacenamiento no sabe copiar entre estos buckets en el servidor (p. ej. {@code NotImplemented}): hay que pasar los bytes.
+     * The storage cannot copy between these buckets on the server (e.g. {@code NotImplemented}): the bytes have to be passed through.
      */
     class CopyUnsupportedException extends RuntimeException {
         public CopyUnsupportedException(Throwable cause) { super("copy between buckets not supported", cause); }
@@ -117,7 +117,7 @@ public interface ObjectStorage {
     /**
      * Class: MissingObjectException
      *
-     * El objeto no está en el bucket (p. ej. un respaldo restaurado sin archivos); distinto de un almacén caído o sin permiso.
+     * The object is not in the bucket (e.g. a backup restored without files); different from a store that is down or lacks permission.
      */
     class MissingObjectException extends RuntimeException {
         public MissingObjectException(String key, Throwable cause) { super("object not found: " + key, cause); }
@@ -126,36 +126,36 @@ public interface ObjectStorage {
     /**
      * Function: headObject
      *
-     * HEAD de un objeto de CUALQUIER bucket de la cuenta (p. ej. la bandeja de RealtimeKit); vacío si no existe.
+     * HEAD of an object in ANY bucket of the account (e.g. RealtimeKit's tray); empty if it does not exist.
      */
     Optional<ObjectMeta> headObject(String bucket, String key);
 
     /**
      * Function: copyObject
      *
-     * Copia servidor-a-servidor {@code srcBucket/srcKey} al bucket principal con la clave {@code dstKey} y el tipo dado.
+     * Server-to-server copy of {@code srcBucket/srcKey} to the main bucket with the key {@code dstKey} and the given type.
      *
      * Throws:
      *
-     *    CopyUnsupportedException si el almacenamiento no admite la copia entre buckets.
+     *    CopyUnsupportedException if the storage does not support copying between buckets.
      */
     void copyObject(String srcBucket, String srcKey, String dstKey, String contentType);
 
     /**
      * Function: getObject
      *
-     * Flujo de lectura de un objeto de cualquier bucket (el llamante lo cierra).
+     * Read stream of an object in any bucket (the caller closes it).
      */
     InputStream getObject(String bucket, String key);
 
     /**
      * Function: putStream
      *
-     * Escribe el flujo en el bucket principal sin cargarlo en memoria. Si el flujo falla a medias no queda objeto parcial.
+     * Writes the stream to the main bucket without loading it into memory. If the stream fails midway no partial object is left.
      *
      * Parameters:
      *
-     *    sizeBytes - Longitud del flujo; negativo significa desconocida (subida multiparte).
+     *    sizeBytes - Length of the stream; negative means unknown (multipart upload).
      */
     void putStream(String key, String contentType, InputStream in, long sizeBytes);
 
@@ -164,21 +164,21 @@ public interface ObjectStorage {
     /**
      * Function: headBucket
      *
-     * ¿Existe el bucket y hay acceso a él? Lanza ante cualquier fallo; el llamante decide.
+     * Does the bucket exist and is it accessible? Throws on any failure; the caller decides.
      */
     boolean headBucket(String bucket);
 
     /**
      * Interface: Source
      *
-     * Acceso a un bucket de origen (la bandeja de RealtimeKit). Con {@code accessKey}/{@code secretKey} usa ESAS credenciales (la
-     * bandeja suele tener una clave R2 limitada solo a ese bucket, distinta de la del bucket principal); sin ellas, las del backend.
+     * Access to a source bucket (RealtimeKit's tray). With {@code accessKey}/{@code secretKey} it uses THOSE credentials (the
+     * tray usually has an R2 key limited to just that bucket, different from the main bucket's); without them, the backend's.
      */
     interface Source extends AutoCloseable {
         /**
          * Function: reachable
          *
-         * ¿Existe el bucket y estas credenciales llegan a él? Nunca lanza.
+         * Does the bucket exist and do these credentials reach it? It never throws.
          */
         boolean reachable();
         Optional<ObjectMeta> head(String key);
@@ -187,7 +187,7 @@ public interface ObjectStorage {
         /**
          * Function: canServerSideCopy
          *
-         * Solo es posible la copia servidor-a-servidor si el origen se lee con las mismas credenciales que el destino.
+         * Server-to-server copy is only possible if the source is read with the same credentials as the destination.
          */
         boolean canServerSideCopy();
         String bucket();

@@ -6,25 +6,25 @@ import java.util.UUID;
 /**
  * Interface: PayPalSubscriptionHandler
  *
- * SPI para las suscripciones de PayPal que no son planes de plataforma (membresías, cobros B, R1). La implementa otro módulo;
- * billing la consulta sin depender de él. Todo corre en la hebra del webhook o del repaso, sin transacción abierta salvo
- * {@link #onPaymentReversed}; una excepción hace que el webhook responda 500 y PayPal reintente.
+ * SPI for PayPal subscriptions that are not platform plans (memberships, B charges, R1). It is implemented by another module; billing
+ * queries it without depending on it. Everything runs on the webhook or sweep thread, with no open transaction except
+ * {@link #onPaymentReversed}; an exception makes the webhook answer 500 and PayPal retry.
  */
 public interface PayPalSubscriptionHandler {
 
     /**
      * Class: Sale
      *
-     * Venta ya validada: id, importe en centavos (cabe en int) e instante del cobro. {@code feeCents} es la tarifa de PayPal
-     * ({@code transaction_fee.value}); nula si el evento no la trae válida. {@code paidAtKnown = false}: el evento no traía una fecha
-     * legible y {@code paidAt} es la hora de llegada; esa venta nunca se clasifica como cobro tardío (spec §4.1: se compara la hora del
-     * cobro, nunca la de llegada).
+     * Already validated sale: id, amount in cents (fits in an int) and charge instant. {@code feeCents} is PayPal's fee
+     * ({@code transaction_fee.value}); null if the event does not carry a valid one. {@code paidAtKnown = false}: the event did not carry a
+     * readable date and {@code paidAt} is the arrival time; that sale is never classified as a late charge (spec §4.1: the charge time is
+     * compared, never the arrival time).
      */
     record Sale(String saleId, int amountCents, Instant paidAt, Integer feeCents, boolean paidAtKnown) {
         /**
          * Function: Sale
          *
-         * Venta con la fecha de cobro de PayPal.
+         * Sale with PayPal's charge date.
          */
         public Sale(String saleId, int amountCents, Instant paidAt, Integer feeCents) { this(saleId, amountCents, paidAt, feeCents, true); }
     }
@@ -32,25 +32,24 @@ public interface PayPalSubscriptionHandler {
     /**
      * Class: Event
      *
-     * Evento de una suscripción que billing no conoce. {@code subscriptionId} es el id de PayPal verificado ({@code resource.id} o
-     * {@code billing_agreement_id}), nunca {@code custom_id}. {@code sale} solo en PAYMENT.SALE.COMPLETED y nula si la venta no
-     * traía id o un importe válido.
+     * Event of a subscription that billing does not know. {@code subscriptionId} is the verified PayPal id ({@code resource.id} or
+     * {@code billing_agreement_id}), never {@code custom_id}. {@code sale} only on PAYMENT.SALE.COMPLETED and null if the sale did not
+     * carry an id or a valid amount.
      */
     record Event(String type, String subscriptionId, Sale sale) { }
 
     /**
      * Class: Reversal
      *
-     * Reembolso ({@code REFUND}) o reversión ({@code REVERSAL}) de un pago de membresía; importe positivo en centavos. {@code externalRef}
-     * identifica el reembolso en PayPal (id del reembolso, o id del evento en una reversión): un reenvío con la misma referencia no se
-     * asienta dos veces.
+     * Refund ({@code REFUND}) or reversal ({@code REVERSAL}) of a membership payment; positive amount in cents. {@code externalRef}
+     * identifies the refund in PayPal (refund id, or event id in a reversal): a resend with the same reference is not recorded twice.
      */
     record Reversal(UUID paymentId, UUID tenantId, String kind, long amountCents, String externalRef) { }
 
     /**
      * Class: Result
      *
-     * {@code handled=false}: la suscripción no es de este manejador. {@code note} se guarda junto al evento (null = sin nota).
+     * {@code handled=false}: the subscription does not belong to this handler. {@code note} is stored alongside the event (null = no note).
      */
     record Result(boolean handled, String note) {
         public static final Result NOT_MINE = new Result(false, null);
@@ -60,51 +59,51 @@ public interface PayPalSubscriptionHandler {
     /**
      * Function: onEvent
      *
-     * Atiende un evento de PayPal de una suscripción que billing no conoce.
+     * Handles a PayPal event for a subscription that billing does not know.
      *
      * Parameters:
      *
-     *    event - El evento verificado.
+     *    event - The verified event.
      *
      * Returns:
      *
-     *    {@link Result#NOT_MINE} si la suscripción no es de este manejador, o el desenlace con su nota.
+     *    {@link Result#NOT_MINE} if the subscription does not belong to this handler, or the outcome with its note.
      */
     Result onEvent(Event event);
 
     /**
      * Function: onPaymentReversed
      *
-     * Se llama dentro de la transacción de billing, con la fila del pago bloqueada; después billing marca el pago REFUNDED si lo
-     * reembolsado alcanza el bruto. Debe ser idempotente por {@code externalRef} (PayPal reenvía). Devuelve la nota que se guarda junto
-     * al evento si el manejador no lo asienta ({@code null} = sin nota). Nunca se llama para un cobro tardío ({@code late_charge}, spec
-     * §4.1.3): no entró en el libro mayor, así que billing lo marca REFUNDED sin asentar nada (lo absorbe la plataforma).
+     * Called inside billing's transaction, with the payment row locked; afterwards billing marks the payment REFUNDED if the amount
+     * refunded reaches the gross. It must be idempotent by {@code externalRef} (PayPal resends). Returns the note that is stored alongside
+     * the event if the handler does not record it ({@code null} = no note). Never called for a late charge ({@code late_charge}, spec
+     * §4.1.3): it did not enter the ledger, so billing marks it REFUNDED without recording anything (the platform absorbs it).
      *
      * Parameters:
      *
-     *    reversal - El reembolso o la reversión a asentar.
+     *    reversal - The refund or reversal to record.
      *
      * Returns:
      *
-     *    La nota que se guarda junto al evento si no se asienta, o {@code null}.
+     *    The note stored alongside the event if it is not recorded, or {@code null}.
      */
     String onPaymentReversed(Reversal reversal);
 
     /**
      * Function: sweep
      *
-     * Barrido del repaso programado de billing, bajo su candado de sesión y sin transacción exterior.
+     * Billing's scheduled sweep, under its session lock and without an outer transaction.
      */
     void sweep();
 
     /**
      * Function: retryPendingCancels
      *
-     * Tic rápido de billing (cada 10 minutos por defecto), bajo el mismo candado de sesión que el repaso y sin transacción exterior:
-     * reintenta en PayPal las bajas pedidas que aún no están confirmadas. El fallo de una suscripción no debe abortar el resto, pero
-     * tras 5 caídas seguidas de PayPal ({@link PayPalGateway#outage}) la pasada debe detenerse (el resto espera al siguiente tic): el
-     * candado es compartido. Un rechazo propio de una fila (4xx) se salta sin contar, para que no bloquee a las más nuevas. Los
-     * reembolsos de los cobros tardíos no pasan por aquí: los reintenta billing en el mismo tic (son pagos suyos).
+     * Billing's fast tick (every 10 minutes by default), under the same session lock as the sweep and without an outer transaction: retries
+     * in PayPal the requested cancellations that are not yet confirmed. The failure of one subscription must not abort the rest, but after
+     * 5 consecutive PayPal outages ({@link PayPalGateway#outage}) the pass must stop (the rest waits for the next tick): the lock is
+     * shared. A rejection specific to one row (4xx) is skipped without counting, so it does not block the newer ones. Refunds of late
+     * charges do not go through here: billing retries them in the same tick (they are its own payments).
      */
     void retryPendingCancels();
 }

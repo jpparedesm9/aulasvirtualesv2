@@ -23,10 +23,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: SsoAccountResolver
  *
- * Decide qué cuenta de la institución entra con una identidad verificada de Google o Microsoft (spec §6–§7): un vínculo existente,
- * una cuenta por correo (que se vincula), una cuenta nueva según «quién puede crear cuenta», o un rechazo con su código
- * {@code sso_error}. El bloqueo por intentos de contraseña ni se aplica ni se borra en este camino. No anota {@code last_login_at}:
- * un regreso que nunca se canjea por una sesión no cuenta como ingreso.
+ * Decides which institution account signs in with a verified Google or Microsoft identity (spec §6–§7): an existing link,
+ * an account by email (which gets linked), a new account according to «who can create an account», or a rejection with its
+ * {@code sso_error} code. The password-attempt lockout is neither applied nor cleared on this path. It does not record {@code last_login_at}:
+ * a return that is never redeemed for a session does not count as a sign-in.
  */
 @Service
 public class SsoAccountResolver {
@@ -44,23 +44,24 @@ public class SsoAccountResolver {
     /**
      * Function: resolve
      *
-     * Ejecuta la decisión en una transacción con la institución indicada. Orden: si la institución admite solo dominios declarados y la
-     * identidad no es de uno, rechaza; si ya hay vínculo con esa identidad, entra esa cuenta; si no, busca una cuenta por correo (y la
-     * vincula); si no existe, crea una cuenta salvo que la institución no permita altas. Una cuenta no activa se rechaza.
+     * Runs the decision in a transaction with the given institution. Order: if the institution admits only declared domains and the
+     * identity is not from one, it rejects; if there is already a link with that identity, that account signs in; otherwise it looks for
+     * an account by email (and links it); if none exists, it creates an account unless the institution does not allow sign-ups. An
+     * inactive account is rejected.
      *
      * Parameters:
      *
-     *    tenantId - Institución del flujo.
-     *    id       - Identidad verificada por el proveedor.
-     *    cfg      - Configuración de ingreso de la institución.
+     *    tenantId - Institution of the flow.
+     *    id       - Identity verified by the provider.
+     *    cfg      - Sign-in configuration of the institution.
      *
      * Returns:
      *
-     *    El id de la cuenta que entra.
+     *    The id of the account that signs in.
      *
      * Throws:
      *
-     *    SsoFailure con el aviso que corresponde si ninguna cuenta puede entrar.
+     *    SsoFailure with the appropriate notice if no account can sign in.
      */
     public UUID resolve(UUID tenantId, VerifiedIdentity id, TenantSignInConfig cfg) {
         return TenantContext.runAs(tenantId, () -> tx.execute(st -> resolveInTenant(id, cfg)));
@@ -91,14 +92,14 @@ public class SsoAccountResolver {
         }
         link.markUsed(Instant.now());
         links.save(link);
-        return userId;   // el último ingreso lo anota el canje del pase (SsoService.exchange), no el regreso
+        return userId;   // the last sign-in is recorded by the pass redemption (SsoService.exchange), not by the return
 
     }
 
     /**
      * Function: fromDeclaredDomain
      *
-     * Institución cerrada a dominios: correo declarado y cuenta administrada por la organización (Google: {@code hd} declarado).
+     * Institution closed to domains: declared email and account managed by the organization (Google: declared {@code hd}).
      */
     private static boolean fromDeclaredDomain(VerifiedIdentity id, TenantSignInConfig cfg) {
         if (!id.managed() || !cfg.domains().contains(SignInDomains.domainOf(id.email()))) return false;
@@ -123,14 +124,14 @@ public class SsoAccountResolver {
     /**
      * Function: link
      *
-     * Los índices únicos (proveedor, identificador) y (cuenta, proveedor) frenan la carrera de dos ingresos a la vez.
+     * The unique indexes (provider, identifier) and (account, provider) stop the race between two simultaneous sign-ins.
      */
     private ExternalIdentity link(UUID userId, VerifiedIdentity id) {
         try {
             return links.saveAndFlush(new ExternalIdentity(userId, id.provider(), id.subject(), id.email()));
         } catch (DataIntegrityViolationException e) {
-            // (proveedor, identificador): otro ingreso de la misma persona ganó la carrera, reintentar sirve; (cuenta, proveedor): la
-            // cuenta ya tiene otra identidad de este proveedor
+            // (provider, identifier): another sign-in by the same person won the race, retrying works; (account, provider): the
+            // account already has another identity from this provider
             if (violates(e, "user_external_identity_subject_uq")) throw SsoFailure.failed("concurrent link of the same identity");
             throw new SsoFailure("linked_elsewhere");
         }

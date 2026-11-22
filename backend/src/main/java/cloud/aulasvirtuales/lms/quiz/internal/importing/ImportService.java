@@ -20,23 +20,23 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: ImportService
  *
- * Importar preguntas de Moodle (XML o GIFT) al banco del curso (spec §10), en dos pasos. La vista previa lee el archivo (≤ 10 MiB y
- * ≤ 2000 preguntas: si no, 422 {@code IMPORT_FILE_INVALID}), informa qué se importa, qué se omite y qué se simplifica, y guarda el
- * archivo con un token de 15 minutos de quien la pidió; no escribe nada en el banco. Confirmar vuelve a leer ese archivo y crea las
- * preguntas ({@code origin=IMPORT}), sus categorías (reutiliza las que ya existen por nombre) y sus imágenes. Todo pide
- * {@code course:update} y un curso que admite escrituras. Un token de otra persona, de otro curso o inexistente es 404; vencido, 409
- * {@code CONFLICT} con {@code reason=expired}.
+ * Imports Moodle questions (XML or GIFT) into the course bank (spec §10), in two steps. The preview reads the file (≤ 10 MiB and
+ * ≤ 2000 questions: otherwise 422 {@code IMPORT_FILE_INVALID}), reports what is imported, what is skipped and what is simplified, and
+ * stores the file with a 15-minute token belonging to whoever requested it; it writes nothing to the bank. Confirming re-reads that file
+ * and creates the questions ({@code origin=IMPORT}), their categories (reusing those that already exist by name) and their images.
+ * Everything requires {@code course:update} and a course that accepts writes. A token from another person, from another course or
+ * nonexistent is 404; expired, 409 {@code CONFLICT} with {@code reason=expired}.
  */
 @Service
 public class ImportService {
 
-    /** Tope del archivo (global constraints: «≤ 10 MiB»); el multipart de Spring usa el mismo. */
+    /** File cap (global constraints: "≤ 10 MiB"); Spring's multipart uses the same one. */
     public static final int MAX_BYTES = 10 * 1024 * 1024;
 
     static final String XML = "XML";
     static final String GIFT = "GIFT";
 
-    /** Confirmar una vista previa; {@code targetCategoryId}: la categoría de las preguntas que el archivo no ubica (nulo: «General»). */
+    /** Confirm a preview; {@code targetCategoryId}: the category for the questions the file does not place (null: "General"). */
     public record Confirm(String token, UUID targetCategoryId) { }
 
     public record Imported(int imported, int categoriesCreated) { }
@@ -57,7 +57,7 @@ public class ImportService {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    /** El informe de lo que se importaría y su token. El formato lo deciden la extensión ({@code .xml}, {@code .gift}, {@code .txt}) o el contenido. */
+    /** The report of what would be imported and its token. The format is decided by the extension ({@code .xml}, {@code .gift}, {@code .txt}) or the content. */
     public ImportReport preview(UUID courseId, String filename, byte[] content) {
         UUID me = tx.execute(s -> {
             QuizAccess.Ctx ctx = access.requireEdit(courseId);
@@ -76,17 +76,17 @@ public class ImportService {
     }
 
     /**
-     * Borra las importaciones vencidas de la institución del contexto (reloj de la base) y devuelve cuántas; la tarea periódica del
-     * cuestionario la llama para que el archivo de una vista previa abandonada no se quede en la base.
+     * Deletes the expired imports of the institution in the context (database clock) and returns how many; the quiz periodic task
+     * calls it so that the file of an abandoned preview does not linger in the database.
      */
     public int purgeExpired() {
         return Optional.ofNullable(tx.execute(s -> pending.purgeExpired())).orElse(0);
     }
 
     /**
-     * Crea lo que la vista previa dijo que se importaría. Tres pasos, como la copia del banco: comprobar el token (una transacción),
-     * guardar las imágenes fuera de transacción (con la cuota antes de cada una) y escribir categorías y preguntas y consumir el token
-     * (otra); si la escritura falla, las imágenes guardadas se descartan.
+     * Creates what the preview said would be imported. Three steps, like the bank copy: check the token (one transaction),
+     * store the images outside a transaction (with the quota checked before each one) and write categories and questions and consume
+     * the token (another one); if the write fails, the stored images are discarded.
      */
     public Imported confirm(UUID courseId, Confirm body) {
         UUID target = body == null ? null : body.targetCategoryId();
@@ -114,7 +114,7 @@ public class ImportService {
 
     private Imported write(UUID courseId, UUID token, UUID target, UUID me, List<ImportedQuestion> questions, List<UUID> stored) {
         access.requireEdit(courseId).course().requireWritable();
-        if (!pending.lock(token)) throw notFound();   // otra confirmación del mismo token ya la consumió
+        if (!pending.lock(token)) throw notFound();   // another confirmation of the same token already consumed it
         bank.ensureGeneral(courseId);
         UUID fallback = target != null ? targetCategory(courseId, target) : bank.defaultCategory(courseId).orElseThrow();
         Map<String, UUID> categories = new HashMap<>();
@@ -145,7 +145,7 @@ public class ImportService {
                         .withProperty("errors", List.of(Map.of("field", "targetCategoryId", "reason", "invalid"))));
     }
 
-    /** Extensión conocida, o el contenido: empieza por {@code <} (tras BOM y espacios) ⇒ XML; si no, GIFT. */
+    /** Known extension, or the content: starts with {@code <} (after BOM and whitespace) ⇒ XML; otherwise GIFT. */
     static String detect(String filename, byte[] content) {
         String name = filename == null ? "" : filename.strip().toLowerCase(Locale.ROOT);
         if (name.endsWith(".xml")) return XML;

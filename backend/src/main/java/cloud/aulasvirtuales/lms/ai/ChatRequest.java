@@ -6,18 +6,18 @@ import java.util.List;
 /**
  * Class: ChatRequest
  *
- * Petición de chat.
+ * Chat request.
  *
  * Parameters:
  *
- *    slot        - TEACHER o STUDENT; EMBEDDING se rechaza.
- *    messages    - Mensajes de la conversación (no puede estar vacío).
- *    maxTokens   - {@code null} usa el de la asignación.
- *    temperature - {@code null} usa la de la asignación.
- *    json        - Pide respuesta en JSON.
- *    cacheable   - Solo surte efecto con temperature 0.
- *    maxWait     - {@code null} usa ai.queue.max_wait_ms; {@code Duration.ZERO} significa solo si hay cupo ahora; un trabajo en
- *                  segundo plano pasa un valor largo.
+ *    slot        - TEACHER or STUDENT; EMBEDDING is rejected.
+ *    messages    - Messages of the conversation (cannot be empty).
+ *    maxTokens   - {@code null} uses the one from the assignment.
+ *    temperature - {@code null} uses the one from the assignment.
+ *    json        - Asks for a JSON response.
+ *    cacheable   - Only takes effect with temperature 0.
+ *    maxWait     - {@code null} uses ai.queue.max_wait_ms; {@code Duration.ZERO} means only if there is capacity right now; a
+ *                  background job passes a long value.
  */
 public record ChatRequest(AiSlot slot, List<ChatMessage> messages, Integer maxTokens, Double temperature, boolean json, boolean cacheable,
                           Duration maxWait) {
@@ -31,7 +31,7 @@ public record ChatRequest(AiSlot slot, List<ChatMessage> messages, Integer maxTo
     /**
      * Function: of
      *
-     * Petición con todos los valores por omisión: sin JSON, sin caché y con los parámetros de la asignación.
+     * Request with every default value: no JSON, no cache and with the assignment's parameters.
      */
     public static ChatRequest of(AiSlot slot, List<ChatMessage> messages) { return new ChatRequest(slot, messages, null, null, false, false, null); }
 }

@@ -5,17 +5,17 @@ import type { PublicMembership } from './types';
 /**
  * Function: getPublicMembership
  *
- * Oferta pública del host (o `null` si el backend no responde): la portada y `/unirse` siguen funcionando sin ella. Caché 30 s, salvo con
- * `fresh` (el checkout de `/pagar`, donde el precio del resumen y los medios disponibles no pueden ir atrasados): sin caché.
+ * Public offer of the host (or `null` if the backend does not respond): the home page and `/unirse` keep working without it. Cache 30 s, except with
+ * `fresh` (the `/pagar` checkout, where the summary price and the available methods must not lag behind): no cache.
  *
  * Parameters:
  *
- *    host  - Host de la institución.
- *    fresh - Omite la caché (por defecto `false`).
+ *    host  - Institution host.
+ *    fresh - Skips the cache (`false` by default).
  *
  * Returns:
  *
- *    La oferta o `null` si el backend no responde o devuelve error.
+ *    The offer or `null` if the backend does not respond or returns an error.
  */
 export async function getPublicMembership(host: string, { fresh = false }: { fresh?: boolean } = {}): Promise<PublicMembership | null> {
   try {

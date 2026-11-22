@@ -4,19 +4,19 @@ import { headers } from 'next/headers';
 /**
  * Interface: TenantRequest
  *
- * Contexto de institución de la petición actual, tal como lo fijó el proxy: `host` normalizado, `kind` (`platform` o `tenant`) y el
- * `nonce` de la CSP.
+ * Institution context of the current request, as set by the proxy: normalized `host`, `kind` (`platform` or `tenant`) and the CSP
+ * `nonce`.
  */
 export interface TenantRequest { host: string; kind: 'platform' | 'tenant'; nonce: string }
 
 /**
  * Function: tenantRequest
  *
- * Cabeceras fijadas por src/proxy.ts (`x-tenant-host`, `x-tenant-kind`, `x-nonce`). Solo en Server Components / route handlers.
+ * Headers set by src/proxy.ts (`x-tenant-host`, `x-tenant-kind`, `x-nonce`). Only in Server Components / route handlers.
  *
  * Returns:
  *
- *    <TenantRequest>; si falta una cabecera, `host` y `nonce` son `''` y `kind` es `platform`.
+ *    <TenantRequest>; if a header is missing, `host` and `nonce` are `''` and `kind` is `platform`.
  */
 export async function tenantRequest(): Promise<TenantRequest> {
   const h = await headers();

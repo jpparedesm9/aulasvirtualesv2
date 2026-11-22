@@ -10,10 +10,10 @@ import org.springframework.stereotype.Component;
 /**
  * Class: PagoPluxPackPurpose
  *
- * Propósito {@code PACK} de PagoPlux (spec 2026-11-18 §4.6): paquete de unidades del catálogo ({@code billing_addon_pack}). {@code ref} es el
- * código del paquete. {@code quote} valida que exista y esté activo y fija el precio del catálogo (nunca el del cliente); {@code fulfill}
- * delega en {@link PackService#fulfilExternal}, que asienta el pago y acredita las unidades en una transacción y es idempotente por el id de
- * transacción.
+ * PagoPlux {@code PACK} purpose (spec 2026-11-18 §4.6): pack of units from the catalog ({@code billing_addon_pack}). {@code ref} is the
+ * pack code. {@code quote} validates that it exists and is active and fixes the catalog price (never the client's); {@code fulfill}
+ * delegates to {@link PackService#fulfilExternal}, which records the payment and credits the units in one transaction and is idempotent by
+ * the transaction id.
  */
 @Component
 class PagoPluxPackPurpose implements PaymentPurposeHandler {
@@ -34,7 +34,7 @@ class PagoPluxPackPurpose implements PaymentPurposeHandler {
     /**
      * Function: canonicalRef
      *
-     * El código normalizado como en el checkout de PayPal ({@link PackService#normalizeCode}); si existe lo decide la cotización.
+     * The code normalized as in the PayPal checkout ({@link PackService#normalizeCode}); whether it exists is decided by the quote.
      */
     @Override
     public String canonicalRef(String ref) {
@@ -45,19 +45,19 @@ class PagoPluxPackPurpose implements PaymentPurposeHandler {
     /**
      * Function: quote
      *
-     * Valida que el paquete exista y esté activo y fija el precio del catálogo (nunca el del cliente).
+     * Validates that the pack exists and is active and fixes the catalog price (never the client's).
      *
      * Parameters:
      *
-     *    request - Institución y código del paquete.
+     *    request - Institution and pack code.
      *
      * Returns:
      *
-     *    El precio del paquete en centavos y la descripción del cobro.
+     *    The pack price in cents and the charge description.
      *
      * Throws:
      *
-     *    DomainException - 422 si falta la referencia; {@code PACK_NOT_FOUND} si no existe o está inactivo.
+     *    DomainException - 422 if the reference is missing; {@code PACK_NOT_FOUND} if it does not exist or is inactive.
      */
     @Override
     public Quote quote(QuoteRequest request) {
@@ -69,15 +69,15 @@ class PagoPluxPackPurpose implements PaymentPurposeHandler {
     /**
      * Function: fulfill
      *
-     * Asienta el pago y acredita las unidades con {@link PackService#fulfilExternal}; idempotente por el id de transacción.
+     * Records the payment and credits the units with {@link PackService#fulfilExternal}; idempotent by the transaction id.
      *
      * Parameters:
      *
-     *    paid - Pedido cobrado.
+     *    paid - Charged order.
      *
      * Returns:
      *
-     *    El id del {@code billing_payment}.
+     *    The {@code billing_payment} id.
      */
     @Override
     public UUID fulfill(PaidIntent paid) {

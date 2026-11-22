@@ -30,9 +30,9 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Class: PlatformPagoPluxController
  *
- * Pantalla «PagoPlux» del portal (spec 2026-11-18 §6): mismo patrón que /settings/paypal (secreto en blanco = conservar; el secreto nunca
- * se devuelve), pero sin llamadas a PagoPlux: «probar» solo revisa que la configuración guardada esté completa. Activar PagoPlux exige
- * esa configuración completa y la pimienta del hash de la aplicación.
+ * The portal's «PagoPlux» screen (spec 2026-11-18 §6): same pattern as /settings/paypal (blank secret = keep; the secret is never
+ * returned), but without calls to PagoPlux: «test» only checks that the stored configuration is complete. Activating PagoPlux requires that
+ * complete configuration and the application's hash pepper.
  */
 @RestController
 @RequestMapping("/api/platform/settings/pagoplux")
@@ -40,7 +40,7 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(name = "app.platform.admin-api-enabled", havingValue = "true", matchIfMissing = true)
 public class PlatformPagoPluxController {
 
-    /** Cómo se nombra la pimienta en {@code missing}: no es un ajuste del portal sino una propiedad (variable de entorno) de la aplicación. */
+    /** How the pepper is named in {@code missing}: it is not a portal setting but a property (environment variable) of the application. */
     static final String PEPPER_PROPERTY = "app.pagoplux.hash-pepper";
 
     private final PlatformSettings settings;
@@ -48,7 +48,7 @@ public class PlatformPagoPluxController {
     private final PagoPluxProperties props;
     private final String webhookUrl;
 
-    /** {@code publicApiBaseUrl} es la misma base pública de la API que usa PayPal ({@code app.billing.public-api-base-url}). */
+    /** {@code publicApiBaseUrl} is the same public API base that PayPal uses ({@code app.billing.public-api-base-url}). */
     public PlatformPagoPluxController(PlatformSettings settings, PagoPluxConfigProvider config, PagoPluxProperties props,
                                       @Value("${app.billing.public-api-base-url:}") String publicApiBaseUrl) {
         this.settings = settings;
@@ -66,22 +66,23 @@ public class PlatformPagoPluxController {
 
     @PutMapping
     public PagoPluxView update(@Valid @RequestBody PagoPluxUpdate body) {
-        // quien no es una persona de la plataforma recibe 403 antes de validar nada
+        // whoever is not a platform person receives 403 before anything is validated
         UUID actor = actor();
         Map<String, String> values = body.toValues();
         values.forEach(settings::validate);
-        // se decide con lo que quedaría guardado tras este PUT (no solo con lo ya guardado); si se rechaza, no se escribe nada
+        // it is decided with what would remain stored after this PUT (not only with what is already stored); if rejected, nothing is
+        // written
         if ("true".equals(values.get(SettingKeys.PAGOPLUX_ENABLED))) {
             List<String> missing = missing(config.afterApplying(values));
             if (!missing.isEmpty()) throw new DomainException(ErrorCode.PAGOPLUX_INCOMPLETE).withProperty("missing", missing);
         }
         settings.update(actor, values);
-        // solo claves, nunca valores: el detalle no lleva credenciales
+        // only keys, never values: the detail carries no credentials
         if (!values.isEmpty()) settings.recordAudit(actor, "pagoplux.update", null, "keys=" + String.join(",", new TreeSet<>(values.keySet())));
         return get();
     }
 
-    /** Revisa la configuración guardada; no llama a PagoPlux ni guarda nada. */
+    /** Checks the stored configuration; it does not call PagoPlux or store anything. */
     @PostMapping("/test")
     public PagoPluxTestResult test() {
         UUID actor = actor();
@@ -92,7 +93,7 @@ public class PlatformPagoPluxController {
         return r;
     }
 
-    /** Lo que falta para cobrar: los ajustes del portal (según {@link PagoPluxConfig#missing()}) y la pimienta del hash de la aplicación. */
+    /** What is missing to charge: the portal settings (according to {@link PagoPluxConfig#missing()}) and the application's hash pepper. */
     private List<String> missing(PagoPluxConfig c) {
         List<String> m = new ArrayList<>(c.missing());
         if (!props.hasPepper()) m.add(PEPPER_PROPERTY);
@@ -107,7 +108,7 @@ public class PlatformPagoPluxController {
         return keys;
     }
 
-    /** Defensa en profundidad (como la bandeja): además de PLATFORM_ADMIN, el principal tiene que ser una persona de la plataforma. */
+    /** Defense in depth (like the inbox): besides PLATFORM_ADMIN, the principal must be a platform person. */
     private static UUID actor() {
         AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
         if (p.kind() != AuthenticatedPrincipal.Kind.PLATFORM || p.userId() == null) throw new DomainException(ErrorCode.FORBIDDEN);

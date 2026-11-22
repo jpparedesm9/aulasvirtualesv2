@@ -13,9 +13,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: EnrollmentScheduler
  *
- * Equivalente al cron de matrículas de Moodle (expiraciones y sincronización de cohortes), recorriendo cada institución activa. Cada
- * tick reconcilia las ventanas de fechas y, uno de cada {@code COHORT_SYNC_EVERY_N_TICKS}, también sincroniza las cohortes. El fallo de
- * una institución se registra y no frena a las demás.
+ * Equivalent of Moodle's enrolment cron (expirations and cohort synchronisation), walking every active institution. Each tick
+ * reconciles the date windows and, one in every {@code COHORT_SYNC_EVERY_N_TICKS}, also synchronises the cohorts. The failure of one
+ * institution is logged and does not hold back the others.
  */
 @Component
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)

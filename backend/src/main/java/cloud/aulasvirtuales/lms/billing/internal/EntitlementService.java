@@ -25,13 +25,14 @@ import org.springframework.stereotype.Service;
 /**
  * Class: EntitlementService
  *
- * Derecho derivado de la suscripción vigente (spec A §3; modelo v2 en ADR-0101). PAST_DUE conserva el derecho durante la gracia; vencida,
- * cancelada o sin fila ⇒ plan FREE. El conteo de usuarios activos corre bajo la institución ({@code runAs}) porque {@code app_user} tiene RLS.
+ * Entitlement derived from the current subscription (spec A §3; model v2 in ADR-0101). PAST_DUE keeps the entitlement during the grace
+ * period; expired, cancelled or no row ⇒ FREE plan. The count of active users runs under the institution ({@code runAs}) because
+ * {@code app_user} has RLS.
  *
- * - {@code app.billing.enforce-plan=false}: el plan sigue siendo el real pero no limita nada (sin tope, IA y venta habilitadas).
- * - {@code app.billing.enforce-quotas=false} (por defecto): los cupos mensuales se miden y se muestran pero no cortan nada.
- * - Institución exenta (ADR-0103): todo sin límite, con o sin suscripción; el uso se sigue midiendo.
- * - La venta de cursos está disponible en todos los planes (v2); la comisión al retirar es la del plan.
+ * - {@code app.billing.enforce-plan=false}: the plan is still the real one but limits nothing (no cap, AI and selling enabled).
+ * - {@code app.billing.enforce-quotas=false} (default): monthly allowances are measured and shown but cut nothing.
+ * - Exempt institution (ADR-0103): everything unlimited, with or without a subscription; usage is still measured.
+ * - Course selling is available on all plans (v2); the commission on withdrawal is the plan's.
  */
 @Service
 public class EntitlementService implements Entitlements {
@@ -96,7 +97,7 @@ public class EntitlementService implements Entitlements {
     /**
      * Function: onChanged
      *
-     * Invalida la caché de 30 s de la institución cuando cambia su suscripción.
+     * Invalidates the institution's 30 s cache when its subscription changes.
      */
     @EventListener
     void onChanged(SubscriptionChanged e) { cache.invalidate(e.tenantId()); }
@@ -104,7 +105,7 @@ public class EntitlementService implements Entitlements {
     /**
      * Function: invalidate
      *
-     * Descarta el derecho en caché de la institución para que la próxima consulta lo recalcule.
+     * Discards the institution's cached entitlement so that the next query recomputes it.
      */
     public void invalidate(UUID tenantId) { cache.invalidate(tenantId); }
 
@@ -113,7 +114,7 @@ public class EntitlementService implements Entitlements {
     /**
      * Function: planCommissionPct
      *
-     * Comisión fijada por el plan vigente (nulo = la global); 0 para una institución exenta. Lee en fresco, sin la caché de 30 s.
+     * Commission set by the current plan (null = the global one); 0 for an exempt institution. Reads fresh, without the 30 s cache.
      */
     Integer planCommissionPct(UUID tenantId) {
         if (exemptions.isExempt(tenantId)) return 0;
@@ -123,7 +124,7 @@ public class EntitlementService implements Entitlements {
     /**
      * Function: planLimit
      *
-     * Cupo mensual del plan vigente para un tipo de crédito; nulo = sin límite (también para una institución exenta).
+     * Monthly allowance of the current plan for a credit type; null = no limit (also for an exempt institution).
      */
     Integer planLimit(UUID tenantId, CreditKind kind) {
         if (exemptions.isExempt(tenantId)) return null;
@@ -143,12 +144,14 @@ public class EntitlementService implements Entitlements {
     /**
      * Function: compute
      *
-     * Calcula el derecho de una institución: plan vigente (o FREE), usuarios activos, cupos del mes con sus créditos y comisión. La comisión
-     * es la del plan o, si el plan no fija una, {@code billing.withdrawal_commission_pct}. Una institución exenta recibe todo sin límite.
+     * Computes an institution's entitlement: current plan (or FREE), active users, the month's allowances with their credits, and
+     * commission. The commission is the plan's or, if the plan does not set one, {@code billing.withdrawal_commission_pct}. An exempt
+     * institution receives everything unlimited.
      */
     Entitlement compute(UUID tenantId) {
         Instant now = Instant.now();
-        // Cada llamada al store abre su propia transacción JPA al ser invocada, ya bajo runAs: así la conexión lleva app.tenant_id.
+        // Each call to the store opens its own JPA transaction when invoked, already under runAs: this way the connection carries
+        // app.tenant_id.
         int used = TenantContext.runAs(tenantId, () -> subs.countActiveUsers(tenantId));
         Resolved r = resolvePlan(tenantId, now);
         Plan p = r.plan();
@@ -181,10 +184,10 @@ public class EntitlementService implements Entitlements {
     /**
      * Function: inForce
      *
-     * Vigencia por origen, con tope duro aunque el repaso falle: COUPON y MANUAL (nadie las renueva) solo valen hasta el fin del
-     * periodo; PAYPAL en ACTIVE vale hasta el fin del periodo más la gracia (retraso acotado del aviso de renovación) y, si está
-     * marcada para cancelar al final, solo hasta el fin del periodo. PAST_DUE vale hasta el fin del periodo más la gracia. ACTIVE
-     * sin fin conocido concede; PAST_DUE sin fin no. PENDING, CANCELLED y EXPIRED nunca llegan aquí con derecho.
+     * Validity by origin, with a hard cap even if the sweep fails: COUPON and MANUAL (nobody renews them) are only valid until the end of
+     * the period; PAYPAL in ACTIVE is valid until the end of the period plus the grace (bounded delay of the renewal notice) and, if it is
+     * marked to cancel at the end, only until the end of the period. PAST_DUE is valid until the end of the period plus the grace. ACTIVE
+     * with no known end grants; PAST_DUE with no end does not. PENDING, CANCELLED and EXPIRED never reach here with an entitlement.
      */
     private boolean inForce(SubscriptionStore.Sub s, Instant now) {
         Instant end = s.currentPeriodEnd();

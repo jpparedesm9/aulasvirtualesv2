@@ -7,9 +7,9 @@ import java.util.UUID;
 /**
  * Interface: TenantLookup
  *
- * API pública de consulta de instituciones y de resolución de hosts. Las respuestas se cachean 60 segundos (también las negativas); tras
- * modificar una institución se debe llamar a {@link #evict(UUID)}. Solo resuelven las instituciones ACTIVE (las PENDING y SUSPENDED se
- * tratan como inexistentes), salvo {@link #resolveHostForVerification(String)}.
+ * Public API for institution lookup and host resolution. Responses are cached for 60 seconds (negative ones too); after
+ * modifying an institution {@link #evict(UUID)} must be called. Only ACTIVE institutions resolve (PENDING and SUSPENDED ones are
+ * treated as non-existent), except for {@link #resolveHostForVerification(String)}.
  */
 public interface TenantLookup {
 
@@ -18,7 +18,7 @@ public interface TenantLookup {
      *
      * Returns:
      *
-     *    La institución del {@code TenantContext} actual; vacío si el contexto es de plataforma o no hay ninguno.
+     *    The institution of the current {@code TenantContext}; empty if the context is the platform one or there is none.
      */
     Optional<TenantInfo> current();
 
@@ -27,11 +27,11 @@ public interface TenantLookup {
      *
      * Returns:
      *
-     *    La institución del contexto actual.
+     *    The institution of the current context.
      *
      * Throws:
      *
-     *    DomainException con {@code TENANT_REQUIRED} si no hay institución en el contexto.
+     *    DomainException with {@code TENANT_REQUIRED} if there is no institution in the context.
      */
     TenantInfo require();
 
@@ -40,41 +40,41 @@ public interface TenantLookup {
      *
      * Parameters:
      *
-     *    tenantId - Institución.
+     *    tenantId - Institution.
      *
      * Returns:
      *
-     *    Su información (en cualquier estado), o vacío si no existe.
+     *    Its information (in any state), or empty if it does not exist.
      */
     Optional<TenantInfo> byId(UUID tenantId);
 
     /**
      * Function: resolveHost
      *
-     * Devuelve el tenant cuyo dominio VERIFIED coincide con el host normalizado; vacío si es host de plataforma o desconocido.
+     * Returns the tenant whose VERIFIED domain matches the normalized host; empty if it is a platform host or unknown.
      *
      * Parameters:
      *
-     *    normalizedHost - Host en minúsculas y sin puerto.
+     *    normalizedHost - Host in lowercase and without a port.
      *
      * Returns:
      *
-     *    La institución ACTIVE dueña del host, o vacío.
+     *    The ACTIVE institution that owns the host, or empty.
      */
     Optional<UUID> resolveHost(String normalizedHost);
     /**
      * Function: resolveHostForVerification
      *
-     * Como {@link #resolveHost} pero acepta también las instituciones {@code SUSPENDED} (nunca las {@code PENDING}): solo para la
-     * verificación pública de certificados (spec frente C §10), que sigue funcionando con la institución suspendida. Caché propia.
+     * Like {@link #resolveHost} but it also accepts {@code SUSPENDED} institutions (never {@code PENDING} ones): only for the public
+     * certificate verification (front C spec §10), which keeps working with the suspended institution. Own cache.
      *
      * Parameters:
      *
-     *    normalizedHost - Host en minúsculas y sin puerto.
+     *    normalizedHost - Host in lowercase and without a port.
      *
      * Returns:
      *
-     *    La institución ACTIVE o SUSPENDED dueña del host, o vacío.
+     *    The ACTIVE or SUSPENDED institution that owns the host, or empty.
      */
     Optional<UUID> resolveHostForVerification(String normalizedHost);
     /**
@@ -82,24 +82,24 @@ public interface TenantLookup {
      *
      * Returns:
      *
-     *    Ids de las instituciones activas (para tareas programadas que recorren todos los tenants).
+     *    Ids of the active institutions (for scheduled tasks that walk through all the tenants).
      */
     List<UUID> activeTenantIds();
     /**
      * Function: verifiedCustomHostnames
      *
-     * Hostnames de los dominios propios ({@code CUSTOM}) {@code VERIFIED} de las instituciones activas, de todas (lectura global: la tabla
-     * de dominios no tiene RLS), ordenados y sin duplicados. Los subdominios de la plataforma no entran: ya los cubre el comodín del dominio base.
+     * Hostnames of the {@code VERIFIED} custom domains ({@code CUSTOM}) of the active institutions, of all of them (global read: the domains
+     * table has no RLS), sorted and without duplicates. The platform's subdomains are not included: the base domain's wildcard already covers them.
      */
     List<String> verifiedCustomHostnames();
     /**
      * Function: evict
      *
-     * Descarta la información cacheada del tenant (tras modificar sus ajustes por fuera de la administración habitual).
+     * Discards the tenant's cached information (after modifying its settings outside the usual administration).
      *
      * Parameters:
      *
-     *    tenantId - Institución modificada.
+     *    tenantId - Modified institution.
      */
     void evict(UUID tenantId);
     /**
@@ -107,11 +107,11 @@ public interface TenantLookup {
      *
      * Parameters:
      *
-     *    normalizedHost - Host en minúsculas y sin puerto.
+     *    normalizedHost - Host in lowercase and without a port.
      *
      * Returns:
      *
-     *    true si es uno de los hosts de plataforma configurados ({@code app.tenancy.platform-hosts}), no de una institución.
+     *    true if it is one of the configured platform hosts ({@code app.tenancy.platform-hosts}), not an institution's.
      */
     boolean isPlatformHost(String normalizedHost);
 }

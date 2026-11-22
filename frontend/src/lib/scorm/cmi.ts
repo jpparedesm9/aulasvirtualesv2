@@ -3,9 +3,9 @@ import type { LaunchView, ScoStatus } from './types';
 /**
  * File: scorm/cmi.ts
  *
- * Lo que el aula sabe del CMI de un módulo durante una visita: el del lanzamiento más lo que el módulo guardó después. Sirve para volver a
- * un módulo ya visitado (`navigate`) o recargar la contenedora sin perder lo hecho en esta visita, y para el estado del índice. Imita lo
- * mínimo de `CmiNormalizer.launchCmi` del backend: `session_time` es de solo escritura (no vuelve al módulo) y `entry` se recalcula.
+ * What the classroom knows of a module's CMI during a visit: the launch one plus what the module saved afterwards. It serves to return to
+ * an already visited module (`navigate`) or reload the container without losing what was done in this visit, and for the index status. It imitates the
+ * minimum of the backend's `CmiNormalizer.launchCmi`: `session_time` is write-only (it does not return to the module) and `entry` is recalculated.
  */
 
 type Version = LaunchView['version'];
@@ -16,9 +16,9 @@ const present = (v: string | undefined) => v != null && v.trim() !== '';
 /**
  * Function: mergeCmi
  *
- * El CMI tras aplicar `changes` (solo elementos `cmi.*`), con `entry` como lo calcularía el lanzamiento: `resume` si el módulo salió con
- * `suspend` o, sin salida declarada, si guardó datos de suspensión o ubicación; si no, vacío. Los elementos de solo escritura
- * (`session_time`) no se guardan.
+ * The CMI after applying `changes` (only `cmi.*` elements), with `entry` as the launch would compute it: `resume` if the module exited with
+ * `suspend` or, without a declared exit, if it saved suspend or location data; otherwise empty. Write-only elements
+ * (`session_time`) are not stored.
  */
 export function mergeCmi(version: Version, cmi: Record<string, string>, changes: Record<string, string>): Record<string, string> {
   const out = { ...cmi };
@@ -39,7 +39,7 @@ export function mergeCmi(version: Version, cmi: Record<string, string>, changes:
 /**
  * Function: scoStatus
  *
- * El estado de un módulo que ya guardó algo (nunca `NOT_STARTED`), con el mismo mapeo que el backend.
+ * The status of a module that already saved something (never `NOT_STARTED`), with the same mapping as the backend.
  */
 export function scoStatus(version: Version, cmi: Record<string, string>): ScoStatus {
   if (version === '1.2') {

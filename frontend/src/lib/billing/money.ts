@@ -1,13 +1,13 @@
 /**
  * File: billing/money.ts
  *
- * Conversión entre centavos y dólares para mostrar y leer importes.
+ * Conversion between cents and dollars to display and read amounts.
  */
 
 /**
  * Function: formatUsd
  *
- * Centavos → moneda USD en el idioma de la persona (siempre dos decimales).
+ * Cents → USD currency in the person's language (always two decimals).
  */
 export function formatUsd(cents: number, locale: string): string {
   return new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100);
@@ -16,7 +16,7 @@ export function formatUsd(cents: number, locale: string): string {
 /**
  * Function: monthlyEquivalent
  *
- * Lo que cuesta al mes un plan anual (para mostrar «equivale a X/mes»).
+ * What an annual plan costs per month (to display «equivale a X/mes»).
  */
 export function monthlyEquivalent(annualCents: number): number {
   return Math.round(annualCents / 12);
@@ -25,8 +25,8 @@ export function monthlyEquivalent(annualCents: number): number {
 /**
  * Function: parseUsdToCents
  *
- * Importe en dólares escrito por una persona (con signo opcional, punto o coma, hasta dos decimales) → centavos enteros, sin pasar por
- * coma flotante. `null` si no es un importe válido (hasta 9 dígitos enteros).
+ * Dollar amount typed by a person (with optional sign, point or comma, up to two decimals) → whole cents, without going through
+ * floating point. `null` if it is not a valid amount (up to 9 integer digits).
  */
 export function parseUsdToCents(input: string): number | null {
   const m = /^([+-])?(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(input.trim());

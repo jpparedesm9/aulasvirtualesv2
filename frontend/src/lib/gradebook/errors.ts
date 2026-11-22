@@ -3,20 +3,20 @@ import { isApiError } from '@/lib/api/problem';
 /**
  * File: gradebook/errors.ts
  *
- * Clasificación de los errores del libro de calificaciones y traducción a claves de mensaje bajo `gradebook`.
+ * Classification of the gradebook errors and translation into message keys under `gradebook`.
  */
 
 /**
  * Interface: FieldProblem
  *
- * Un error de validación del libro: `errors:[{field, reason, …}]` (p. ej. `max` en `above_max`).
+ * A gradebook validation error: `errors:[{field, reason, …}]` (e.g. `max` in `above_max`).
  */
 export interface FieldProblem { field: string; reason: string; max?: number; sum?: number }
 
 /**
  * Function: problemOf
  *
- * Las propiedades del problema (RFC 9457) que manda el dominio: `current`, `ungraded`, `weights`, `reason`, `errors`…
+ * The problem properties (RFC 9457) sent by the domain: `current`, `ungraded`, `weights`, `reason`, `errors`…
  */
 export function problemOf(e: unknown): Record<string, unknown> | null {
   return isApiError(e) && e.problem ? (e.problem as unknown as Record<string, unknown>) : null;
@@ -25,7 +25,7 @@ export function problemOf(e: unknown): Record<string, unknown> | null {
 /**
  * Function: fieldProblems
  *
- * Los errores de campo de un 422 (`errors[]`); descarta los que no traen `reason` como texto.
+ * The field errors of a 422 (`errors[]`); it discards those that carry no `reason` as text.
  */
 export function fieldProblems(e: unknown): FieldProblem[] {
   const errors = problemOf(e)?.errors;
@@ -41,7 +41,7 @@ const FILE_REASONS = new Set(['too-large', 'no-header', 'too-many-rows', 'not-ut
 /**
  * Function: errorKey
  *
- * Clave del mensaje bajo `gradebook` (`errors.*`, o `fileErrors.*` para un archivo ilegible); `errors.generic` si no se conoce.
+ * Message key under `gradebook` (`errors.*`, or `fileErrors.*` for an unreadable file); `errors.generic` if unknown.
  */
 export function errorKey(e: unknown): string {
   if (!isApiError(e)) return 'errors.generic';
@@ -55,28 +55,28 @@ export function errorKey(e: unknown): string {
 /**
  * Constant: CELL_REASONS
  *
- * Motivos de una celda con mensaje propio (`gradebook.cellErrors.*`); el resto se muestra como `invalid`.
+ * Reasons for a cell with its own message (`gradebook.cellErrors.*`); the rest are shown as `invalid`.
  */
 const CELL_REASONS = new Set(['network', 'not_a_number', 'too_many_decimals', 'negative', 'above_max', 'not_a_label', 'not_allowed', 'activity_read_only', 'not_gradable']);
 /**
  * Function: cellErrorKey
  *
- * Clave del mensaje de una celda según el motivo (`cellErrors.<motivo>`; `invalid` si no se conoce).
+ * Message key of a cell according to the reason (`cellErrors.<reason>`; `invalid` if unknown).
  */
 export const cellErrorKey = (reason: string) => `cellErrors.${CELL_REASONS.has(reason) ? reason : 'invalid'}`;
 
 /**
  * Function: isTransient
  *
- * Un fallo de red o del servidor (5xx): lo escrito no se pierde, se puede volver a intentar.
+ * A network or server (5xx) failure: what was typed is not lost, it can be retried.
  */
 export const isTransient = (e: unknown) => !isApiError(e) || e.status >= 500;
 
 /**
  * Function: isFinal
  *
- * Errores tras los que una escritura no tiene sentido repetirla tal cual (la celda ya no se puede escribir): bloque cerrado, curso de solo
- * lectura, sin permiso o inexistente.
+ * Errors after which a write makes no sense to repeat as-is (the cell can no longer be written): closed block, read-only
+ * course, no permission or nonexistent.
  */
 const FINAL = new Set(['GRADEBOOK_BLOCK_CLOSED', 'COURSE_READ_ONLY', 'FORBIDDEN', 'NOT_FOUND']);
 export const isFinal = (e: unknown) => isApiError(e) && FINAL.has(e.code);
@@ -84,7 +84,7 @@ export const isFinal = (e: unknown) => isApiError(e) && FINAL.has(e.code);
 /**
  * Function: structureErrorKey
  *
- * Motivos de un 422 de la estructura o de los ajustes con mensaje propio (`gradebook.structure.fieldErrors.*`); el resto, `invalid`.
+ * Reasons of a 422 on the structure or the settings with their own message (`gradebook.structure.fieldErrors.*`); the rest, `invalid`.
  */
 const STRUCTURE_REASONS = new Set([
   'required', 'overlaps_block', 'before_start', 'not_allowed', 'sum_has_categories', 'block_only_under_root', 'too_deep', 'cycle', 'below_existing_grades',
@@ -96,14 +96,14 @@ export const structureErrorKey = (reason: string) => `structure.fieldErrors.${ST
 /**
  * Function: baseField
  *
- * El campo de un error sin su índice: `labels[2]` → `labels`, `weights[0].weight` → `weights`.
+ * The field of an error without its index: `labels[2]` → `labels`, `weights[0].weight` → `weights`.
  */
 export const baseField = (field: string) => field.replace(/\[.*$/, '');
 
 /**
  * Function: problemsByField
  *
- * Los errores de un 422 por campo (sin índice): el primero de cada campo.
+ * The errors of a 422 by field (without index): the first of each field.
  */
 export function problemsByField(e: unknown): Record<string, FieldProblem> {
   const out: Record<string, FieldProblem> = {};
@@ -117,13 +117,13 @@ export function problemsByField(e: unknown): Record<string, FieldProblem> {
 /**
  * Constant: STALE
  *
- * Motivos de un 422 que significan que el árbol cambió por debajo: tras mostrarlos se vuelve a leer la estructura.
+ * Reasons of a 422 that mean the tree changed underneath: after showing them the structure is read again.
  */
 export const STALE = new Set(['missing_child', 'not_a_child', 'not_percent']);
 
 /**
  * Function: isConflict
  *
- * Un conflicto de versión: otra persona cambió la categoría (Ruling 14).
+ * A version conflict: someone else changed the category (Ruling 14).
  */
 export const isConflict = (e: unknown) => isApiError(e) && e.code === 'GRADEBOOK_CONFLICT';

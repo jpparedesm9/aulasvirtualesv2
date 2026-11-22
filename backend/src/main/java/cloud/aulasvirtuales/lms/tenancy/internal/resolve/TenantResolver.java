@@ -29,10 +29,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: TenantResolver
  *
- * Implementación de {@link TenantLookup} con tres cachés de 60 segundos: host a institución (activas), host a institución para la
- * verificación de certificados (activas y suspendidas) e información por institución. Las cachés de host guardan también el "no existe"
- * (con {@code TenantContext.PLATFORM} como centinela). Como pueden tardar hasta 60 s en reflejar un cambio hecho en otra réplica, las
- * modificaciones locales llaman a {@link #evict(UUID)} o, mejor, a {@link #evictAfterCommit(UUID)}.
+ * Implementation of {@link TenantLookup} with three 60-second caches: host to institution (active), host to institution for
+ * certificate verification (active and suspended) and information per institution. The host caches also store "does not exist"
+ * (with {@code TenantContext.PLATFORM} as a sentinel). Since they can take up to 60 s to reflect a change made on another replica, local
+ * modifications call {@link #evict(UUID)} or, better, {@link #evictAfterCommit(UUID)}.
  */
 @Component
 public class TenantResolver implements TenantLookup {
@@ -40,19 +40,19 @@ public class TenantResolver implements TenantLookup {
     private final TenantRepository tenants;
     private final TenantDomainRepository domains;
     private final TenancyProperties props;
-    /** host → tenantId; se guarda TenantContext.PLATFORM como "no existe" para cachear negativos. */
+    /** host -> tenantId; TenantContext.PLATFORM is stored as "does not exist" to cache negatives. */
     private final Cache<String, UUID> hostCache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(60)).maximumSize(50_000).build();
-    /** Como {@code hostCache} pero para la verificación pública (activas y suspendidas): caché aparte para no mezclar los dos criterios. */
+    /** Like {@code hostCache} but for public verification (active and suspended): a separate cache so as not to mix the two criteria. */
     private final Cache<String, UUID> verificationHostCache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(60)).maximumSize(50_000).build();
     private final Cache<UUID, TenantInfo> infoCache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(60)).maximumSize(10_000).build();
 
     /**
-     * Las lecturas con caché abren transacción solo al fallar la caché: anotarlas con {@code @Transactional} tomaba una conexión del
-     * pool (y los {@code set_config} de la RLS) en cada petición aunque la respuesta ya estuviera en memoria. REQUIRED: si el llamador
-     * ya tiene transacción, se une a ella.
+     * Cached reads open a transaction only when the cache misses: annotating them with {@code @Transactional} took a pool connection
+     * (and the RLS {@code set_config} calls) on every request even though the answer was already in memory. REQUIRED: if the caller
+     * already has a transaction, it joins it.
      */
     private final TransactionTemplate readTx;
 
@@ -84,7 +84,7 @@ public class TenantResolver implements TenantLookup {
         return TenantContext.PLATFORM.equals(id) ? Optional.empty() : Optional.of(id);
     }
 
-    /** La institución dueña del host verificado si su estado está entre los admitidos; si no, {@code PLATFORM} («no existe»). */
+    /** The institution that owns the verified host if its status is among the admitted ones; otherwise, {@code PLATFORM} («does not exist»). */
     private UUID tenantOfHost(String host, Set<TenantStatus> admitted) {
         return readTx.execute(status -> domains.findVerifiedByHostname(host)
                 .filter(d -> admitted.contains(d.getTenant().getStatus()))
@@ -133,13 +133,13 @@ public class TenantResolver implements TenantLookup {
     /**
      * Function: evictAfterCommit
      *
-     * Invalida las cachés tras el commit de la transacción en curso (si la hay): evict dentro de la transacción
-     * permitiría a una lectura concurrente volver a cachear el estado anterior antes de que se confirme el cambio. Sin transacción activa las invalida al instante. Descarta todas las cachés de host, no solo
-     * las de la institución.
+     * Invalidates the caches after the current transaction's commit (if there is one): evicting inside the transaction
+     * would allow a concurrent read to cache the previous state again before the change is committed. With no active transaction it invalidates them immediately. It discards all the host caches, not only
+     * the institution's.
      *
      * Parameters:
      *
-     *    tenantId - Institución modificada.
+     *    tenantId - Modified institution.
      */
     public void evictAfterCommit(UUID tenantId) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -155,15 +155,15 @@ public class TenantResolver implements TenantLookup {
     /**
      * Function: toInfo
      *
-     * Proyección directa de la entidad (sin pasar por la caché): útil para responder con estado aún no confirmado.
+     * Direct projection of the entity (without going through the cache): useful to respond with a not-yet-committed state.
      *
      * Parameters:
      *
-     *    t - Entidad de la institución.
+     *    t - Institution entity.
      *
      * Returns:
      *
-     *    Su información, con el dominio primario o, si no hay, el subdominio bajo el dominio base.
+     *    Its information, with the primary domain or, if there is none, the subdomain under the base domain.
      */
     public TenantInfo toInfo(Tenant t) {
         String primary = domains.findByTenantIdOrderByCreatedAt(t.getId()).stream()

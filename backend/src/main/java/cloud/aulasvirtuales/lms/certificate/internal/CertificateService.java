@@ -40,37 +40,37 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: CertificateService
  *
- * Casos de uso del certificado de un curso con sus permisos. Leer la configuración: {@code certificate:issue} o {@code course:update} en
- * el curso; cambiarla: {@code course:update} y el curso escribible (spec frente C §10). «Tu certificado»: solo un estudiante del curso,
- * con cualquier estado de matrícula. Lista de participantes y visto bueno: {@code certificate:issue} en el curso, también con el periodo
- * cerrado (spec §10); un docente restringido a sus paralelos solo ve y marca a los estudiantes que {@link CourseGroups#visibleStudents}
- * le devuelve (sin la excepción de «personal»: Ruling 14).
+ * Use cases of a course's certificate with their permissions. Reading the configuration: {@code certificate:issue} or {@code course:update}
+ * on the course; changing it: {@code course:update} and the course writable (spec front C §10). «Tu certificado»: only a student of the
+ * course, with any enrolment status. Participant list and endorsement: {@code certificate:issue} on the course, also with the period
+ * closed (spec §10); a teacher restricted to their parallels only sees and marks the students that {@link CourseGroups#visibleStudents}
+ * returns for them (without the «staff» exception: Ruling 14).
  */
 @Service
 public class CertificateService {
 
     /**
-     * Configuración para la pantalla de gestión; {@code requiredItems}/{@code requiredAssignments}: obligatorios vivos ahora (todos / las
-     * actividades calificables, tarea o cuestionario: el nombre del campo se conserva por compatibilidad del contrato);
-     * {@code minGradePercent}: la guardada o, si el curso nunca configuró su certificado, la nota mínima del curso (spec frente E §10);
-     * {@code gradedItems}: el libro de calificaciones tiene algún ítem que entra en la nota (lo que exige la aprobación).
+     * Configuration for the management screen; {@code requiredItems}/{@code requiredAssignments}: required ones alive now (all / the
+     * gradable activities, assignment or quiz: the field name is kept for contract compatibility);
+     * {@code minGradePercent}: the stored one or, if the course never configured its certificate, the course's minimum grade (spec front E §10);
+     * {@code gradedItems}: the gradebook has some item that counts toward the grade (what approval requires).
      */
     public record CertificateSettings(boolean participation, boolean approval, Integer minAttendancePercent, int minGradePercent,
                                       boolean requireEndorsement, int requiredItems, int requiredAssignments, boolean canConfigure,
                                       UUID templateId, boolean gradedItems) { }
 
-    /** Lo que envía quien configura; {@code minAttendancePercent} nulo = sin mínimo; {@code templateId} nulo = la plantilla por defecto. */
+    /** What the configuring user sends; null {@code minAttendancePercent} = no minimum; null {@code templateId} = the default template. */
     public record SettingsInput(boolean participation, boolean approval, Integer minAttendancePercent, Integer minGradePercent,
                                 boolean requireEndorsement, UUID templateId) { }
 
-    /** «Tu certificado»: {@link Disabled} si el curso no tiene ningún tipo activo; si no, {@link MyCertificateStatus}. */
+    /** «Tu certificado»: {@link Disabled} if the course has no type enabled; otherwise, {@link MyCertificateStatus}. */
     public sealed interface MyCertificate permits Disabled, MyCertificateStatus { }
 
     public record Disabled(boolean enabled) implements MyCertificate { }
 
     /**
-     * {@code grade}: nula si el curso no tiene la aprobación activa; {@code participationCertificate}/{@code approvalCertificate}: el más
-     * reciente de cada tipo (el vigente o, si no hay, el último revocado), nulo si no tiene ninguno.
+     * {@code grade}: null if the course does not have approval enabled; {@code participationCertificate}/{@code approvalCertificate}: the most
+     * recent of each type (the valid one or, if there is none, the last revoked one), null if there is none.
      */
     public record MyCertificateStatus(boolean enabled, Outcome participation, Outcome approval, int requiredDone, int requiredTotal,
                                       List<PendingItem> pending, AttendanceView attendance, GradeView grade, boolean requireEndorsement,
@@ -82,19 +82,19 @@ public class CertificateService {
     public record AttendanceView(int held, int attended, Integer percent, Integer minPercent) { }
 
     /**
-     * La nota oficial del calificador. {@code percent}: entero truncado, nulo sin nota; {@code ungraded}: entregas sin calificar que
-     * cuentan; {@code awaitingSubmission}: el resto de lo pendiente (tareas sin entregar, celdas manuales publicadas vacías).
+     * The gradebook's official grade. {@code percent}: truncated integer, null with no grade; {@code ungraded}: ungraded submissions that
+     * count; {@code awaitingSubmission}: the rest of what is pending (unsubmitted assignments, published manual cells left empty).
      */
     public record GradeView(Integer percent, int minPercent, int ungraded, int awaitingSubmission) { }
 
-    /** Lista de participantes; {@code restricted}: quien mira solo ve a los de sus paralelos. */
+    /** Participant list; {@code restricted}: the viewer only sees those in their parallels. */
     public record ParticipantsView(boolean restricted, List<ParticipantRow> rows) { }
 
     /**
-     * Un estudiante del curso con su estado. {@code enrolmentStatus}: {@code ACTIVE}, {@code SUSPENDED} o {@code EXPIRED};
-     * {@code grade}: nula si el curso no tiene la aprobación activa; {@code endorsedBy}: nombre de quien dio el visto bueno;
-     * {@code participationCertificate}/{@code approvalCertificate}: el más reciente de cada tipo (el vigente o, si no hay, el último
-     * revocado), nulo si no tiene ninguno.
+     * A student of the course with their status. {@code enrolmentStatus}: {@code ACTIVE}, {@code SUSPENDED} or {@code EXPIRED};
+     * {@code grade}: null if the course does not have approval enabled; {@code endorsedBy}: name of whoever gave the endorsement;
+     * {@code participationCertificate}/{@code approvalCertificate}: the most recent of each type (the valid one or, if there is none, the
+     * last revoked one), null if there is none.
      */
     public record ParticipantRow(UUID userId, String displayName, String username, List<GroupRef> groups, String enrolmentStatus,
                                  int requiredDone, int requiredTotal, AttendanceSummary attendance, GradeSummary grade, boolean endorsed,
@@ -105,7 +105,7 @@ public class CertificateService {
 
     public record GradeSummary(Integer percent, int ungraded, int awaitingSubmission) { }
 
-    /** Valores de {@code state} en la lista; ausente o {@code all} = sin filtro. */
+    /** Values of {@code state} in the list; absent or {@code all} = no filter. */
     private static final Map<String, Outcome> STATE_FILTERS = Map.of("qualified", Outcome.QUALIFIED,
             "awaiting-endorsement", Outcome.AWAITING_ENDORSEMENT, "awaiting-grading", Outcome.AWAITING_GRADING,
             "in-progress", Outcome.IN_PROGRESS, "not-reached", Outcome.NOT_REACHED);
@@ -148,9 +148,9 @@ public class CertificateService {
     /**
      * Function: settings
      *
-     * Configuración del certificado del curso. Exige {@code course:update} o {@code certificate:issue} en el curso (403); {@code canConfigure}
-     * solo para quien edita y con el curso escribible. Un curso sin configuración devuelve la desactivada, con la nota mínima por defecto
-     * ({@link #defaultMinGrade}) tomada de la del curso.
+     * The course's certificate configuration. Requires {@code course:update} or {@code certificate:issue} on the course (403); {@code canConfigure}
+     * only for whoever edits and with the course writable. A course with no configuration returns the disabled one, with the default
+     * minimum grade ({@link #defaultMinGrade}) taken from the course's.
      */
     @Transactional(readOnly = true)
     public CertificateSettings settings(UUID courseId) {
@@ -167,8 +167,8 @@ public class CertificateService {
     /**
      * Function: defaultMinGrade
      *
-     * La nota mínima del curso como mínimo del certificado: hacia arriba al entero (el certificado nunca pide menos que el curso; 65,5 %
-     * ⇒ 66) y dentro de 1..100.
+     * The course's minimum grade as the certificate's minimum: rounded up to the integer (the certificate never asks for less than the course; 65.5 %
+     * ⇒ 66) and within 1..100.
      */
     static int defaultMinGrade(BigDecimal coursePassingPercent) {
         int rounded = coursePassingPercent.setScale(0, RoundingMode.CEILING).min(BigDecimal.valueOf(100)).intValueExact();
@@ -178,7 +178,7 @@ public class CertificateService {
     /**
      * Function: configure
      *
-     * Permiso (403), luego periodo cerrado (409), luego valores (422).
+     * Permission (403), then closed period (409), then values (422).
      */
     @Transactional
     public CertificateSettings configure(UUID courseId, SettingsInput in) {
@@ -192,7 +192,7 @@ public class CertificateService {
         }
         if (in.templateId() != null && templates.find(in.templateId()).isEmpty()) throw new DomainException(ErrorCode.VALIDATION);
         List<RequiredItem> required = completion.requiredLiveItems(courseId, clock.now());
-        // la aprobación lee la nota oficial del libro (spec frente E §10): basta con que algo entre en ella, obligatorio o no
+        // approval reads the gradebook's official grade (spec front E §10): it is enough that something counts toward it, required or not
         boolean graded = gradebook.hasGradedItems(courseId, clock.now());
         if (in.approval() && !graded) throw new DomainException(ErrorCode.CERTIFICATE_NO_GRADED_ITEMS);
         CertificateConfig config = new CertificateConfig(courseId, in.participation(), in.approval(), in.minAttendancePercent(),
@@ -204,7 +204,7 @@ public class CertificateService {
     /**
      * Function: myStatus
      *
-     * 404 si el curso no existe o quien pregunta no es estudiante del curso (con cualquier estado de matrícula).
+     * 404 if the course does not exist or the asker is not a student of the course (with any enrolment status).
      */
     @Transactional(readOnly = true)
     public MyCertificate myStatus(UUID courseId) {
@@ -227,9 +227,9 @@ public class CertificateService {
     /**
      * Function: participants
      *
-     * Estudiantes del curso con cualquier estado de matrícula que quien mira puede ver, con su estado, ordenados por nombre.
-     * {@code group}: ausente = todos, {@code none} = sin paralelo, o el id de un paralelo; {@code state}: ausente o {@code all} = todos,
-     * si no, quienes tienen alguno de los dos tipos en ese estado (otro valor ⇒ 422). Un número fijo de consultas, no una por estudiante.
+     * Students of the course with any enrolment status that the viewer can see, with their status, ordered by name.
+     * {@code group}: absent = all, {@code none} = no parallel, or the id of a parallel; {@code state}: absent or {@code all} = all,
+     * otherwise, those who have either of the two types in that state (any other value ⇒ 422). A fixed number of queries, not one per student.
      */
     @Transactional(readOnly = true)
     public ParticipantsView participants(UUID courseId, String group, String state) {
@@ -283,10 +283,11 @@ public class CertificateService {
     /**
      * Function: endorse
      *
-     * Da o retira el visto bueno a estos estudiantes; devuelve a cuántos les cambió. Todo o nada: si alguno no es estudiante del curso
-     * o quien llama no lo ve, 404 sin tocar a nadie; si el curso exige el visto bueno y alguno ya tiene un certificado vigente del curso,
-     * retirarlo es 409 {@code CERTIFICATE_ENDORSEMENT_LOCKED} (spec §4.2, punto 3), también sin tocar a nadie. No mira el periodo
-     * cerrado (spec §10). Darlo encola a esas personas para la emisión automática; retirarlo, no.
+     * Gives or withdraws the endorsement for these students; returns for how many it changed. All or nothing: if any is not a student of
+     * the course or the caller does not see them, 404 without touching anyone; if the course requires the endorsement and any already has
+     * a valid certificate of the course, withdrawing it is 409 {@code CERTIFICATE_ENDORSEMENT_LOCKED} (spec §4.2, point 3), also without
+     * touching anyone. It does not look at the closed period (spec §10). Giving it queues those people for automatic issuance; withdrawing
+     * it does not.
      */
     @Transactional
     public int endorse(UUID courseId, Collection<UUID> userIds, boolean endorsed) {
@@ -303,7 +304,7 @@ public class CertificateService {
         }
         if (!endorsed) return endorsements.retract(courseId, asked);
         int changed = endorsements.endorse(courseId, asked, me);
-        triggers.endorsed(courseId, asked);   // recibir el visto bueno es un acto sobre la persona (spec §4.6)
+        triggers.endorsed(courseId, asked);   // receiving the endorsement is an act on the person (spec §4.6)
         return changed;
     }
 

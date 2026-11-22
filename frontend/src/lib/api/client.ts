@@ -4,26 +4,26 @@ import { redirectToLogin, refreshOnce } from '@/lib/auth/client';
 /**
  * File: client.ts
  *
- * Cliente HTTP del navegador hacia el BFF (`/bff/...`): JSON por defecto, errores problem+json como <ApiError>, reintento tras 401
- * con refresh single-flight (<refreshOnce>) y salto a /maintenance en un 503 `MAINTENANCE`.
+ * Browser HTTP client towards the BFF (`/bff/...`): JSON by default, problem+json errors as <ApiError>, retry after a 401
+ * with a single-flight refresh (<refreshOnce>) and a jump to /maintenance on a 503 `MAINTENANCE`.
  */
 
 /**
  * Variable: maintenanceRedirected
  *
- * Una sola navegación a /maintenance por carga de página: varias peticiones en vuelo fallan a la vez con el mismo 503.
+ * A single navigation to /maintenance per page load: several in-flight requests fail at once with the same 503.
  */
 let maintenanceRedirected = false;
 /**
  * Constant: REARM_MS
  *
- * Si la navegación se cancela (beforeunload, red), el indicador se rearma pasados unos segundos para no desactivar redirecciones posteriores.
+ * If the navigation is cancelled (beforeunload, network), the flag is re-armed after a few seconds so later redirects are not disabled.
  */
 const REARM_MS = 5_000;
 /**
  * Function: __resetMaintenanceRedirectForTests
  *
- * Solo para tests.
+ * For tests only.
  */
 export function __resetMaintenanceRedirectForTests(): void { maintenanceRedirected = false; }
 
@@ -31,7 +31,7 @@ function redirectToMaintenance(): void {
   if (maintenanceRedirected || location.pathname === '/maintenance') return;
   maintenanceRedirected = true;
   setTimeout(() => { maintenanceRedirected = false; }, REARM_MS);
-  // Navegación completa a propósito: la pantalla es una ruta del servidor y descarta el estado de cliente.
+  // Full navigation on purpose: the screen is a server route and discards client state.
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   location.assign('/maintenance');
 }
@@ -39,36 +39,36 @@ function redirectToMaintenance(): void {
 /**
  * Interface: ApiInit
  *
- * Opciones de <apiFetch>: las de `RequestInit` con `body` libre (objeto → JSON; `FormData` se envía tal cual).
+ * Options of <apiFetch>: those of `RequestInit` with a free-form `body` (object → JSON; `FormData` is sent as is).
  *
  * Properties:
  *
- *    retry         - Con `false` no reintenta tras un 401 (el reintento interno ya lo desactiva).
- *    redirectOn401 - Con `false`, un 401 sin sesión recuperable lanza el error sin llevar a /login (peticiones de segundo plano que no deben interrumpir lo que el usuario hace). Por defecto `true`.
+ *    retry         - With `false` it does not retry after a 401 (the internal retry already disables it).
+ *    redirectOn401 - With `false`, a 401 without a recoverable session throws the error without going to /login (background requests that must not interrupt what the user is doing). Defaults to `true`.
  */
 export interface ApiInit extends Omit<RequestInit, 'body'> {
   body?: unknown;
   retry?: boolean;
-  /** Con `false`, un 401 sin sesión recuperable lanza el error sin llevar a /login (peticiones de segundo plano que no deben interrumpir lo que el usuario hace). Por defecto `true`. */
+  /** With `false`, a 401 without a recoverable session throws the error without going to /login (background requests that must not interrupt what the user is doing). Defaults to `true`. */
   redirectOn401?: boolean;
 }
 
 /**
  * Function: apiFetch
  *
- * fetch al BFF: JSON por defecto, problem+json → ApiError, reintento único tras 401 con refresh single-flight.
+ * fetch to the BFF: JSON by default, problem+json → ApiError, a single retry after a 401 with a single-flight refresh.
  *
- * Solo un 401 con código `TOKEN_INVALID` o `UNAUTHORIZED` dispara el refresh; si falla, redirige a /login (salvo `redirectOn401: false`)
- * y relanza el error. Un 503 `MAINTENANCE` lleva a /maintenance. Las respuestas 202/204 sin cuerpo devuelven `undefined`.
+ * Only a 401 with code `TOKEN_INVALID` or `UNAUTHORIZED` triggers the refresh; if it fails, it redirects to /login (unless `redirectOn401: false`)
+ * and rethrows the error. A 503 `MAINTENANCE` leads to /maintenance. 202/204 responses without a body return `undefined`.
  *
  * Parameters:
  *
- *    path - Ruta bajo `/bff/` (la barra inicial es opcional).
- *    init - Ver <ApiInit>.
+ *    path - Path under `/bff/` (the leading slash is optional).
+ *    init - See <ApiInit>.
  *
  * Returns:
  *
- *    El JSON de la respuesta; lanza <ApiError> si no es ok.
+ *    The response JSON; throws <ApiError> if it is not ok.
  */
 export async function apiFetch<T = unknown>(path: string, init: ApiInit = {}): Promise<T> {
   const { body, retry = true, redirectOn401 = true, headers, ...rest } = init;
@@ -78,7 +78,7 @@ export async function apiFetch<T = unknown>(path: string, init: ApiInit = {}): P
   if (body !== undefined && !isForm) h.set('content-type', 'application/json');
   const res = await fetch(`/bff/${path.replace(/^\/+/, '')}`, { ...rest, headers: h, body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body), credentials: 'same-origin' });
   if (res.ok) {
-    // 202/204 llegan sin cuerpo (p. ej. password-reset/request): vacío → undefined.
+    // 202/204 arrive without a body (e.g. password-reset/request): empty → undefined.
     const text = await res.text();
     return (text ? JSON.parse(text) : undefined) as T;
   }
@@ -95,7 +95,7 @@ export async function apiFetch<T = unknown>(path: string, init: ApiInit = {}): P
 /**
  * Constant: api
  *
- * Atajos de <apiFetch> por método (`get`, `post`, `put`, `patch`, `delete`).
+ * Shortcuts of <apiFetch> per method (`get`, `post`, `put`, `patch`, `delete`).
  */
 export const api = {
   get: <T>(path: string) => apiFetch<T>(path),

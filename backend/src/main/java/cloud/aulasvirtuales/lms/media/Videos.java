@@ -11,129 +11,129 @@ import java.util.UUID;
 /**
  * Interface: Videos
  *
- * API del módulo media: YouTube, Bunny Stream y el servicio de vídeo propio (subida TUS firmada, subida directa a bucket, cuota de
- * vídeo y borrado remoto). Los vídeos S3 los registra este módulo pero su URL la firma {@link cloud.aulasvirtuales.lms.storage.Assets}.
+ * API of the media module: YouTube, Bunny Stream and the in-house video service (signed TUS upload, direct upload to a bucket, video
+ * quota and remote deletion). S3 videos are registered by this module but their URL is signed by {@link cloud.aulasvirtuales.lms.storage.Assets}.
  *
- * Los métodos que llaman a un proveedor externo (crear, completar, refrescar) se ejecutan sin transacción: no se retiene una conexión
- * mientras se espera a la API remota.
+ * The methods that call an external provider (create, complete, refresh) run without a transaction: no connection is held
+ * while waiting for the remote API.
  */
 public interface Videos {
 
     /**
      * Function: parseYouTube
      *
-     * Valida el enlace (hosts youtube.com, www., m., youtu.be; id de 11 caracteres).
+     * Validates the link (hosts youtube.com, www., m., youtu.be; 11-character id).
      *
      * Parameters:
      *
-     *    url - Enlace pegado por el docente.
+     *    url - Link pasted by the teacher.
      *
      * Throws:
      *
-     *    422 LINK_INVALID si no es un enlace de YouTube válido.
+     *    422 LINK_INVALID if it is not a valid YouTube link.
      */
     YouTubeLink parseYouTube(String url);
 
     /**
      * Function: youTubeTitle
      *
-     * Título por oEmbed (sin transacción, 3 s como máximo) o {@code "Vídeo de YouTube"} si no se puede obtener.
+     * Title via oEmbed (without a transaction, 3 s at most) or {@code "Vídeo de YouTube"} if it cannot be obtained.
      */
     String youTubeTitle(YouTubeLink link);
 
     /**
      * Function: createYouTube
      *
-     * Registra un vídeo de YouTube (READY, sin cuota). Título en blanco = título por defecto.
+     * Registers a YouTube video (READY, no quota). Blank title = default title.
      */
     VideoView createYouTube(YouTubeLink link, String title, UUID createdBy);
 
     /**
      * Function: find
      *
-     * Vista de un vídeo de la institución actual; vacío si no existe.
+     * View of a video of the current institution; empty if it does not exist.
      */
     Optional<VideoView> find(UUID videoId);
 
     /**
      * Function: findByAsset
      *
-     * El vídeo S3 que usa ese asset (a lo sumo uno: índice único {@code media_video_asset_uq}); vacío si ninguno.
+     * The S3 video that uses that asset (at most one: unique index {@code media_video_asset_uq}); empty if none.
      */
     Optional<VideoView> findByAsset(UUID assetId);
 
     /**
      * Function: findAll
      *
-     * Vistas de varios vídeos por id, en un mapa.
+     * Views of several videos by id, in a map.
      */
     Map<UUID, VideoView> findAll(Collection<UUID> videoIds);
 
     /**
      * Function: delete
      *
-     * Borra el registro; si es de Bunny o del servicio de vídeo, encola el borrado remoto en la misma transacción (no espera al
-     * proveedor).
+     * Deletes the record; if it is a Bunny or video service one, it enqueues the remote deletion in the same transaction (it does not wait for the
+     * provider).
      */
     void delete(UUID videoId);
 
     /**
      * Function: bunnyConfigured
      *
-     * ¿Hay biblioteca y clave API de Bunny? Sin ellas los docentes siguen con archivos, enlaces y YouTube.
+     * Is there a Bunny library and API key? Without them teachers continue with files, links and YouTube.
      */
     boolean bunnyConfigured();
 
     /**
      * Function: videoServiceConfigured
      *
-     * ¿Está configurado el servicio de vídeo (URL, proyecto, clave y secretos)? Sin él, VIDEO_SERVICE no es un destino posible.
+     * Is the video service configured (URL, project, key and secrets)? Without it, VIDEO_SERVICE is not a possible destination.
      */
     boolean videoServiceConfigured();
 
     /**
      * Function: createRemote
      *
-     * Crea el vídeo en Bunny (y la colección de la institución si aún no existe). Sin transacción.
+     * Creates the video in Bunny (and the institution's collection if it does not exist yet). Without a transaction.
      *
      * Throws:
      *
-     *    409 MEDIA_NOT_CONFIGURED si Bunny no está configurado; 502 MEDIA_PROVIDER_ERROR si el proveedor falla.
+     *    409 MEDIA_NOT_CONFIGURED if Bunny is not configured; 502 MEDIA_PROVIDER_ERROR if the provider fails.
      */
     RemoteVideo createRemote(String title);
 
     /**
      * Function: registerBunny
      *
-     * Registra un vídeo ya creado en Bunny (CREATED) reservando {@code declaredBytes} de cuota hasta que Bunny dé su tamaño real.
+     * Registers a video already created in Bunny (CREATED), reserving {@code declaredBytes} of quota until Bunny gives its real size.
      */
     VideoView registerBunny(RemoteVideo remote, String title, long declaredBytes, UUID createdBy);
 
     /**
      * Function: signUpload
      *
-     * Firma TUS de 24 h (también para renovar).
+     * 24 h TUS signature (also to renew).
      *
      * Throws:
      *
-     *    404 si no es un vídeo de Bunny de la institución; 409 si ya no espera subida.
+     *    404 if it is not a Bunny video of the institution; 409 if it no longer awaits upload.
      */
     TusUpload signUpload(UUID videoId);
 
     /**
      * Function: discardRemote
      *
-     * Encola el borrado en Bunny de un vídeo que no llegó a registrarse; nunca bloquea.
+     * Enqueues the deletion in Bunny of a video that never got registered; it never blocks.
      */
     void discardRemote(RemoteVideo remote);
 
     /**
      * Function: createRemoteUpload
      *
-     * Crea el vídeo en el servicio de vídeo con subida directa ({@code POST /v1/videos}, spec VIDEO_SERVICE 2.2). Sin transacción.
+     * Creates the video in the video service with direct upload ({@code POST /v1/videos}, spec VIDEO_SERVICE 2.2). Without a transaction.
      *
-     * {@code externalId} = {@code videoId} (será {@code media_video.id}) y {@code collection} = institución. Pide análisis si está
-     * activado y, si el servicio lo rechaza (403/501), repite una vez sin él. {@code contentType} ya viene en minúsculas.
+     * {@code externalId} = {@code videoId} (it will be {@code media_video.id}) and {@code collection} = institution. It requests analysis if it is
+     * enabled and, if the service rejects it (403/501), repeats once without it. {@code contentType} already arrives in lowercase.
      *
      * Throws:
      *
@@ -145,48 +145,48 @@ public interface Videos {
     /**
      * Function: registerVideoService
      *
-     * Registra (CREATED) un vídeo ya creado en el servicio, con el id que se le dio al crearlo, reservando {@code declaredBytes} de
-     * cuota.
+     * Registers (CREATED) a video already created in the service, with the id it was given on creation, reserving {@code declaredBytes} of
+     * quota.
      */
     VideoView registerVideoService(UUID videoId, RemoteUpload remote, String title, long declaredBytes, UUID createdBy);
 
     /**
      * Function: discardRemoteUpload
      *
-     * Borra en el servicio (con sus archivos) un vídeo que no llegó a registrarse. Sin transacción; de mejor esfuerzo: nunca lanza.
+     * Deletes in the service (with its files) a video that never got registered. Without a transaction; best effort: it never throws.
      */
     void discardRemoteUpload(RemoteUpload remote);
 
     /**
      * Function: completeVideoServiceUpload
      *
-     * Cierra la subida en el servicio (sin transacción durante la llamada) y aplica el resultado bajo bloqueo de la fila: 202/200 pasan
-     * a PROCESSING/READY; los fallos finales (tamaño, caducidad, sin reserva, 404) pasan a FAILED con el código del servicio. Avisa
-     * con {@link VideoStatusChanged} si el estado cambia.
+     * Closes the upload in the service (no transaction during the call) and applies the result under a row lock: 202/200 move
+     * to PROCESSING/READY; final failures (size, expiry, no reservation, 404) move to FAILED with the service's code. It notifies
+     * with {@link VideoStatusChanged} if the state changes.
      *
      * Throws:
      *
-     *    404 si no es un vídeo VIDEO_SERVICE de la institución; 409 VIDEO_UPLOAD_NOT_VISIBLE si el objeto aún no está en el bucket
-     *    (sin cambios); 502 MEDIA_PROVIDER_ERROR si falla la configuración o la capacidad del servicio (sin cambios).
+     *    404 if it is not a VIDEO_SERVICE video of the institution; 409 VIDEO_UPLOAD_NOT_VISIBLE if the object is not yet in the bucket
+     *    (no changes); 502 MEDIA_PROVIDER_ERROR if the service's configuration or capacity check fails (no changes).
      */
     VideoView completeVideoServiceUpload(UUID videoId, Integer durationSeconds);
 
     /**
      * Function: renewVideoServiceUpload
      *
-     * URL de subida nueva para el mismo objeto (la reserva no cambia).
+     * New upload URL for the same object (the reservation does not change).
      *
      * Throws:
      *
-     *    404 si no es un vídeo VIDEO_SERVICE de la institución; 409 VIDEO_UPLOAD_NOT_PENDING si ya no espera subida; 410
-     *    VIDEO_UPLOAD_EXPIRED (y queda FAILED) si la reserva caducó.
+     *    404 if it is not a VIDEO_SERVICE video of the institution; 409 VIDEO_UPLOAD_NOT_PENDING if it no longer awaits upload; 410
+     *    VIDEO_UPLOAD_EXPIRED (and it ends up FAILED) if the reservation expired.
      */
     UploadGrant renewVideoServiceUpload(UUID videoId);
 
     /**
      * Function: videoBytesInUse
      *
-     * Bytes de vídeo de la institución actual (S3 + Bunny): real de los READY + declarado de los pendientes (S3: solo las últimas
+     * Video bytes of the current institution (S3 + Bunny): actual for the READY ones + declared for the pending ones (S3: only the last
      * 24 h).
      */
     long videoBytesInUse();
@@ -194,114 +194,114 @@ public interface Videos {
     /**
      * Function: registerS3
      *
-     * Registra un vídeo que el navegador sube directo a S3/R2 (CREATED) reservando {@code declaredBytes} de cuota durante 24 h.
+     * Registers a video that the browser uploads straight to S3/R2 (CREATED), reserving {@code declaredBytes} of quota for 24 h.
      */
     VideoView registerS3(UUID assetId, String title, long declaredBytes, UUID createdBy);
 
     /**
      * Function: markS3Ready
      *
-     * El objeto ya está en S3 con su tamaño comprobado: pasa a READY al instante. Avisa con {@link VideoStatusChanged} si el estado
-     * cambia.
+     * The object is already in S3 with its size verified: it moves to READY immediately. It notifies with {@link VideoStatusChanged} if the
+     * state changes.
      *
      * Parameters:
      *
-     *    durationSeconds - Opcional; duración leída en el navegador al preparar el vídeo.
+     *    durationSeconds - Optional; duration read in the browser when preparing the video.
      *
      * Throws:
      *
-     *    404 si no es un vídeo S3 de la institución.
+     *    404 if it is not an S3 video of the institution.
      */
     VideoView markS3Ready(UUID videoId, long sizeBytes, Integer durationSeconds);
 
     /**
      * Function: staleS3Uploads
      *
-     * Vídeos S3 aún CREATED creados antes de {@code before} (subidas nunca completadas).
+     * S3 videos still CREATED that were created before {@code before} (uploads never completed).
      */
     List<UUID> staleS3Uploads(Instant before);
 
     /**
      * Function: staleUploads
      *
-     * Subidas abandonadas creadas antes de {@code before}, de los proveedores configurados: Bunny CREATED/UPLOADING; servicio de vídeo
-     * CREATED o FAILED por reserva caducada.
+     * Abandoned uploads created before {@code before}, from the configured providers: Bunny CREATED/UPLOADING; video service
+     * CREATED or FAILED due to an expired reservation.
      */
     List<UUID> staleUploads(Instant before);
 
     /**
      * Function: confirmAbandoned
      *
-     * Antes de limpiar subidas abandonadas: relee cada candidato en su proveedor ({@link #refreshFromProvider}, sin transacción) y
-     * devuelve los que Bunny sigue viendo en CREATED/UPLOADING o ya no conoce (404), y los que el servicio de vídeo da por fallidos o
-     * borrados por la subida (o no conoce). Si la API no responde, el candidato se omite.
+     * Before cleaning up abandoned uploads: rereads each candidate at its provider ({@link #refreshFromProvider}, without a transaction) and
+     * returns those that Bunny still sees as CREATED/UPLOADING or no longer knows (404), and those that the video service reports as failed or
+     * deleted by the upload (or does not know). If the API does not respond, the candidate is skipped.
      */
     Set<UUID> confirmAbandoned(Collection<UUID> candidates);
 
     /**
      * Function: lockAbandoned
      *
-     * Con el curso ya bloqueado: bloquea la fila si sigue abandonada (CREATED/UPLOADING o FAILED por 404).
+     * With the course already locked: locks the row if it is still abandoned (CREATED/UPLOADING or FAILED due to 404).
      *
      * Returns:
      *
-     *    {@code false} si se conserva.
+     *    {@code false} if it is kept.
      */
     boolean lockAbandoned(UUID videoId);
 
     /**
      * Function: deleteAbandoned
      *
-     * DELETE condicional de un vídeo abandonado (tras quitar sus ítems) y borrado remoto encolado.
+     * Conditional DELETE of an abandoned video (after removing its items) and remote deletion enqueued.
      *
      * Returns:
      *
-     *    {@code false} si ya no estaba abandonado.
+     *    {@code false} if it was no longer abandoned.
      */
     boolean deleteAbandoned(UUID videoId);
 
     /**
      * Function: refreshFromProvider
      *
-     * Relee el estado en la API de su proveedor, Bunny o servicio de vídeo (sin transacción durante la llamada), y publica
-     * {@link VideoStatusChanged} si cambió. Solo cuenta el estado de la API; 404 pasa a FAILED ({@code bunny-not-found} /
-     * {@code remote-not-found}). Un vídeo READY nunca se degrada.
+     * Rereads the state in its provider's API, Bunny or video service (without a transaction during the call), and publishes
+     * {@link VideoStatusChanged} if it changed. Only the API's state counts; 404 moves to FAILED ({@code bunny-not-found} /
+     * {@code remote-not-found}). A READY video is never downgraded.
      *
      * Returns:
      *
-     *    Vacío si su proveedor no está configurado, el vídeo no es remoto o la API no respondió.
+     *    Empty if its provider is not configured, the video is not remote or the API did not respond.
      */
     Optional<VideoView> refreshFromProvider(UUID videoId);
 
     /**
      * Function: requestAnalysis
      *
-     * Pide (o repite, con {@code reanalyze}) el análisis del vídeo en el servicio de vídeo. Guarda el arev y el estado devueltos; el
-     * sondeo y el webhook siguen desde ahí.
+     * Requests (or repeats, with {@code reanalyze}) the video's analysis in the video service. It stores the arev and the state returned; the
+     * polling and the webhook continue from there.
      *
      * Throws:
      *
-     *    VIDEO_NOT_READY si el vídeo no es VIDEO_SERVICE o no está en READY.
+     *    VIDEO_NOT_READY if the video is not VIDEO_SERVICE or is not READY.
      */
     AnalysisRequested requestAnalysis(UUID videoId, boolean reanalyze);
 
     /**
      * Function: playbackUrl
      *
-     * URL de reproducción según el proveedor: Bunny firmada 15 min (409 VIDEO_NOT_READY / MEDIA_NOT_CONFIGURED), YouTube sin cookies o
-     * el servicio de vídeo (PROCESSING o READY, token local, sin llamada HTTP). Un vídeo S3 da 404: su URL la firma {@code material}
-     * con {@code Assets}.
+     * Playback URL according to the provider: Bunny signed for 15 min (409 VIDEO_NOT_READY / MEDIA_NOT_CONFIGURED), YouTube without cookies or
+     * the video service (PROCESSING or READY, local token, no HTTP call). An S3 video gives 404: its URL is signed by {@code material}
+     * with {@code Assets}.
      */
     PlaybackUrl playbackUrl(UUID videoId);
 
     /**
      * Function: posterUrls
      *
-     * URL firmada del {@code poster.jpg} de cada vídeo del servicio en READY (el resto se omite: otros proveedores, otros estados, ids
-     * desconocidos). Firma local, sin llamada de red y con una sola lectura de la configuración; servicio sin configurar devuelve
-     * vacío. La URL es estable dentro de una hora (caduca a la hora siguiente más {@code poster-validity}).
+     * Signed URL of the {@code poster.jpg} of each video of the service that is READY (the rest are omitted: other providers, other states, unknown
+     * ids). Local signature, no network call and a single read of the configuration; an unconfigured service returns
+     * empty. The URL is stable within an hour (it expires the following hour plus {@code poster-validity}).
      *
-     * El token autoriza todos los recursos del vídeo: quien llama decide a quién se lo entrega y no debe registrarlo.
+     * The token authorizes all the video's resources: whoever calls decides who it is handed to and must not log it.
      */
     Map<UUID, String> posterUrls(Collection<UUID> videoIds);
 }

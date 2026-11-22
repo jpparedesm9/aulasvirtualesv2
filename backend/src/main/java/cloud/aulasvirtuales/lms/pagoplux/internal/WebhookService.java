@@ -30,45 +30,45 @@ import tools.jackson.databind.ObjectReader;
 /**
  * Class: WebhookService
  *
- * Webhook de PagoPlux (spec §4.3 y §5): autentica con Basic Auth, valida el cuerpo, guarda el aviso (idempotente por
- * {@code (id_transaccion, state)}) y se lo pasa a {@link SettlementService} (también un aviso repetido cuya primera entrega no llegó a
- * cerrarse). Devuelve el código HTTP a responder: 401 sin credencial válida (cuenta contra el cupo de rechazos por IP), 200 aviso aceptado
- * o repetido, y también 200 para un aviso autenticado con un cuerpo inaceptable, que va a cuarentena (R1 de la ola 1:
- * {@code pagoplux_rejected_notice}, sin el cuerpo, con los nombres de los campos que fallan en el log), salvo si su {@code state} legible es
- * {@code PAGADO}: entonces la fila de cuarentena se guarda y se responde 500 (Ruling 6) para que PagoPlux reintente y un arreglo del analizador
- * recupere el pago solo; 500 también si falla algo recuperable
- * (PagoPlux reintenta), también si no se pueden leer los ajustes (credenciales sin configurar es 401; base caída es 500). Un
- * {@code id_transaccion} o un {@code state} desmesurados no llegan al índice único: el aviso va a cuarentena. Responde con independencia de
- * {@code pagoplux.enabled} (un pago en curso al apagar el interruptor debe quedar registrado) siempre que las credenciales del webhook estén
- * configuradas. No es transaccional: cada escritura del almacén es una transacción corta. Nunca registra el cuerpo, las
- * cabeceras ni la identificación o el nombre del pagador, y no guarda ni uno ni otro en claro (de la identificación solo su HMAC).
+ * PagoPlux webhook (spec §4.3 and §5): authenticates with Basic Auth, validates the body, stores the notice (idempotent by
+ * {@code (id_transaccion, state)}) and passes it to {@link SettlementService} (also a repeated notice whose first delivery did not get
+ * closed). It returns the HTTP code to answer with: 401 without a valid credential (counts against the per-IP rejection quota), 200 notice
+ * accepted or repeated, and also 200 for an authenticated notice with an unacceptable body, which goes to quarantine (R1 of wave 1:
+ * {@code pagoplux_rejected_notice}, without the body, with the names of the failing fields in the log), except if its readable
+ * {@code state} is {@code PAGADO}: then the quarantine row is stored and 500 is answered (Ruling 6) so that PagoPlux retries and a fix of
+ * the parser recovers the payment on its own; 500 also if something recoverable fails (PagoPlux retries), also if the settings cannot be
+ * read (credentials not configured is 401; database down is 500). An oversized {@code id_transaccion} or {@code state} does not reach the
+ * unique index: the notice goes to quarantine. It answers regardless of {@code pagoplux.enabled} (a payment in progress when the switch is
+ * turned off must be recorded) as long as the webhook credentials are configured. It is not transactional: each store write is a short
+ * transaction. It never logs the body, the headers or the payer's identification or name, and stores neither in plain text (of the
+ * identification only its HMAC).
  */
 @Service
 public class WebhookService {
 
     private static final Logger log = LoggerFactory.getLogger(WebhookService.class);
-    /** Tope del cuerpo en bytes (spec §5); el controlador lee a lo sumo uno más para saber si se pasó. */
+    /** Body cap in bytes (spec §5); the controller reads at most one more to know whether it was exceeded. */
     public static final int MAX_BODY = 16 * 1024;
     /**
-     * Tope del {@code state} (sin espacios alrededor) que se guarda en {@code pagoplux_event}: uno más largo no llega a su índice único
-     * {@code (transaction_id, state)} (un valor desmesurado daría 500 en bucle) y el aviso va a cuarentena. Los estados reales son palabras
-     * cortas ({@code PAGADO}, {@code ANULADO}…).
+     * Cap of the {@code state} (without surrounding spaces) stored in {@code pagoplux_event}: a longer one does not reach its unique index
+     * {@code (transaction_id, state)} (an oversized value would give 500 in a loop) and the notice goes to quarantine. Real states are
+     * short words ({@code PAGADO}, {@code ANULADO}…).
      */
     public static final int MAX_STATE = 64;
-    /** Cabeceras donde se acepta la credencial: el manual de PagoPlux es ambiguo (el ejemplo dice {@code Authentication}, la captura {@code Authorization}). */
+    /** Headers where the credential is accepted: PagoPlux's manual is ambiguous (the example says {@code Authentication}, the screenshot {@code Authorization}). */
     public static final String[] CREDENTIAL_HEADERS = {"authorization", "authentication"};
     private static final String BASIC = "basic ";
-    /** {@code fecha} del aviso, p. ej. {@code 2020-08-26 09:40:46}: hora de Ecuador (supuesto 2 del spec §10). */
+    /** The notice's {@code fecha}, e.g. {@code 2020-08-26 09:40:46}: Ecuador time (assumption 2 of spec §10). */
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT);
     private static final ZoneId GUAYAQUIL = ZoneId.of("America/Guayaquil");
-    /** El mayor importe que cabe en los centavos {@code int} de la tabla. */
+    /** The largest amount that fits in the table's {@code int} cents. */
     private static final BigDecimal MAX_AMOUNT = BigDecimal.valueOf(Integer.MAX_VALUE, 2);
 
     private final PagoPluxConfigProvider config;
     private final PagoPluxEventStore events;
     private final IdentificationHasher hasher;
     private final SettlementService settlement;
-    /** Los números con decimales se leen exactos ({@link BigDecimal}), no como {@code double}: el importe es dinero. */
+    /** Numbers with decimals are read exactly ({@link BigDecimal}), not as {@code double}: the amount is money. */
     private final ObjectReader reader;
 
     WebhookService(PagoPluxConfigProvider config, PagoPluxEventStore events, IdentificationHasher hasher, SettlementService settlement, ObjectMapper mapper) {
@@ -82,30 +82,31 @@ public class WebhookService {
     /**
      * Function: handle
      *
-     * Procesa un aviso del webhook y decide el código HTTP (ver el comentario de la clase). Los 500 hacen que PagoPlux reintente.
+     * Processes a webhook notice and decides the HTTP code (see the class comment). The 500s make PagoPlux retry.
      *
      * Parameters:
      *
-     *    headers - Nombres de cabecera en minúsculas ({@code authorization}, {@code authentication}); un valor puede ser {@code null}.
-     *    rawBody - El cuerpo tal cual llegó, o {@code null} si superó {@link #MAX_BODY}.
+     *    headers - Lower-case header names ({@code authorization}, {@code authentication}); a value may be {@code null}.
+     *    rawBody - The body exactly as it arrived, or {@code null} if it exceeded {@link #MAX_BODY}.
      *
      * Returns:
      *
-     *    El código HTTP a responder: 200, 401 o 500.
+     *    The HTTP code to answer with: 200, 401 or 500.
      */
     public int handle(Map<String, String> headers, byte[] rawBody) {
         PagoPluxConfig c;
         try {
             c = config.freshOrThrow();
         } catch (RuntimeException e) {
-            // no es «sin configurar» (401, que PagoPlux quizá no reintente): es un fallo recuperable y el aviso de un pago no debe perderse
+            // it is not «not configured» (401, which PagoPlux may not retry): it is a recoverable failure and a payment's notice must not
+            // be lost
             log.warn("Webhook PagoPlux: no se pudieron leer los ajustes ({}); se responde 500 para que PagoPlux reintente", e.getClass().getSimpleName());
             return 500;
         }
         if (!authenticated(c, headers)) return 401;
-        // ya autenticado: un cuerpo inaceptable es un aviso de PagoPlux que un reintento no arreglaría. Va a cuarentena (R1) con 200, que no
-        // gasta el cupo de rechazos de la IP (un PAGADO legible, con 500: Ruling 6); solo se guardan el motivo, nombres de campo y valores
-        // saneados, nunca el cuerpo
+        // already authenticated: an unacceptable body is a PagoPlux notice that a retry would not fix. It goes to quarantine (R1) with 200,
+        // which does not spend the IP's rejection quota (a readable PAGADO, with 500: Ruling 6); only the reason, field names and sanitized
+        // values are stored, never the body
         if (rawBody == null) return rejected(Reason.BODY_TOO_LARGE, List.of(), null, null, null, MAX_BODY + 1, false);
         if (rawBody.length == 0) return rejected(Reason.EMPTY_BODY, List.of(), null, null, null, 0, false);
         if (rawBody.length > MAX_BODY) return rejected(Reason.BODY_TOO_LARGE, List.of(), null, null, null, rawBody.length, false);
@@ -126,10 +127,11 @@ public class WebhookService {
             if (transactionId == null) bad.add("id_transaccion");
             if (state == null) bad.add("state");
             if (amountCents == null) bad.add("amount");
-            // lo legible (también un id o un estado desmesurado) se guarda saneado y cortado; un estado de éxito, en su forma canónica
+            // what is readable (also an oversized id or state) is stored sanitized and cut; a success state, in its canonical form
             boolean paid = rawState != null && SettlementService.isPaid(rawState);
             String readableState = paid ? SettlementService.PAID_STATE : rawState;
-            // un id que llegó como número JSON se guarda como texto en la fila (para cotejar con el panel), pero no liquida (B2)
+            // an id that arrived as a JSON number is stored as text in the row (to cross-check with the dashboard), but does not settle
+            // (B2)
             String readableTransactionId = rawTransactionId != null ? rawTransactionId : numberAsText(n.path("id_transaccion"));
             return rejected(Reason.INVALID_FIELDS, bad, readableTransactionId, readableState, amountCents, rawBody.length, paid);
         }
@@ -140,13 +142,14 @@ public class WebhookService {
                 settlement.onEvent(e.id());
                 return 200;
             }
-            // repetido: si la primera entrega se cerró, nada más; si no llegó a cerrarse (caída o liquidación fallida), se reprocesa el aviso
-            // guardado, como hace el webhook de PayPal. La liquidación es idempotente: repetirla no duplica nada.
+            // repeated: if the first delivery was closed, nothing more; if it did not get closed (crash or failed settlement), the stored
+            // notice is reprocessed, as the PayPal webhook does. The settlement is idempotent: repeating it duplicates nothing.
             Optional<Event> stored = events.byTransaction(transactionId, state);
             if (stored.isPresent() && stored.get().processedAt() == null) settlement.onEvent(stored.get().id());
             return 200;
         } catch (RuntimeException e) {
-            // sin pimienta, sin base de datos o liquidación fallida: un 5xx hace que PagoPlux reintente (solo la clase: el mensaje podría llevar datos)
+            // without a pepper, without a database or failed settlement: a 5xx makes PagoPlux retry (class only: the message could carry
+            // data)
             log.warn("Webhook PagoPlux {} ({}) falló: {}", SettlementService.sanitized(transactionId, TransactionIds.MAX), SettlementService.forLog(state),
                     e.getClass().getSimpleName());
             return 500;
@@ -156,9 +159,9 @@ public class WebhookService {
     /**
      * Function: authenticated
      *
-     * Credencial Basic de {@code Authorization} o de {@code Authentication} contra los ajustes del webhook ({@code c}, leídos sin caché).
-     * Sin id y secreto configurados nada pasa: jamás vale un secreto vacío. El secreto puede llevar {@code ':'} (se parte en el primero)
-     * y la comparación es en tiempo constante, sin cortar al fallar el id.
+     * Basic credential from {@code Authorization} or {@code Authentication} against the webhook settings ({@code c}, read without cache).
+     * Without a configured id and secret nothing passes: an empty secret is never valid. The secret may carry {@code ':'} (it is split at
+     * the first one) and the comparison is constant-time, without cutting short when the id fails.
      */
     private boolean authenticated(PagoPluxConfig c, Map<String, String> headers) {
         if (blank(c.webhookClientId()) || blank(c.webhookClientSecret())) return false;
@@ -175,7 +178,7 @@ public class WebhookService {
     /**
      * Function: credential
      *
-     * {@code [id, secreto]} de un valor {@code Basic base64(id:secreto)}, o {@code null} si no lo es.
+     * {@code [id, secret]} from a {@code Basic base64(id:secret)} value, or {@code null} if it is not one.
      */
     private static byte[][] credential(String header) {
         if (header == null) return null;
@@ -195,12 +198,13 @@ public class WebhookService {
     /**
      * Function: rejected
      *
-     * Cuarentena de un aviso autenticado pero inaceptable (R1): una fila con el motivo, los nombres de los campos que fallan y lo legible
-     * saneado (el almacén vuelve a sanear), y 200: PagoPlux no lo reintenta (no lo arreglaría) y no gasta el cupo de rechazos de la IP. Con
-     * {@code paid} (el aviso dice {@code PAGADO}: es dinero recibido), la fila se guarda igual pero se responde 500 (Ruling 6): PagoPlux
-     * reintenta y, si se arregla el analizador, el reintento liquida solo; cada reintento añade otra fila (no hay índice único) y un 5xx no
-     * gasta el cupo de la IP. Nunca guarda el aviso, liquida ni toca pedidos. El log lleva solo el motivo, los nombres de campo y si decía
-     * {@code PAGADO}. Si la fila no se puede guardar (base caída), 500 para que PagoPlux reintente.
+     * Quarantine of an authenticated but unacceptable notice (R1): a row with the reason, the names of the failing fields and the sanitized
+     * readable values (the store sanitizes again), and 200: PagoPlux does not retry it (it would not fix it) and it does not spend the IP's
+     * rejection quota. With {@code paid} (the notice says {@code PAGADO}: it is money received), the row is stored all the same but 500 is
+     * answered (Ruling 6): PagoPlux retries and, if the parser is fixed, the retry settles on its own; each retry adds another row (there
+     * is no unique index) and a 5xx does not spend the IP's quota. It never stores the notice, settles or touches orders. The log carries
+     * only the reason, the field names and whether it said {@code PAGADO}. If the row cannot be stored (database down), 500 so that
+     * PagoPlux retries.
      */
     private int rejected(Reason reason, List<String> failingFields, String transactionId, String state, Integer amountCents, int bodySize, boolean paid) {
         UUID id;
@@ -224,20 +228,21 @@ public class WebhookService {
     /**
      * Function: paidOrRaw
      *
-     * El estado sin espacios alrededor; el de éxito se guarda siempre como {@value SettlementService#PAID_STATE} aunque llegue en otras
-     * mayúsculas o con espacios (así un mismo aviso no se guarda dos veces y la liquidación lo encuentra). Otro estado, tal cual llegó.
+     * The state without surrounding spaces; the success one is always stored as {@value SettlementService#PAID_STATE} even if it arrives in
+     * other capitalization or with spaces (so one same notice is not stored twice and the settlement finds it). Any other state, as it
+     * arrived.
      */
     private static String paidOrRaw(String state) {
         if (state == null) return null;
         if (SettlementService.isPaid(state)) return SettlementService.PAID_STATE;
         String v = state.strip();
-        return v.length() > MAX_STATE ? null : v;   // desmesurado: no llega al índice único, el aviso va a cuarentena
+        return v.length() > MAX_STATE ? null : v;   // oversized: it does not reach the unique index, the notice goes to quarantine
     }
 
     /**
      * Function: text
      *
-     * El valor si es un texto no vacío; {@code null} si falta, no es texto o está en blanco.
+     * The value if it is a non-empty text; {@code null} if it is missing, not text or blank.
      */
     private static String text(JsonNode n, String field) {
         JsonNode v = n.path(field);
@@ -247,8 +252,8 @@ public class WebhookService {
     /**
      * Function: numberAsText
      *
-     * Un número JSON como texto, solo para la fila de cuarentena (después se sanea y se corta): entero tal cual, con decimales en su forma
-     * de {@link BigDecimal#toString()} (con exponente si lo trae, nunca expandido); {@code null} si no es un número.
+     * A JSON number as text, only for the quarantine row (it is sanitized and cut afterwards): an integer as is, with decimals in its
+     * {@link BigDecimal#toString()} form (with exponent if it carries one, never expanded); {@code null} if it is not a number.
      */
     private static String numberAsText(JsonNode v) {
         if (!v.isNumber()) return null;
@@ -258,13 +263,13 @@ public class WebhookService {
     /**
      * Function: cents
      *
-     * Centavos de un importe positivo con a lo sumo dos decimales (un número JSON, o un texto numérico por si el procesador lo envía así), o
-     * {@code null} si falta, no es válido, no es positivo o no cabe en un {@code int}.
+     * Cents of a positive amount with at most two decimals (a JSON number, or a numeric text in case the processor sends it that way), or
+     * {@code null} if it is missing, not valid, not positive or does not fit in an {@code int}.
      */
     private static Integer cents(JsonNode amount) {
         try {
             BigDecimal v = amount.isNumber() ? amount.decimalValue() : amount.isString() ? new BigDecimal(amount.stringValue().strip()) : null;
-            if (v == null || v.signum() <= 0 || v.stripTrailingZeros().scale() > 2 || v.compareTo(MAX_AMOUNT) > 0) return null;   // el tope, antes de materializar un exponente enorme
+            if (v == null || v.signum() <= 0 || v.stripTrailingZeros().scale() > 2 || v.compareTo(MAX_AMOUNT) > 0) return null;   // the cap, before materializing a huge exponent
             return v.movePointRight(2).intValueExact();
         } catch (NumberFormatException | ArithmeticException e) {
             return null;
@@ -274,15 +279,16 @@ public class WebhookService {
     /**
      * Function: clientIdHash
      *
-     * HMAC de la identificación normalizada; sin identificación en el aviso no hay resumen (una liquidación que la exija lo dejará en revisión).
+     * HMAC of the normalized identification; without an identification in the notice there is no digest (a settlement that requires it will
+     * leave it in review).
      */
     private String clientIdHash(String clientId) { return clientId == null ? null : hasher.hash(EcuadorId.normalize(clientId)); }
 
     /**
      * Function: paidAt
      *
-     * La hora del pago en UTC, o {@code null} si falta o no tiene el formato: un aviso de dinero no se descarta por la fecha. La
-     * {@code fecha} se interpreta como hora de Ecuador ({@code America/Guayaquil}).
+     * The payment time in UTC, or {@code null} if it is missing or not in the format: a money notice is not discarded because of the date.
+     * The {@code fecha} is interpreted as Ecuador time ({@code America/Guayaquil}).
      */
     private static Instant paidAt(String fecha) {
         if (fecha == null) return null;

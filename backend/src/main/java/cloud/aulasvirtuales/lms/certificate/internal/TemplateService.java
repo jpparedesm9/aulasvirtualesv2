@@ -37,10 +37,11 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: TemplateService
  *
- * Plantillas de certificado de la institución (spec frente C §5.2) con sus permisos: gestionarlas y la vista previa piden
- * {@code certificate:manage} (institución); la lista también la ve quien tiene {@code certificate:issue} o {@code course:update} en el
- * curso que indica, para elegir plantilla. Logo y firmas: assets {@code PUBLIC} {@code BRANDING} {@code READY} de la institución, PNG o JPEG (si no, 422
- * {@code CERTIFICATE_TEMPLATE_IMAGE_INVALID}). {@link #forCourse} es la puerta que consume la emisión.
+ * Certificate templates of the institution (spec front C §5.2) with their permissions: managing them and the preview require
+ * {@code certificate:manage} (institution); the list is also visible to whoever has {@code certificate:issue} or {@code course:update} on
+ * the course they indicate, in order to pick a template. Logo and signatures: {@code PUBLIC} {@code BRANDING} {@code READY} assets of the
+ * institution, PNG or JPEG (otherwise 422 {@code CERTIFICATE_TEMPLATE_IMAGE_INVALID}). {@link #forCourse} is the entry point the
+ * issuance consumes.
  */
 @Service
 public class TemplateService {
@@ -49,13 +50,13 @@ public class TemplateService {
 
     public static final int MAX_SIGNATURES = CertificateSnapshot.MAX_SIGNATURES;
 
-    /** Por defecto implícito cuando la institución no guardó ninguna plantilla (spec §5.2). */
+    /** Implicit default when the institution has not saved any template (spec §5.2). */
     public static final String IMPLICIT_ACCENT = "#0f3d63";
 
     private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg");
     private static final Pattern COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
 
-    /** Lo que envía quien guarda; los {@code show*} ausentes valen horas, fechas y nota sí, periodo y cédula no. */
+    /** What the saver submits; absent {@code show*} flags default to yes for hours, dates and grade, and no for period and national ID. */
     public record TemplateInput(String name, String style, String accentColor, UUID logoAssetId, List<SignatureInput> signatures,
                                 Boolean showHours, Boolean showDates, Boolean showGrade, Boolean showPeriod, Boolean showNationalId,
                                 String footerText, Boolean isDefault) { }
@@ -64,15 +65,15 @@ public class TemplateService {
 
     public record SignatureView(UUID assetId, String url, String name, String role) { }
 
-    /** {@code usedBy}: cursos que la usan (los que la eligieron y, si es la por defecto, los activos sin elección). */
+    /** {@code usedBy}: courses that use it (those that chose it and, if it is the default, the active ones with no choice). */
     public record TemplateView(UUID id, String name, CertificateStyle style, String accentColor, UUID logoAssetId, String logoUrl,
                                List<SignatureView> signatures, boolean showHours, boolean showDates, boolean showGrade, boolean showPeriod,
                                boolean showNationalId, String footerText, boolean isDefault, int usedBy) { }
 
     /**
-     * Lo que la emisión necesita para armar un {@link CertificateSnapshot}: diseño, acento, qué datos se imprimen, pie y las imágenes ya
-     * leídas (PNG/JPEG; {@code logo} nulo = se imprime el nombre de la institución) con el id del asset de cada una (nulo si no se
-     * pudo leer), para que la foto guardada las nombre sin copiar sus bytes.
+     * What the issuance needs to build a {@link CertificateSnapshot}: design, accent, which data is printed, footer and the images
+     * already read (PNG/JPEG; null {@code logo} = the institution's name is printed) with the asset id of each one (null if it could
+     * not be read), so the stored snapshot names them without copying their bytes.
      */
     public record ResolvedTemplate(CertificateStyle style, String accentColor, boolean showHours, boolean showDates, boolean showGrade,
                                    boolean showPeriod, boolean showNationalId, String footerText, byte[] logo, UUID logoAssetId,
@@ -103,8 +104,8 @@ public class TemplateService {
     }
 
     /**
-     * {@code courseId}: curso para el que se elige; con {@code certificate:issue} o {@code course:update} (quien configura el curso,
-     * Ruling 15) en él basta para leer la lista.
+     * {@code courseId}: course the template is being chosen for; having {@code certificate:issue} or {@code course:update} (whoever
+     * configures the course, Ruling 15) on it is enough to read the list.
      */
     @Transactional(readOnly = true)
     public List<TemplateView> list(UUID courseId) {
@@ -149,7 +150,7 @@ public class TemplateService {
         return view(t, usage(t));
     }
 
-    /** 409 si algún curso la usa; la por defecto también cuenta a los cursos activos que no eligieron (hay que marcar otra antes). */
+    /** 409 if any course uses it; the default one also counts the active courses that did not choose (another must be marked first). */
     @Transactional
     public void delete(UUID id) {
         requireManage();
@@ -158,7 +159,7 @@ public class TemplateService {
         store.delete(id);
     }
 
-    /** PDF de ejemplo con la plantilla recibida (sin guardarla): un participante inventado, 40 h, nota 82 %, código {@code XXXX-XXXX-XXXX}. */
+    /** Sample PDF with the received template (without saving it): an invented participant, 40 h, grade 82 %, code {@code XXXX-XXXX-XXXX}. */
     @Transactional(readOnly = true)
     public byte[] preview(TemplateInput in, String type) {
         requireManage();
@@ -181,9 +182,9 @@ public class TemplateService {
     /**
      * Function: forCourse
      *
-     * La plantilla con la que se emite en el curso: la que el curso eligió, si no la guardada por defecto, si no la implícita. Sin
-     * permisos (la usa la emisión, que ya los comprobó). Lee las imágenes con {@link Assets#open} (otra conexión): llamarla antes de
-     * abrir la transacción de la fila que se inserta.
+     * The template used to issue in the course: the one the course chose, otherwise the saved default, otherwise the implicit one.
+     * No permissions (the issuance uses it and has already checked them). Reads the images with {@link Assets#open} (another
+     * connection): call it before opening the transaction of the row being inserted.
      */
     public ResolvedTemplate forCourse(UUID courseId) {
         Optional<Template> chosen = store.courseTemplateId(courseId).flatMap(store::find);
@@ -207,15 +208,15 @@ public class TemplateService {
                 t.showNationalId(), t.footerText(), logo, logo == null ? null : logoId, signatures);
     }
 
-    /** El logo del tema, solo si es PNG o JPEG; si no, nulo (el PDF imprime el nombre de la institución). */
+    /** The theme's logo, only if it is PNG or JPEG; otherwise null (the PDF prints the institution's name). */
     private UUID themeLogoId() {
         return theme.logoAssetId().filter(id -> assets.find(id).map(a -> IMAGE_TYPES.contains(a.contentType())).orElse(false))
                 .orElse(null);
     }
 
     /**
-     * Bytes del asset, o nulo si no se pueden leer (fila borrada, objeto ausente del almacén, S3 caído o sin configurar): el PDF sale sin
-     * esa imagen en vez de impedir la emisión por un logo roto.
+     * Bytes of the asset, or null if they cannot be read (deleted row, object missing from the store, S3 down or not configured): the
+     * PDF is produced without that image instead of blocking the issuance over a broken logo.
      */
     private byte[] read(UUID assetId) {
         try (InputStream in = assets.open(assetId)) {
@@ -239,7 +240,7 @@ public class TemplateService {
 
     private String url(UUID assetId) { return assetId == null ? null : assets.publicUrl(assetId).orElse(null); }
 
-    /** Valores (422 {@code VALIDATION}) e imágenes (422 {@code CERTIFICATE_TEMPLATE_IMAGE_INVALID}) de lo que envía quien guarda. */
+    /** Values (422 {@code VALIDATION}) and images (422 {@code CERTIFICATE_TEMPLATE_IMAGE_INVALID}) of what the saver submits. */
     private Template validated(UUID id, TemplateInput in) {
         if (in == null || in.name() == null || in.style() == null || in.accentColor() == null) throw new DomainException(ErrorCode.VALIDATION);
         String name = in.name().trim();

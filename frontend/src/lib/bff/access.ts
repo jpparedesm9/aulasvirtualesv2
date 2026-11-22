@@ -1,15 +1,15 @@
 /**
  * Function: accessHeaders
  *
- * Cabeceras del service token de Cloudflare Access (solo el Worker admin las define; en el público no hay token → objeto vacío).
+ * Headers of the Cloudflare Access service token (only the admin Worker defines them; the public one has no token → empty object).
  *
  * Parameters:
  *
- *    e - Variables `CF_ACCESS_CLIENT_ID` y `CF_ACCESS_CLIENT_SECRET`.
+ *    e - Variables `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
  *
  * Returns:
  *
- *    `CF-Access-Client-Id` y `CF-Access-Client-Secret`, o `{}` si falta alguna de las dos.
+ *    `CF-Access-Client-Id` and `CF-Access-Client-Secret`, or `{}` if either is missing.
  */
 export function accessHeaders(e: { CF_ACCESS_CLIENT_ID: string; CF_ACCESS_CLIENT_SECRET: string }): Record<string, string> {
   if (!e.CF_ACCESS_CLIENT_ID || !e.CF_ACCESS_CLIENT_SECRET) return {};

@@ -23,22 +23,22 @@ import javax.xml.stream.XMLStreamReader;
 /**
  * Class: MoodleXmlParser
  *
- * Moodle XML ({@code qformat_xml}): elemento raíz {@code quiz} con elementos {@code question} de atributo {@code type}; las de tipo
- * {@code category} fijan la categoría de las siguientes.
+ * Moodle XML ({@code qformat_xml}): root element {@code quiz} with {@code question} elements carrying a {@code type} attribute; those
+ * of type {@code category} set the category of the following ones.
  *
- * Se lee con StAX del JDK sin DTD ni entidades externas (XXE): un {@code DOCTYPE} rechaza el archivo. Los textos HTML (en CDATA o
- * escapados) pasan por {@link HtmlToMarkdown}; las imágenes {@code @@PLUGINFILE@@} del enunciado se toman de su elemento {@code file}
- * con {@code encoding="base64"}.
+ * It is read with the JDK's StAX without DTD or external entities (XXE): a {@code DOCTYPE} rejects the file. HTML texts (in CDATA or
+ * escaped) go through {@link HtmlToMarkdown}; the {@code @@PLUGINFILE@@} images of the question text are taken from their
+ * {@code file} element with {@code encoding="base64"}.
  *
- * Tipos: {@code multichoice}, {@code truefalse}, {@code shortanswer}, {@code numerical}, {@code matching}, {@code ordering},
- * {@code essay} y {@code description}; cualquier otro se omite con el motivo {@code unsupportedType:} seguido del tipo de Moodle.
+ * Types: {@code multichoice}, {@code truefalse}, {@code shortanswer}, {@code numerical}, {@code matching}, {@code ordering},
+ * {@code essay} and {@code description}; any other is skipped with the reason {@code unsupportedType:} followed by the Moodle type.
  */
 public final class MoodleXmlParser {
 
     private static final int MAX_DEPTH = 64;
     /**
-     * Tope de elementos del archivo (cada uno cuesta memoria en el árbol): un banco real de 2000 preguntas ronda los 100 000; más es
-     * 422 {@code too-complex}, también si la basura va anidada dentro de una pregunta.
+     * Cap on the file's elements (each one costs memory in the tree): a real bank of 2000 questions is around 100 000; more is
+     * 422 {@code too-complex}, also if the garbage is nested inside a question.
      */
     static final int MAX_ELEMENTS = 200_000;
     static final int MAX_ITEMS = 32;
@@ -65,11 +65,11 @@ public final class MoodleXmlParser {
         return out;
     }
 
-    // ------------------------------------------------------------------ lectura segura
+    // ------------------------------------------------------------------ safe reading
 
     /**
-     * Árbol mínimo de elementos: nombre, atributos, texto propio (CDATA incluido) e hijos. Atributos, texto e hijos se crean al
-     * primer uso: la mayoría de los elementos solo tiene uno de los tres.
+     * Minimal element tree: name, attributes, own text (CDATA included) and children. Attributes, text and children are created on
+     * first use: most elements have only one of the three.
      */
     private static final class Node {
         final String name;
@@ -98,16 +98,16 @@ public final class MoodleXmlParser {
             return children == null ? List.of() : children.stream().filter(c -> c.name.equals(n)).toList();
         }
 
-        /** Como {@link #all} pero solo las primeras {@code MAX_ITEMS}: las respuestas de una pregunta (el validador admite 20). */
+        /** Like {@link #all} but only the first {@code MAX_ITEMS}: a question's answers (the validator admits 20). */
         List<Node> items(String n) {
             List<Node> found = all(n);
             return found.size() > MAX_ITEMS ? found.subList(0, MAX_ITEMS) : found;
         }
 
-        /** Texto propio, vacío si no tiene. */
+        /** Own text, empty if it has none. */
         String own() { return text == null ? "" : text.toString(); }
 
-        /** Texto del descendiente por ruta ({@code name/text}); vacío si no está. */
+        /** Text of the descendant by path ({@code name/text}); empty if absent. */
         String text(String path) {
             Node cur = this;
             for (String step : path.split("/")) {
@@ -158,7 +158,7 @@ public final class MoodleXmlParser {
                         stack.push(node);
                     }
                     case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA, XMLStreamConstants.SPACE -> {
-                        // el texto suelto de <quiz> y <question> (sangrías) no se usa: no se guarda
+                        // the loose text of <quiz> and <question> (indentation) is not used: it is not stored
                         if (stack.size() > 2) stack.peek().append(r.getText());
                     }
                     case XMLStreamConstants.END_ELEMENT -> stack.pop();
@@ -175,13 +175,13 @@ public final class MoodleXmlParser {
                 try {
                     r.close();
                 } catch (XMLStreamException ignored) {
-                    // nada que liberar: la entrada está en memoria
+                    // nothing to release: the input is in memory
                 }
             }
         }
     }
 
-    // ------------------------------------------------------------------ una pregunta
+    // ------------------------------------------------------------------ one question
 
     private static ImportedQuestion question(int index, String category, String type, Node q) {
         String name = q.text("name/text");
@@ -220,7 +220,7 @@ public final class MoodleXmlParser {
         return ImportedQuestion.of(index, category, target, name, text.markdown(), points, feedback, data, images, lossy.value);
     }
 
-    /** Algo se perdió al convertir (formato, imágenes de retroalimentaciones u opciones, unidades, adjuntos…). */
+    /** Something was lost in the conversion (formatting, images in feedback or options, units, attachments…). */
     private static final class Lossy {
         boolean value;
 
@@ -239,7 +239,7 @@ public final class MoodleXmlParser {
         return new QuestionData.Choice(options, bool(q.text("shuffleanswers"), true));
     }
 
-    /** La respuesta {@code true} con fracción 100 es la correcta; cada respuesta lleva su retroalimentación. */
+    /** The {@code true} answer with fraction 100 is the correct one; each answer carries its feedback. */
     private static QuestionData trueFalse(Node q, Lossy lossy) {
         Boolean correct = null;
         String feedbackTrue = null;
@@ -268,7 +268,7 @@ public final class MoodleXmlParser {
         return new QuestionData.ShortAnswer(accepted, bool(q.text("usecase"), false), false);
     }
 
-    /** Sin unidades: si las trae, se ignoran ({@code simplified}). La respuesta comodín {@code *} no existe aquí: se descarta. */
+    /** No units: if it brings any, they are ignored ({@code simplified}). The wildcard answer {@code *} does not exist here: it is discarded. */
     private static QuestionData numerical(Node q, Lossy lossy) {
         Node units = q.child("units");
         if (units != null && !units.all("unit").isEmpty()) lossy.mark(true);
@@ -287,7 +287,7 @@ public final class MoodleXmlParser {
         return new QuestionData.Numerical(answers);
     }
 
-    /** Cada {@code subquestion} es un par; sin texto, su respuesta es un distractor. */
+    /** Each {@code subquestion} is a pair; without text, its answer is a distractor. */
     private static QuestionData matching(Node q, Lossy lossy) {
         List<Node> subs = q.items("subquestion");
         List<String> ids = ImportedQuestion.ids(subs.size());
@@ -304,7 +304,7 @@ public final class MoodleXmlParser {
         return new QuestionData.Matching(pairs, distractors);
     }
 
-    /** {@code qtype_ordering}: la fracción de cada respuesta es su posición correcta. */
+    /** {@code qtype_ordering}: each answer's fraction is its correct position. */
     private static QuestionData ordering(Node q, Lossy lossy) {
         record Positioned(BigDecimal position, int order, String text) { }
         List<Node> answers = q.items("answer");
@@ -320,7 +320,7 @@ public final class MoodleXmlParser {
         return new QuestionData.Ordering(items);
     }
 
-    /** Límites de palabras de Moodle 4 (vacío o 0: sin límite); con adjuntos o sin texto en línea, {@code simplified}. */
+    /** Moodle 4 word limits (empty or 0: no limit); with attachments or without inline text, {@code simplified}. */
     private static QuestionData essay(Node q, Lossy lossy) {
         BigDecimal attachments = ImportedQuestion.number(q.text("attachments"));
         if ((attachments != null && attachments.signum() != 0) || "noinline".equalsIgnoreCase(q.text("responseformat").strip())) {
@@ -329,7 +329,7 @@ public final class MoodleXmlParser {
         return new QuestionData.Essay(words(q.text("minwordlimit")), words(q.text("maxwordlimit")), markdown(q.child("graderinfo"), lossy));
     }
 
-    // ------------------------------------------------------------------ campos
+    // ------------------------------------------------------------------ fields
 
     private static Integer words(String raw) {
         BigDecimal v = ImportedQuestion.number(raw);
@@ -337,25 +337,25 @@ public final class MoodleXmlParser {
         try {
             return v.intValueExact();
         } catch (ArithmeticException e) {
-            return -1;   // fuera de rango: el validador lo informa como invalid:data.minWords / maxWords
+            return -1;   // out of range: the validator reports it as invalid:data.minWords / maxWords
         }
     }
 
-    /** Puntaje de Moodle: nulo si falta; si no es un número, 0 (que la validación rechaza como {@code invalid:defaultPoints}). */
+    /** Moodle score: null if missing; if not a number, 0 (which validation rejects as {@code invalid:defaultPoints}). */
     private static BigDecimal points(Node grade) {
         if (grade == null || grade.own().isBlank()) return null;
         BigDecimal v = ImportedQuestion.number(grade.own());
         return v == null ? BigDecimal.ZERO : v;
     }
 
-    /** Texto de una opción ({@code <answer><text>}), plano. */
+    /** Text of an option ({@code <answer><text>}), plain. */
     private static String option(Node a, Lossy lossy) {
         HtmlToMarkdown.Result r = HtmlToMarkdown.plainFromFormat(a.text("text"), a.attr("format", "html"));
         lossy.mark(r.simplified());
         return r.markdown();
     }
 
-    /** Un campo con formato ({@code <x format><text>}) a Markdown; sus imágenes no se importan. Nulo si está en blanco. */
+    /** A formatted field ({@code <x format><text>}) as Markdown; its images are not imported. Null if blank. */
     private static String markdown(Node field, Lossy lossy) {
         if (field == null) return null;
         HtmlToMarkdown.Result r = HtmlToMarkdown.fromFormat(field.text("text"), field.attr("format", "html"));
@@ -364,9 +364,9 @@ public final class MoodleXmlParser {
     }
 
     /**
-     * Las imágenes referidas por el enunciado, con su archivo base64 y un tipo raster admitido; las demás se pierden. Cada referencia
-     * ({@code @@PLUGINFILE@@/carpeta/nombre}, ya decodificada) se empareja con el {@code <file>} de esa carpeta ({@code path}) y ese
-     * nombre; si ninguno está en esa carpeta, con el único de ese nombre (si hay varios, no se adivina).
+     * The images referenced by the question text, with their base64 file and a supported raster type; the others are lost. Each
+     * reference ({@code @@PLUGINFILE@@/folder/name}, already decoded) is matched with the {@code <file>} of that folder ({@code path})
+     * and that name; if none is in that folder, with the only one of that name (if there are several, no guess is made).
      */
     private static List<ImportedQuestion.Image> images(List<String> refs, Node questionText, Lossy lossy) {
         if (refs.isEmpty()) return List.of();
@@ -405,7 +405,7 @@ public final class MoodleXmlParser {
         return out;
     }
 
-    /** Carpeta de Moodle normalizada: con {@code /} al principio y al final ({@code ""}, {@code "/"} y {@code "b"} → {@code "/"}, {@code "/b/"}). */
+    /** Normalized Moodle folder: with {@code /} at the start and end ({@code ""}, {@code "/"} and {@code "b"} → {@code "/"}, {@code "/b/"}). */
     private static String folder(String path) {
         String p = path == null ? "" : path.strip();
         if (!p.startsWith("/")) p = "/" + p;

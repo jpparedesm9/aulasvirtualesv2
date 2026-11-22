@@ -40,13 +40,13 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: StructureService
  *
- * Estructura del libro de un curso (spec frente E §4-§7): el árbol raíz → bloques/categorías → categorías → ítems. Las tareas del curso
- * aparecen solas (colocación virtual por fecha de entrega) y solo ganan fila cuando el docente las mueve o les da un porcentaje. Un curso
- * sin libro tiene la estructura por defecto (spec §5: raíz «Suma de puntos» sin hijos sobre todas sus tareas, con un id determinista):
- * la primera vez que se toca se crea esa raíz, sin plantilla. La plantilla de la institución solo se aplica sola a los cursos creados
- * después de guardarla ({@link #seedNewCourse}, al crearse el curso; Ruling 8 revisado); a un curso que ya existía, solo a petición
- * ({@link #applyTemplate}). Toda escritura exige {@code course:update} (403), un curso editable (409) y serializa los cambios del curso
- * bloqueando su raíz.
+ * Gradebook structure of a course (spec front E §4-§7): the tree root → blocks/categories → categories → items. The course's assignments
+ * show up on their own (virtual placement by due date) and only get a row when the teacher moves them or gives them a percentage. A course
+ * without a gradebook has the default structure (spec §5: root «Suma de puntos» with no children over all its assignments, with a
+ * deterministic id): the first time it is touched that root is created, without a template. The institution's template is only applied
+ * automatically to courses created after it is saved ({@link #seedNewCourse}, when the course is created; Ruling 8 revised); to a course
+ * that already existed, only on request ({@link #applyTemplate}). Every write requires {@code course:update} (403), an editable course (409)
+ * and serialises the course's changes by locking its root.
  */
 @Service
 public class StructureService {
@@ -56,34 +56,34 @@ public class StructureService {
     private static final int MAX_NAME = 120;
     private static final int MAX_LABEL = 40;
 
-    // ---- vista
+    // ---- view
 
     public record StructureView(CategoryView root) { }
 
-    /** {@code weight}: porcentaje bajo un padre {@code PERCENT} (nulo si no); {@code unweighted}: porcentaje 0 por asignar;
-     * {@code weightsSum}: suma de los porcentajes de sus hijos (solo {@code PERCENT}); {@code locked}: rama de una plantilla fija. */
+    /** {@code weight}: percentage under a {@code PERCENT} parent (null otherwise); {@code unweighted}: percentage 0 still to be assigned;
+     * {@code weightsSum}: sum of its children's percentages ({@code PERCENT} only); {@code locked}: branch of a fixed template. */
     public record CategoryView(UUID id, String kind, String name, String method, BigDecimal weight, boolean unweighted, BigDecimal weightsSum,
                                int position, LocalDate startsOn, LocalDate endsOn, UUID templateBlockId, boolean locked, String status,
                                long version, List<CategoryView> categories, List<ItemView> items) { }
 
     /**
-     * {@code virtual}: la tarea aún no tiene fila (su lugar sale de su fecha de entrega); {@code live}: solo tareas, visible para
-     * estudiantes; {@code kind}: el tipo de la actividad (tarea, cuestionario o paquete SCORM; nulo en los ítems del libro).
+     * {@code virtual}: the assignment has no row yet (its place comes from its due date); {@code live}: assignments only, visible to
+     * students; {@code kind}: the activity type (assignment, quiz or SCORM package; null on gradebook items).
      */
     public record ItemView(UUID id, String source, UUID activityItemId, String name, BigDecimal maxPoints, List<String> labels,
                            BigDecimal weight, boolean unweighted, boolean published, boolean virtual, Boolean live, Integer position,
                            ItemKind kind) { }
 
-    // ---- entradas
+    // ---- inputs
 
     public record CategoryInput(UUID parentId, String kind, String name, String method, LocalDate startsOn, LocalDate endsOn) { }
 
     public record CategoryUpdate(String name, String method, LocalDate startsOn, LocalDate endsOn, List<WeightInput> weights, Long version) { }
 
-    /** {@code sourceWeights}: el reparto nuevo del padre de origen cuando se lleva un hijo con porcentaje. */
+    /** {@code sourceWeights}: the new distribution of the source parent when a child with a percentage is taken away. */
     public record CategoryMove(UUID parentId, Integer position, Long version, List<WeightInput> sourceWeights) { }
 
-    /** Cuerpo opcional de los borrados: {@code version} de la categoría y el reparto nuevo del padre si el borrado lo deja sin sumar 100. */
+    /** Optional body of deletions: the category's {@code version} and the parent's new distribution if the deletion leaves it not summing 100. */
     public record Leave(Long version, List<WeightInput> weights) { }
 
     public record ItemInput(UUID categoryId, String source, String name, BigDecimal maxPoints, List<String> labels) { }
@@ -113,13 +113,13 @@ public class StructureService {
         this.templates = templates;
     }
 
-    // ---- lectura
+    // ---- reading
 
     /**
      * Function: structure
      *
-     * Quien edita el curso, califica (tareas) o ve todas las notas puede ver la estructura; 403 al resto. La primera vez que se toca el
-     * libro de un curso se crea su raíz por defecto («Suma de puntos», sin plantilla), de modo que leer también puede escribir.
+     * Whoever edits the course, grades (assignments) or views all grades can see the structure; 403 for everyone else. The first time a
+     * course's gradebook is touched its default root is created («Suma de puntos», no template), so reading may also write.
      */
     @Transactional
     public StructureView structure(UUID courseId) {
@@ -133,7 +133,7 @@ public class StructureService {
         return view(load(course, false));
     }
 
-    // ---- categorías
+    // ---- categories
 
     @Transactional
     public StructureView createCategory(UUID courseId, CategoryInput in) {
@@ -177,8 +177,8 @@ public class StructureService {
         if (methodChanged && method.equals("PERCENT")) {
             for (Itm i : m.itemsOf(c)) store.setItemWeight(i.id(), i.isQualitative() ? null : ZERO);
             for (Cat k : m.childCategories(c)) store.setCategoryWeight(k.id(), ZERO);
-            // las tareas (sin fila, o con la fila que les dejó un cierre) se quedan en 0 % sin asignar; lo demás necesita su reparto en la
-            // misma petición
+            // assignments (with no row, or with the row a close left them) stay at 0 % unassigned; anything else needs its distribution in the
+            // same request
             boolean realChildren = !m.childCategories(c).isEmpty() || m.itemsOf(c).stream().anyMatch(i -> !i.isQualitative() && !i.isActivity());
             if (realChildren && in.weights() == null) throw invalid("weights", "weights_must_sum_100", Map.of("sum", ZERO));
         }
@@ -225,17 +225,17 @@ public class StructureService {
         Set<UUID> subtree = m.subtree(c);
         if (m.cats.stream().anyMatch(k -> subtree.contains(k.id()) && k.isClosed())) throw new DomainException(ErrorCode.GRADEBOOK_CATEGORY_IN_USE);
         if (m.closedAbove(c)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
-        // las celdas de las tareas (exoneraciones) cuelgan del ítem del curso y sobreviven: solo cuentan las de ítems manuales y cualitativos
+        // assignment cells (exemptions) hang from the course item and survive: only those of manual and qualitative items count
         Set<UUID> itemIds = new HashSet<>();
         for (Itm i : m.items) if (subtree.contains(i.categoryId()) && !i.isActivity()) itemIds.add(i.id());
         store.lockItems(itemIds);
         if (store.hasCells(itemIds, Set.of()) || store.hasSnapshots(subtree)) throw new DomainException(ErrorCode.GRADEBOOK_CATEGORY_IN_USE);
         release(m, m.cat(c.parentId()), c, leave == null ? null : leave.weights());
-        store.deleteCategories(List.of(c.id()));        // la cascada se lleva el subárbol y sus ítems; las tareas vuelven a su sitio virtual
+        store.deleteCategories(List.of(c.id()));        // the cascade takes the subtree and its items; assignments go back to their virtual place
         return view(reload(m));
     }
 
-    /** Porcentajes de los hijos de un padre {@code PERCENT} (categorías, ítems con nota y tareas), que deben sumar 100.00. */
+    /** Percentages of the children of a {@code PERCENT} parent (categories, graded items and assignments), which must sum 100.00. */
     @Transactional
     public StructureView setWeights(UUID courseId, WeightsInput in) {
         Model m = begin(courseId);
@@ -246,7 +246,7 @@ public class StructureService {
         return view(reload(m));
     }
 
-    // ---- ítems
+    // ---- items
 
     @Transactional
     public StructureView createItem(UUID courseId, ItemInput in) {
@@ -275,7 +275,7 @@ public class StructureService {
         if (m.inClosed(parent)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
         BigDecimal max = i.maxPoints();
         List<String> labels = i.labels();
-        store.lockItems(List.of(i.id()));       // una escritura de celdas que ya validó contra el valor viejo espera a este cambio
+        store.lockItems(List.of(i.id()));       // a cell write that already validated against the old value waits for this change
         if (i.isQualitative()) {
             labels = labels(in.labels());
             Set<String> kept = new HashSet<>(labels);
@@ -289,7 +289,7 @@ public class StructureService {
         return view(reload(m));
     }
 
-    /** {@code id}: la fila del ítem o, para una tarea sin fila, la propia tarea (mover la crea). */
+    /** {@code id}: the item's row or, for an assignment with no row, the assignment itself (moving it creates the row). */
     @Transactional
     public StructureView moveItem(UUID courseId, UUID id, ItemMove mv) {
         Model m = begin(courseId);
@@ -324,7 +324,7 @@ public class StructureService {
         return view(reload(m));
     }
 
-    /** Borra un ítem manual o cualitativo con sus celdas; el historial recuerda lo que tenía cada una. Las tareas no se borran aquí. */
+    /** Deletes a manual or qualitative item with its cells; the history remembers what each one held. Assignments are not deleted here. */
     @Transactional
     public StructureView deleteItem(UUID courseId, UUID id, Leave leave) {
         Model m = begin(courseId);
@@ -345,7 +345,7 @@ public class StructureService {
     /**
      * Function: setPublished
      *
-     * Solo ítems {@code MANUAL} y {@code QUALITATIVE}: los de actividad están siempre publicados. Un bloque cerrado no cambia.
+     * Only {@code MANUAL} and {@code QUALITATIVE} items: activity items are always published. A closed block does not change.
      */
     @Transactional
     public StructureView setPublished(UUID courseId, UUID id, Boolean published) {
@@ -362,12 +362,12 @@ public class StructureService {
         return view(reload(m));
     }
 
-    // ---- plantilla
+    // ---- template
 
     /**
      * Function: applyTemplate
      *
-     * Reemplaza las categorías del curso por las de la plantilla de la institución; solo si no hay ítems manuales, celdas ni bloques cerrados.
+     * Replaces the course's categories with those of the institution's template; only if there are no manual items, cells or closed blocks.
      */
     @Transactional
     public StructureView applyTemplate(UUID courseId) {
@@ -389,10 +389,10 @@ public class StructureService {
     /**
      * Function: seedNewCourse
      *
-     * Un curso recién creado recibe la plantilla de la institución, si hay una (spec §7: «se aplica a los cursos nuevos»): su raíz pasa a
-     * {@code PERCENT} con los nodos de la plantilla. Lo llama {@link GradebookCourseSetup} al publicarse {@code CourseCreated}, dentro de
-     * la transacción que crea el curso. Sin plantilla no escribe nada: el curso queda con la estructura por defecto, que se crea al
-     * tocarlo.
+     * A newly created course receives the institution's template, if there is one (spec §7: «applies to new courses»): its root becomes
+     * {@code PERCENT} with the template's nodes. It is called by {@link GradebookCourseSetup} when {@code CourseCreated} is published,
+     * inside the transaction that creates the course. Without a template it writes nothing: the course keeps the default structure, which
+     * is created when it is touched.
      */
     @Transactional
     void seedNewCourse(UUID courseId) {
@@ -400,7 +400,7 @@ public class StructureService {
         if (tpl.nodes().isEmpty()) return;
         CourseView course = courses.require(courseId);
         UUID rootId = rootIdOf(course);
-        if (!store.lockRoot(course.id(), rootId, cut(course.fullName()))) return;     // ya tenía libro: no se toca
+        if (!store.lockRoot(course.id(), rootId, cut(course.fullName()))) return;     // it already had a gradebook: not touched
         store.setRootMethod(rootId, "PERCENT");
         insertNodes(course.id(), rootId, tpl.nodes());
     }
@@ -414,14 +414,14 @@ public class StructureService {
         }
     }
 
-    // ---- reglas compartidas
+    // ---- shared rules
 
     /**
      * Function: release
      *
-     * Un hijo con porcentaje que sale de un padre {@code PERCENT} (porque se mueve a otro padre o se borra) dejaría a los demás sumando
-     * menos de 100.00: se rechaza (422 con la suma resultante) salvo que la petición traiga el reparto nuevo del padre de origen. Un
-     * hijo con 0.00 sale libremente.
+     * A child with a percentage leaving a {@code PERCENT} parent (because it moves to another parent or is deleted) would leave the others
+     * summing less than 100.00: it is rejected (422 with the resulting sum) unless the request carries the source parent's new
+     * distribution. A child with 0.00 leaves freely.
      */
     private void release(Model m, Cat source, Object leaving, List<WeightInput> newWeights) {
         if (!source.isPercent()) return;
@@ -437,8 +437,8 @@ public class StructureService {
         }
         BigDecimal sum = BigDecimal.ZERO;
         for (Object o : remaining) sum = sum.add(o instanceof Cat k && k.weight() != null ? k.weight() : o instanceof Itm i && i.weight() != null ? i.weight() : BigDecimal.ZERO);
-        // sin hijos, o solo con tareas con 0 % sin asignar (sin fila o fijadas al cerrar, como al pasar a PERCENT), el padre queda sin
-        // nada que sumar
+        // with no children, or only assignments at 0 % unassigned (with no row or pinned on close, as when switching to PERCENT), the parent
+        // is left with nothing to sum
         if (remaining.stream().anyMatch(o -> !unweightedTask(o))) throw invalid("weights", "weights_must_sum_100", Map.of("sum", sum.setScale(2)));
     }
 
@@ -485,8 +485,9 @@ public class StructureService {
     }
 
     /**
-     * Tarea con 0 % «sin porcentaje»: sin fila, o con la fila que le dejó un cierre (o un movimiento) y aún sin porcentaje. Como en la
-     * lectura (Ruling 20), no es un hijo con porcentaje: puede faltar en un reparto (se queda en 0 %) y un padre solo con ellas no suma.
+     * Assignment at 0 % «unweighted»: with no row, or with the row a close (or a move) left it and still without a percentage. As in
+     * reading (Ruling 20), it is not a child with a percentage: it may be missing from a distribution (it stays at 0 %) and a parent with
+     * only those does not sum.
      */
     private static boolean unweightedTask(Object child) {
         return child instanceof ActivityColumn || (child instanceof Itm i && i.isActivity() && (i.weight() == null || i.weight().signum() == 0));
@@ -496,7 +497,7 @@ public class StructureService {
         if (version != null && version != c.version()) throw new DomainException(ErrorCode.GRADEBOOK_CONFLICT);
     }
 
-    /** Dos bloques hermanos no pueden tener fechas que se solapen (cada tarea cae en un solo bloque). Solo cuentan los que tienen ambas. */
+    /** Two sibling blocks cannot have overlapping dates (each assignment falls in a single block). Only those that have both count. */
     private static void checkNoOverlap(Model m, Cat self, LocalDate startsOn, LocalDate endsOn) {
         if (startsOn == null || endsOn == null) return;
         for (Cat o : m.childCategories(m.root)) {
@@ -551,9 +552,9 @@ public class StructureService {
 
     private static UUID currentUser() { return AuthenticatedPrincipal.current().userId(); }
 
-    // ---- carga
+    // ---- loading
 
-    /** Permiso (403), periodo cerrado (409) y árbol cargado con la raíz creada y bloqueada. */
+    /** Permission (403), closed period (409) and tree loaded with the root created and locked. */
     Model begin(UUID courseId) {
         CourseView course = courses.require(courseId);
         if (!permissions.has(currentUser(), Capabilities.COURSE_UPDATE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
@@ -562,9 +563,9 @@ public class StructureService {
     }
 
     /**
-     * Como {@link #begin} sin mirar permisos (quien llama ya lo hizo: el cierre por periodo pide otra capacidad): curso editable (409),
-     * raíz creada (la de por defecto, la primera vez) y bloqueada {@code FOR UPDATE}, y el libro con las tareas vistas a la hora
-     * {@code now}.
+     * Like {@link #begin} without checking permissions (the caller already did: closing by period asks for another capability): editable
+     * course (409), root created (the default one, the first time) and locked {@code FOR UPDATE}, and the gradebook with the assignments
+     * seen at time {@code now}.
      */
     Model lockForWrite(CourseView course, Instant now) {
         course.requireWritable();
@@ -574,10 +575,10 @@ public class StructureService {
     private Model reload(Model m) { return load(m.course, false); }
 
     /**
-     * El libro de un curso para leer notas ({@link GradebookReader}), sin mirar permisos, con las tareas vistas a la hora {@code now}.
-     * Con {@code materialize} se comporta como la lectura de la estructura (la primera vez crea la raíz por defecto); sin él nunca
-     * escribe: si el curso aún no tiene libro, lo arma en memoria igual que lo crearía la primera lectura (sirve dentro de una
-     * transacción de solo lectura).
+     * A course's gradebook for reading grades ({@link GradebookReader}), without checking permissions, with the assignments seen at time
+     * {@code now}. With {@code materialize} it behaves like reading the structure (the first time it creates the default root); without it
+     * it never writes: if the course has no gradebook yet, it builds it in memory exactly as the first read would create it (usable inside
+     * a read-only transaction).
      */
     Model readModel(CourseView course, Instant now, boolean materialize) {
         if (materialize) return load(course, false, activities.columns(course.id(), now));
@@ -585,10 +586,10 @@ public class StructureService {
     }
 
     /**
-     * Los libros de varios cursos para leer, sin escribir y con un número fijo de consultas (categorías, ítems, tareas y plantilla de
-     * todos a la vez). Un curso sin libro se arma en memoria como lo crearía su primera lectura: la raíz por defecto («Suma de puntos»
-     * sobre todas sus tareas, spec §5), nunca la plantilla, que solo llega sola a los cursos nuevos (Ruling 8 revisado). Así guardar una
-     * plantilla no cambia la nota de ningún curso que ya existía.
+     * The gradebooks of several courses for reading, without writing and with a fixed number of queries (categories, items, assignments and
+     * template of all of them at once). A course without a gradebook is built in memory as its first read would create it: the default
+     * root («Suma de puntos» over all its assignments, spec §5), never the template, which only reaches new courses on its own (Ruling 8
+     * revised). That way saving a template does not change the grade of any course that already existed.
      */
     Map<UUID, Model> readModels(Collection<CourseView> list, Instant now) {
         Map<UUID, Model> out = new LinkedHashMap<>();
@@ -618,15 +619,15 @@ public class StructureService {
     }
 
     /**
-     * Carga el libro del curso. Las escrituras bloquean la raíz antes de leer; una lectura solo la toca la primera vez (cuando no existe
-     * todavía). La raíz que se crea así es la de por defecto («Suma de puntos», sin hijos): un curso que existía antes que la plantilla no
-     * la recibe al abrirse (Ruling 8 revisado; para eso está «Aplicar la plantilla»).
+     * Loads the course's gradebook. Writes lock the root before reading; a read only touches it the first time (when it does not exist
+     * yet). The root created that way is the default one («Suma de puntos», no children): a course that existed before the template does not
+     * receive it when opened (Ruling 8 revised; that is what «Aplicar la plantilla» is for).
      */
     private Model load(CourseView course, boolean forWrite) {
         return load(course, forWrite, null);
     }
 
-    /** {@code columns}: las actividades ya leídas a una hora dada, o {@code null} para leerlas ahora. */
+    /** {@code columns}: the activities already read at a given time, or {@code null} to read them now. */
     private Model load(CourseView course, boolean forWrite, List<ActivityColumn> columns) {
         if (forWrite || !store.rootExists(course.id())) store.lockRoot(course.id(), rootIdOf(course), cut(course.fullName()));
         List<Cat> cats = new ArrayList<>(store.categories(course.id()));
@@ -635,7 +636,7 @@ public class StructureService {
                 templates.current().editable(), zone);
     }
 
-    // ---- vista del árbol
+    // ---- tree view
 
     private StructureView view(Model m) { return new StructureView(categoryView(m, m.root, null)); }
 
@@ -678,7 +679,7 @@ public class StructureService {
                 null);
     }
 
-    /** El libro cargado: categorías, ítems y tareas del curso, con las consultas de forma que usan las reglas (y la lectura de notas). */
+    /** The loaded gradebook: the course's categories, items and assignments, with the shape queries the rules use (and grade reading). */
     static final class Model {
         final CourseView course;
         final Cat root;
@@ -706,7 +707,7 @@ public class StructureService {
             }
         }
 
-        /** El bloque de la raíz cuyas fechas (ambas puestas, extremos incluidos) contienen la entrega de la tarea; si no, la raíz. */
+        /** The root block whose dates (both set, endpoints included) contain the assignment's due date; otherwise the root. */
         Cat placementOf(ActivityColumn col) {
             if (col.dueAt() == null) return root;
             LocalDate due = col.dueAt().atZone(zone).toLocalDate();
@@ -740,7 +741,7 @@ public class StructureService {
 
         List<ActivityColumn> virtualIn(Cat category) { return virtualByCategory.getOrDefault(category.id(), List.of()); }
 
-        /** Los que reparten el 100 % de un padre: categorías, ítems con nota (no cualitativos) y tareas sin fila. */
+        /** Those that share the 100 % of a parent: categories, graded items (non-qualitative) and assignments with no row. */
         List<Object> percentChildren(Cat parent) {
             List<Object> out = new ArrayList<>(childCategories(parent));
             itemsOf(parent).stream().filter(i -> !i.isQualitative()).forEach(out::add);
@@ -754,7 +755,7 @@ public class StructureService {
             return d;
         }
 
-        /** Niveles de categorías por debajo de {@code c} (0 si no tiene). */
+        /** Levels of categories below {@code c} (0 if it has none). */
         int height(Cat c) {
             int h = 0;
             for (Cat k : childCategories(c)) h = Math.max(h, 1 + height(k));
@@ -770,14 +771,14 @@ public class StructureService {
 
         boolean inClosed(Cat c) { return c.isClosed() || closedAbove(c); }
 
-        /** Las categorías cerradas entre {@code c} (incluida) y la raíz: las que pueden tener la foto que manda sobre ella. */
+        /** The closed categories between {@code c} (included) and the root: those that may hold the snapshot that takes precedence over it. */
         Set<UUID> closedOnPath(Cat c) {
             Set<UUID> out = new LinkedHashSet<>();
             for (Cat k = c; k != null; k = k.parentId() == null ? null : byId.get(k.parentId())) if (k.isClosed()) out.add(k.id());
             return out;
         }
 
-        /** ¿Está cerrado algún ancestro de {@code c} (sin contar a {@code c})? */
+        /** Is any ancestor of {@code c} closed (not counting {@code c})? */
         boolean closedAbove(Cat c) {
             for (Cat k = c.parentId() == null ? null : byId.get(c.parentId()); k != null; k = k.parentId() == null ? null : byId.get(k.parentId())) {
                 if (k.isClosed()) return true;
@@ -785,10 +786,10 @@ public class StructureService {
             return false;
         }
 
-        /** Rama de una plantilla fija: renombrar, cambiar método, pesos, mover o borrar sus categorías está vetado. */
+        /** Branch of a fixed template: renaming, changing method, weights, moving or deleting its categories is forbidden. */
         boolean locked(Cat c) { return !templateEditable && c.templateBlockId() != null; }
 
-        /** Añadir una categoría bajo {@code parent} cambia la estructura de la plantilla fija. */
+        /** Adding a category under {@code parent} changes the structure of the fixed template. */
         boolean lockedForAdd(Cat parent) {
             if (templateEditable) return false;
             return parent.templateBlockId() != null || (parent.isRoot() && childCategories(parent).stream().anyMatch(k -> k.templateBlockId() != null));

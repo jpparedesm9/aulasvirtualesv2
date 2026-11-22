@@ -3,15 +3,15 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
 /**
  * Class: AmountSplitter
  *
- * Desglose del importe para el Paybox según {@code billing.pagoplux_tax_mode} (spec §4.7): el total visible es el precio de catálogo y
- * va entero en una sola base. {@code BASE0}: todo en base 0 %. {@code BASE12}: todo en base con IVA, impuesto incluido.
+ * Breakdown of the amount for the Paybox according to {@code billing.pagoplux_tax_mode} (spec §4.7): the visible total is the catalog price
+ * and goes whole in a single base. {@code BASE0}: everything in the 0 % base. {@code BASE12}: everything in the VAT base, tax included.
  */
 public final class AmountSplitter {
 
     /**
      * Class: Split
      *
-     * Importe en centavos repartido entre la base 0 % y la base con IVA; una de las dos es siempre cero.
+     * Amount in cents split between the 0 % base and the VAT base; one of the two is always zero.
      */
     public record Split(int base0Cents, int base12Cents) { }
 
@@ -20,20 +20,20 @@ public final class AmountSplitter {
     /**
      * Function: split
      *
-     * Asigna el importe completo a una sola base según el modo de impuesto.
+     * Assigns the full amount to a single base according to the tax mode.
      *
      * Parameters:
      *
-     *    amountCents - Importe total en centavos.
-     *    taxMode     - {@code BASE0} o {@code BASE12}.
+     *    amountCents - Total amount in cents.
+     *    taxMode     - {@code BASE0} or {@code BASE12}.
      *
      * Returns:
      *
-     *    El desglose para el Paybox.
+     *    The breakdown for the Paybox.
      *
      * Throws:
      *
-     *    IllegalArgumentException - Si el modo de impuesto es desconocido.
+     *    IllegalArgumentException - If the tax mode is unknown.
      */
     public static Split split(int amountCents, String taxMode) {
         if ("BASE0".equals(taxMode)) return new Split(amountCents, 0);

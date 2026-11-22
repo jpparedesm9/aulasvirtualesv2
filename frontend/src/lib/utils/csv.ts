@@ -1,22 +1,22 @@
 /**
  * Interface: CsvRow
  *
- * CSV de matrículas (`login,role,start,end,paralelo`; cabecera opcional; separador `,` o `;`). Misma gramática que el backend
- * (`EnrolmentCsv`): la vista previa y la importación usan el endpoint JSON con las filas ya analizadas.
+ * Enrolment CSV (`login,role,start,end,paralelo`; optional header; separator `,` or `;`). Same grammar as the backend
+ * (`EnrolmentCsv`): the preview and the import use the JSON endpoint with the rows already parsed.
  */
 export interface CsvRow { login: string; role?: string; start?: string; end?: string; group?: string }
 
 /**
  * Constant: MAX_CSV_ROWS
  *
- * Tope de filas de datos que <parseEnrolmentCsv> analiza (las siguientes se ignoran).
+ * Cap on data rows that <parseEnrolmentCsv> parses (the following ones are ignored).
  */
 export const MAX_CSV_ROWS = 5000;
 
 /**
  * Function: split
  *
- * Divide una línea por el separador respetando comillas dobles (`""` dentro de comillas es una comilla literal).
+ * Splits a line by the separator respecting double quotes (`""` inside quotes is a literal quote).
  */
 function split(line: string, sep: string): string[] {
   const out: string[] = [];
@@ -36,11 +36,11 @@ function split(line: string, sep: string): string[] {
 /**
  * Function: toInstant
  *
- * `2026-03-01` → 2026-03-01T00:00:00Z; cualquier otro valor se envía tal cual (el backend valida el ISO).
+ * `2026-03-01` → 2026-03-01T00:00:00Z; any other value is sent as is (the backend validates the ISO).
  *
  * Returns:
  *
- *    El instante, o `undefined` si el valor está vacío.
+ *    The instant, or `undefined` if the value is empty.
  */
 export function toInstant(v: string): string | undefined {
   const t = v.trim();
@@ -51,17 +51,17 @@ export function toInstant(v: string): string | undefined {
 /**
  * Function: parseEnrolmentCsv
  *
- * Analiza el CSV de matrículas. El separador es `;` solo si el texto tiene `;` y ninguna `,`. Si la primera línea contiene una
- * cabecera reconocida (`login`, `username`, `email`, `usuario` o `correo`) las columnas se mapean por nombre (con alias en español
- * e inglés) y esa línea se omite; sin cabecera el orden es `login,role,start,end,paralelo`.
+ * Parses the enrolment CSV. The separator is `;` only if the text has `;` and no `,`. If the first line contains a recognized
+ * header (`login`, `username`, `email`, `usuario` or `correo`) the columns are mapped by name (with aliases in Spanish
+ * and English) and that line is skipped; without a header the order is `login,role,start,end,paralelo`.
  *
  * Parameters:
  *
- *    text - Contenido del archivo.
+ *    text - File contents.
  *
  * Returns:
  *
- *    Hasta <MAX_CSV_ROWS> filas (<CsvRow>); las líneas vacías se descartan.
+ *    Up to <MAX_CSV_ROWS> rows (<CsvRow>); empty lines are discarded.
  */
 export function parseEnrolmentCsv(text: string): CsvRow[] {
   const sep = text.includes(';') && !text.includes(',') ? ';' : ',';

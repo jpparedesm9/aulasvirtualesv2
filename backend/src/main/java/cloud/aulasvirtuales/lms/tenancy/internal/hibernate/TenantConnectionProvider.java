@@ -12,11 +12,11 @@ import org.springframework.stereotype.Component;
 /**
  * Class: TenantConnectionProvider
  *
- * Aislamiento entre instituciones en la base: al entregar una conexión para una institución fija la variable de sesión
- * {@code app.tenant_id}, que las políticas de seguridad por fila (RLS) de PostgreSQL comparan con la columna {@code tenant_id}. Al
- * devolverla la vacía; si no se puede vaciar, la conexión se expulsa del pool para que nunca arrastre la institución anterior a otra
- * petición. Las conexiones "any" (sin institución) no fijan nada. Funciona junto con {@code RlsRoleGuard}, que impide arrancar con un rol que
- * se salte la RLS.
+ * Isolation between institutions in the database: when handing out a connection for an institution it sets the session variable
+ * {@code app.tenant_id}, which PostgreSQL's row-level security (RLS) policies compare with the {@code tenant_id} column. When
+ * it is returned it clears it; if it cannot be cleared, the connection is evicted from the pool so that it never carries the previous institution into another
+ * request. "any" connections (without an institution) set nothing. It works together with {@code RlsRoleGuard}, which prevents starting with a role that
+ * bypasses RLS.
  */
 @Component
 public class TenantConnectionProvider implements MultiTenantConnectionProvider<UUID> {
@@ -57,7 +57,7 @@ public class TenantConnectionProvider implements MultiTenantConnectionProvider<U
             ps.setString(1, "");
             ps.execute();
         } catch (SQLException | RuntimeException e) {
-            // Si el reset falla la conexión podría conservar el app.tenant_id de otro tenant: nunca vuelve al pool.
+            // If the reset fails the connection might keep another tenant's app.tenant_id: it never returns to the pool.
             discard(connection, e);
             throw e;
         }

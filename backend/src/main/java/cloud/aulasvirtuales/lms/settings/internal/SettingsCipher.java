@@ -12,8 +12,8 @@ import javax.crypto.spec.SecretKeySpec;
 /**
  * Class: SettingsCipher
  *
- * AES-256-GCM para los secretos de {@code platform_setting}. Formato: nonce(12 B) || ciphertext+tag. El AAD (la clave del ajuste)
- * impide mover un secreto cifrado de una clave a otra.
+ * AES-256-GCM for the secrets of {@code platform_setting}. Format: nonce(12 B) || ciphertext+tag. The AAD (the setting's key)
+ * prevents moving an encrypted secret from one key to another.
  */
 public final class SettingsCipher {
     private static final int NONCE_BYTES = 12;
@@ -31,15 +31,15 @@ public final class SettingsCipher {
      *
      * Parameters:
      *
-     *    key32 - Clave maestra de exactamente 32 bytes.
+     *    key32 - Master key of exactly 32 bytes.
      *
      * Returns:
      *
-     *    El cifrador configurado.
+     *    The configured cipher.
      *
      * Throws:
      *
-     *    IllegalArgumentException si la clave no mide 32 bytes.
+     *    IllegalArgumentException if the key is not 32 bytes long.
      */
     public static SettingsCipher of(byte[] key32) {
         if (key32 == null || key32.length != 32) throw new IllegalArgumentException("app.settings.master-key must decode to 32 bytes");
@@ -59,7 +59,7 @@ public final class SettingsCipher {
      *
      * Returns:
      *
-     *    Un cifrador sin clave (no configurada): {@link #configured()} es false y cifrar o descifrar lanza {@code IllegalStateException}.
+     *    A cipher without a key (not configured): {@link #configured()} is false and encrypting or decrypting throws {@code IllegalStateException}.
      */
     public static SettingsCipher unconfigured() {
         return new SettingsCipher(null);
@@ -72,12 +72,12 @@ public final class SettingsCipher {
      *
      * Parameters:
      *
-     *    aad       - Dato autenticado (la clave del ajuste).
-     *    plaintext - Texto a cifrar.
+     *    aad       - Authenticated data (the setting's key).
+     *    plaintext - Text to encrypt.
      *
      * Returns:
      *
-     *    Nonce aleatorio de 12 bytes seguido del texto cifrado y la etiqueta de 128 bits.
+     *    Random 12-byte nonce followed by the ciphertext and the 128-bit tag.
      */
     public byte[] encrypt(String aad, String plaintext) {
         requireKey();
@@ -99,16 +99,16 @@ public final class SettingsCipher {
      *
      * Parameters:
      *
-     *    aad  - El mismo dato autenticado usado al cifrar.
-     *    blob - Valor devuelto por {@link #encrypt}.
+     *    aad  - The same authenticated data used when encrypting.
+     *    blob - Value returned by {@link #encrypt}.
      *
      * Returns:
      *
-     *    El texto original.
+     *    The original text.
      *
      * Throws:
      *
-     *    IllegalStateException si falta la clave, el valor está truncado, la clave es otra o el valor fue alterado.
+     *    IllegalStateException if the key is missing, the value is truncated, the key is different or the value was tampered with.
      */
     public String decrypt(String aad, byte[] blob) {
         requireKey();

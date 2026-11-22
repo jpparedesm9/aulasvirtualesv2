@@ -1,38 +1,38 @@
 /**
  * File: pagoplux/origins.ts
  *
- * Orígenes de la página de pago `/pagar` (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §7): ÚNICO sitio donde se listan.
- * Los usan la CSP del proxy (`src/proxy.ts`, solo en `/pagar`) y el cargador del Paybox (`paybox-loader.ts`, que solo inserta scripts de
- * estos hosts). Provisional: los orígenes exactos que el Paybox usa (estilos, fuentes, iframes, API) se confirman en el sandbox de PagoPlux
- * (spec §10.5); los que falten se añaden en la variable PAGOPLUX_ORIGINS sin tocar el código. Si el Paybox exigiera `'unsafe-eval'`
- * (usa AngularJS) se decide con evidencia, y también solo en `/pagar`.
+ * Origins of the `/pagar` payment page (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §7): the ONLY place they are listed.
+ * They are used by the proxy's CSP (`src/proxy.ts`, only on `/pagar`) and the Paybox loader (`paybox-loader.ts`, which only inserts scripts from
+ * these hosts). Provisional: the exact origins the Paybox uses (styles, fonts, iframes, API) are confirmed in PagoPlux's sandbox
+ * (spec §10.5); any missing ones are added in the PAGOPLUX_ORIGINS variable without touching the code. If the Paybox were to require `'unsafe-eval'`
+ * (it uses AngularJS) it is decided with evidence, and also only on `/pagar`.
  */
 
 /**
  * Constant: PAYBOX_SCRIPT_ORIGINS
  *
- * Hosts del script del Paybox: sandbox y producción (los mismos que fija el backend en PayboxDataBuilder).
+ * Hosts of the Paybox script: sandbox and production (the same ones the backend sets in PayboxDataBuilder).
  */
 export const PAYBOX_SCRIPT_ORIGINS = ['https://sandbox-paybox.pagoplux.com', 'https://paybox.pagoplux.com'] as const;
 
 /**
  * Constant: JQUERY_ORIGIN
  *
- * jQuery 3.4.1 (lo exige el Paybox), servido por su CDN oficial con SRI.
+ * jQuery 3.4.1 (required by the Paybox), served by its official CDN with SRI.
  */
 export const JQUERY_ORIGIN = 'https://code.jquery.com';
 
 /**
  * Constant: DEFAULT_PAGOPLUX_ORIGINS
  *
- * Lo que la CSP de `/pagar` admite por defecto; PAGOPLUX_ORIGINS añade más.
+ * What the `/pagar` CSP admits by default; PAGOPLUX_ORIGINS adds more.
  */
 export const DEFAULT_PAGOPLUX_ORIGINS: readonly string[] = [...PAYBOX_SCRIPT_ORIGINS, JQUERY_ORIGIN];
 
 /**
  * Function: isPaymentPath
  *
- * `/pagar` exacto o `/pagar/…`: nunca `/pagarx`, `/pagar-algo` ni rutas que solo contengan `pagar`.
+ * Exactly `/pagar` or `/pagar/…`: never `/pagarx`, `/pagar-algo` or paths that merely contain `pagar`.
  */
 export function isPaymentPath(pathname: string): boolean {
   return pathname === '/pagar' || pathname.startsWith('/pagar/');

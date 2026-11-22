@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
 /**
  * Class: ThemeContrastValidator
  *
- * Contraste WCAG de los tokens de color. Gemelo de {@code frontend/src/lib/theme/contrast.ts}: mismos pares, mismo
- * orden, mismo redondeo a 2 decimales (el veredicto compara la proporción ya redondeada con el mínimo).
+ * WCAG contrast of the color tokens. Twin of {@code frontend/src/lib/theme/contrast.ts}: same pairs, same
+ * order, same rounding to 2 decimals (the verdict compares the already-rounded ratio with the minimum).
  */
 @Component
 public class ThemeContrastValidator {
@@ -60,13 +60,13 @@ public class ThemeContrastValidator {
     /**
      * Function: ratio
      *
-     * Razón de contraste WCAG entre dos colores {@code #RRGGBB}, redondeada a 2 decimales.
+     * WCAG contrast ratio between two {@code #RRGGBB} colors, rounded to 2 decimals.
      */
     static double ratio(String a, String b) {
         return Math.round(rawRatio(a, b) * 100) / 100.0;
     }
 
-    /** Razón sin redondear: WCAG no redondea, así que el umbral se decide con ella (el redondeo es solo para mostrar). */
+    /** Unrounded ratio: WCAG does not round, so the threshold is decided with it (rounding is only for display). */
     private static double rawRatio(String a, String b) {
         double la = luminance(a);
         double lb = luminance(b);
@@ -92,7 +92,7 @@ public class ThemeContrastValidator {
                 Integer.parseInt(hex.substring(5, 7), 16)};
     }
 
-    /** Mezcla lineal por canal en sRGB, como {@code color-mix(in srgb, a weightA%, b)}. */
+    /** Linear per-channel mix in sRGB, like {@code color-mix(in srgb, a weightA%, b)}. */
     private static String mix(String a, String b, int weightA) {
         double w = weightA / 100.0;
         int[] ca = channels(a);
@@ -102,7 +102,7 @@ public class ThemeContrastValidator {
         return sb.toString();
     }
 
-    /** Valor {@code #RRGGBB} en la ruta, o {@code null} si falta o no es un hex válido. */
+    /** {@code #RRGGBB} value at the path, or {@code null} if it is missing or not a valid hex. */
     private static String read(Map<String, Object> tokens, String path) {
         Object cur = tokens;
         for (String part : path.split("\\.")) {
@@ -115,9 +115,9 @@ public class ThemeContrastValidator {
     /**
      * Function: check
      *
-     * Pares bajo su mínimo (como mucho uno por par), ordenados por {@code path} y luego {@code against}. Los pares de estado se
-     * evalúan mezclando el color con {@code color.fg.primary} al 55 %, como {@code color-mix} en el frontend; los tokens que faltan
-     * o no son {@code #RRGGBB} se omiten.
+     * Pairs below their minimum (at most one per pair), sorted by {@code path} and then {@code against}. The state pairs are
+     * evaluated by mixing the color with {@code color.fg.primary} at 55%, like {@code color-mix} in the frontend; tokens that are missing
+     * or are not {@code #RRGGBB} are omitted.
      */
     public List<Violation> check(Map<String, Object> tokens) {
         String primary = read(tokens, "color.fg.primary");
@@ -140,7 +140,7 @@ public class ThemeContrastValidator {
     /**
      * Function: introduced
      *
-     * Las violaciones de {@code after} que no estaban en {@code before} (misma ruta y fondo) o cuya proporción bajó más de 0,005.
+     * The violations of {@code after} that were not in {@code before} (same path and background) or whose ratio dropped by more than 0.005.
      */
     public List<Violation> introduced(Map<String, Object> before, Map<String, Object> after) {
         Map<String, Violation> previas = new LinkedHashMap<>();
@@ -154,7 +154,7 @@ public class ThemeContrastValidator {
     /**
      * Function: toErrors
      *
-     * Una entrada de error por ruta, con su peor par: {@code {field, message}}.
+     * One error entry per path, with its worst pair: {@code {field, message}}.
      */
     public static List<Map<String, String>> toErrors(List<Violation> violations) {
         Map<String, Violation> peor = new LinkedHashMap<>();

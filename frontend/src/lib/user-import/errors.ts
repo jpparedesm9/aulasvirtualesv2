@@ -5,27 +5,27 @@ type T = (key: string, values?: Record<string, string | number>) => string;
 /**
  * File: user-import/errors.ts
  *
- * Traducción de los errores de la carga masiva de usuarios.
+ * Translation of the bulk user-upload errors.
  */
 
 /**
  * Constant: FILE_REASONS
  *
- * Motivos de `IMPORT_FILE_INVALID` (propiedad `reason`) con texto en `userImport.fileReasons`.
+ * Reasons of `IMPORT_FILE_INVALID` (`reason` property) with text in `userImport.fileReasons`.
  */
 const FILE_REASONS = new Set(['too-large', 'too-many-rows', 'not-utf8', 'no-header', 'no-email-column', 'no-valid-rows']);
 
 /**
  * Function: userImportErrorMessage
  *
- * Traduce los errores de la carga de usuarios (claves de `userImport.*`); el resto cae en el mensaje del backend o en `fallback`. `IMPORT_EXCEEDS_PLAN` da las cifras de cuentas nuevas y cupos libres solo si el servidor las envió.
+ * Translates the user-upload errors (keys of `userImport.*`); the rest falls back to the backend's message or to `fallback`. `IMPORT_EXCEEDS_PLAN` gives the figures of new accounts and free seats only if the server sent them.
  */
 export function userImportErrorMessage(e: unknown, t: T, fallback: string): string {
   if (!isApiError(e)) return fallback;
   const p = e.problem as { newAccounts?: unknown; freeSeats?: unknown; reason?: unknown } | undefined;
   switch (e.code) {
     case 'IMPORT_BUSY': return t('errors.busy');
-    // Sin cifras no se inventan números.
+    // Without figures no numbers are invented.
     case 'IMPORT_EXCEEDS_PLAN':
       return typeof p?.newAccounts === 'number' && typeof p.freeSeats === 'number'
         ? t('errors.exceedsPlan', { newAccounts: p.newAccounts, freeSeats: p.freeSeats })

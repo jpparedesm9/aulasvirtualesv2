@@ -9,9 +9,9 @@ import java.util.Optional;
 /**
  * Class: AttemptGrades
  *
- * La nota entre intentos, pura y compartida (cuestionarios y SCORM). La de un intento = puntos / puntaje máximo x {@code maxPoints}; la
- * de la actividad aplica el método sobre los intentos con nota. Se calcula al pedirla: cambiar {@code maxPoints} reescala sola. Cálculo
- * con {@code BigDecimal} a {@value #SCALE} decimales; se redondea solo al mostrar.
+ * The grade across attempts, pure and shared (quizzes and SCORM). An attempt's grade = points / maximum score x {@code maxPoints}; the
+ * activity's grade applies the method over the attempts that have a grade. It is calculated when requested: changing {@code maxPoints} rescales by itself. Calculation
+ * with {@code BigDecimal} to {@value #SCALE} decimals; it is rounded only for display.
  */
 public final class AttemptGrades {
 
@@ -22,22 +22,22 @@ public final class AttemptGrades {
     /**
      * Enum: Method
      *
-     * Método con varios intentos (p. ej. la columna {@code quiz_activity.grade_method}): HIGHEST (el mejor), AVERAGE (la media), FIRST (el
-     * de menor número) o LAST (el de mayor número).
+     * Method with several attempts (e.g. the {@code quiz_activity.grade_method} column): HIGHEST (the best), AVERAGE (the mean), FIRST (the
+     * one with the lowest number) or LAST (the one with the highest number).
      */
     public enum Method { HIGHEST, AVERAGE, FIRST, LAST }
 
     /**
      * Class: Attempt
      *
-     * Un intento con nota: su número y sus puntos sobre su máximo.
+     * A graded attempt: its number and its points over its maximum.
      */
     public record Attempt(int number, BigDecimal rawPoints, BigDecimal rawMax) { }
 
     /**
      * Function: attemptGrade
      *
-     * La nota de un intento sobre {@code maxPoints}; un intento sin máximo (nulo o cero) o sin puntos vale 0.
+     * The grade of an attempt over {@code maxPoints}; an attempt without a maximum (null or zero) or without points is worth 0.
      */
     public static BigDecimal attemptGrade(BigDecimal rawPoints, BigDecimal rawMax, BigDecimal maxPoints) {
         if (rawMax == null || rawMax.signum() == 0 || rawPoints == null) return BigDecimal.ZERO.setScale(SCALE);
@@ -47,17 +47,17 @@ public final class AttemptGrades {
     /**
      * Function: grade
      *
-     * La nota de la actividad con el método elegido.
+     * The activity's grade with the chosen method.
      *
      * Parameters:
      *
-     *    m         - Método de agregación.
-     *    graded    - Intentos con nota.
-     *    maxPoints - Puntos máximos de la actividad.
+     *    m         - Aggregation method.
+     *    graded    - Attempts with a grade.
+     *    maxPoints - Maximum points of the activity.
      *
      * Returns:
      *
-     *    La nota, o vacío si no hay intentos con nota.
+     *    The grade, or empty if there are no attempts with a grade.
      */
     public static Optional<BigDecimal> grade(Method m, List<Attempt> graded, BigDecimal maxPoints) {
         if (graded.isEmpty()) return Optional.empty();

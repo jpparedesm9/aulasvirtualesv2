@@ -37,14 +37,14 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 /**
  * Class: CertificateRenderer
  *
- * Dibuja el PDF de un certificado (spec frente C §5.2–§5.3, §6.5): A4 horizontal, una página, fuentes Noto incrustadas (subconjunto)
- * y QR vectorial. Es puro: sin Spring, sin base de datos y sin más E/S que leer las fuentes empaquetadas; tampoco usa AWT (la imagen
- * del servidor no tiene fuentes del sistema). Determinista: fechas del PDF = {@code issuedOn} y {@code /ID} derivado del código, así
- * que la misma foto da los mismos bytes.
+ * Draws a certificate's PDF (spec front C §5.2–§5.3, §6.5): landscape A4, one page, embedded Noto fonts (subset)
+ * and a vector QR. It is pure: no Spring, no database and no I/O beyond reading the packaged fonts; it does not use AWT either (the
+ * server image has no system fonts). Deterministic: PDF dates = {@code issuedOn} and {@code /ID} derived from the code, so
+ * the same snapshot yields the same bytes.
  */
 public final class CertificateRenderer {
 
-    // --- papel y medidas (puntos) ---
+    // --- paper and measurements (points) ---
     private static final PDRectangle PAGE = new PDRectangle(PDRectangle.A4.getHeight(), PDRectangle.A4.getWidth());
     private static final float W = PAGE.getWidth();
     private static final float H = PAGE.getHeight();
@@ -55,7 +55,7 @@ public final class CertificateRenderer {
     private static final float SIGNATURE_IMAGE_H = 46f;
     private static final float BAND_W = 170f;
 
-    // --- colores (RGB 0..1) ---
+    // --- colors (RGB 0..1) ---
     private static final float[] INK = {0.122f, 0.141f, 0.173f};
     private static final float[] MUTED = {0.345f, 0.376f, 0.416f};
     private static final float[] RULE = {0.620f, 0.643f, 0.671f};
@@ -71,7 +71,7 @@ public final class CertificateRenderer {
         Face(String file) { this.file = file; }
     }
 
-    /** Bytes de cada TTF, leídos una vez del classpath; cada documento carga (y subconjunta) sus propias fuentes. */
+    /** Bytes of each TTF, read once from the classpath; each document loads (and subsets) its own fonts. */
     private static final Map<Face, byte[]> FONT_BYTES = new ConcurrentHashMap<>();
 
     public CertificateRenderer() { }
@@ -79,7 +79,7 @@ public final class CertificateRenderer {
     /**
      * Function: render
      *
-     * El PDF del certificado.
+     * The certificate's PDF.
      */
     public byte[] render(CertificateSnapshot s) {
         try (PDDocument doc = new PDDocument()) {
@@ -102,7 +102,7 @@ public final class CertificateRenderer {
     private static void metadata(PDDocument doc, CertificateSnapshot s, Words words) {
         Calendar issued = new GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.ROOT);
         issued.clear();
-        // a mediodía UTC: el día del calendario es el mismo para un lector entre UTC−12 y UTC+11
+        // at noon UTC: the calendar day is the same for a reader between UTC−12 and UTC+11
         issued.set(s.issuedOn().getYear(), s.issuedOn().getMonthValue() - 1, s.issuedOn().getDayOfMonth(), 12, 0, 0);
         PDDocumentInformation info = doc.getDocumentInformation();
         info.setTitle(words.title(s.approval()) + " — " + s.participantName());
@@ -141,7 +141,7 @@ public final class CertificateRenderer {
         });
     }
 
-    /** Un bloque de texto centrado: una o más líneas con la misma fuente y tamaño. */
+    /** A centered text block: one or more lines with the same font and size. */
     private record Block(PDFont font, float size, float[] color, float tracking, List<String> lines, float gapBefore,
                          float ruleAfter) {
 
@@ -150,7 +150,7 @@ public final class CertificateRenderer {
         float height() { return gapBefore + lines.size() * lineHeight() + ruleAfter; }
     }
 
-    /** El dibujo de un certificado: un objeto por render (fuentes e imágenes del documento). */
+    /** The drawing of a certificate: one object per render (the document's fonts and images). */
     private static final class Drawing {
 
         private final PDDocument doc;
@@ -168,7 +168,7 @@ public final class CertificateRenderer {
             this.s = s;
             this.words = words;
             this.accent = rgb(s.accentColor());
-            this.titleColor = luminance(accent) > 0.45f ? INK : accent;   // un acento muy claro no se lee como texto
+            this.titleColor = luminance(accent) > 0.45f ? INK : accent;   // a very light accent does not read as text
             this.serif = s.style() == CertificateStyle.CLASSIC;
             this.left = s.style() == CertificateStyle.BAND ? BAND_W + 50f : 70f;
             this.right = s.style() == CertificateStyle.BAND ? W - 50f : W - 70f;
@@ -222,7 +222,7 @@ public final class CertificateRenderer {
             qr(cs);
         }
 
-        // --- decoración por estilo ---
+        // --- decoration by style ---
 
         void decoration(PDPageContentStream cs) throws IOException {
             switch (s.style()) {
@@ -247,11 +247,11 @@ public final class CertificateRenderer {
                     cs.addRect(0f, 0f, BAND_W, H);
                     cs.fill();
                 }
-                case SOBER -> { }   // la línea fina va bajo el título (mainBlock)
+                case SOBER -> { }   // the thin line goes under the title (mainBlock)
             }
         }
 
-        // --- el bloque central ---
+        // --- the central block ---
 
         void mainBlock(PDPageContentStream cs, float top, float bottom) throws IOException {
             float width = textWidth();
@@ -313,7 +313,7 @@ public final class CertificateRenderer {
             return block(font, raw, width, maxSize, minSize, minSize, maxLines, color, tracking, gapBefore, ruleAfter);
         }
 
-        /** Encoge en una línea hasta {@code wrapSize}; después parte en hasta {@code maxLines} y sigue encogiendo hasta {@code minSize}. */
+        /** Shrinks on one line down to {@code wrapSize}; then splits into up to {@code maxLines} and keeps shrinking down to {@code minSize}. */
         Block block(PDFont font, String raw, float width, float maxSize, float wrapSize, float minSize, int maxLines,
                     float[] color, float tracking, float gapBefore, float ruleAfter) {
             String text = FitText.printable(font, raw);
@@ -323,7 +323,7 @@ public final class CertificateRenderer {
             return new Block(font, fitted.size(), color, tracking, fitted.lines(), gapBefore, ruleAfter);
         }
 
-        // --- firmas, pie y QR ---
+        // --- signatures, footer and QR ---
 
         void signatures(PDPageContentStream cs) throws IOException {
             List<Signature> sigs = s.signatures();
@@ -373,9 +373,9 @@ public final class CertificateRenderer {
             centered(cs, f, size, INK, 0.6f, code, QR_X + QR_SIZE / 2f, QR_Y - 12f);
         }
 
-        // --- primitivas ---
+        // --- primitives ---
 
-        /** Las líneas del bloque centradas en {@code cx}, la primera con la línea base en {@code baseline}. */
+        /** The block's lines centered on {@code cx}, the first with its baseline at {@code baseline}. */
         void lines(PDPageContentStream cs, Block b, float cx, float baseline) throws IOException {
             float y = baseline;
             for (String line : b.lines()) {
@@ -400,7 +400,7 @@ public final class CertificateRenderer {
             cs.endText();
         }
 
-        /** La imagen o nulo si no hay o no se puede leer (SVG, WebP, dañada): una imagen ilegible se omite, no impide el PDF. */
+        /** The image, or null if there is none or it cannot be read (SVG, WebP, corrupt): an unreadable image is omitted and does not prevent the PDF. */
         PDImageXObject image(byte[] bytes, String name) {
             if (bytes == null || bytes.length == 0) {
                 return null;
@@ -412,7 +412,7 @@ public final class CertificateRenderer {
             }
         }
 
-        /** Dibuja la imagen dentro de la caja conservando su proporción, centrada (o apoyada abajo si {@code bottom}). */
+        /** Draws the image inside the box keeping its aspect ratio, centered (or resting at the bottom if {@code bottom}). */
         void drawContained(PDPageContentStream cs, PDImageXObject img, float x, float y, float w, float h, boolean bottom)
                 throws IOException {
             float scale = Math.min(w / img.getWidth(), h / img.getHeight());
@@ -440,7 +440,7 @@ public final class CertificateRenderer {
         return new float[] {((v >> 16) & 0xFF) / 255f, ((v >> 8) & 0xFF) / 255f, (v & 0xFF) / 255f};
     }
 
-    /** Luminancia relativa (WCAG) de un color sRGB. */
+    /** Relative luminance (WCAG) of an sRGB color. */
     static float luminance(float[] c) {
         double[] lin = new double[3];
         for (int i = 0; i < 3; i++) {
@@ -449,7 +449,7 @@ public final class CertificateRenderer {
         return (float) (0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]);
     }
 
-    /** Los textos fijos en el idioma de la institución: inglés si el idioma es {@code en}; si no, español. */
+    /** The fixed texts in the institution's language: English if the language is {@code en}; otherwise Spanish. */
     private static final class Words {
 
         final Locale locale;

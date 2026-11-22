@@ -5,11 +5,11 @@ import java.util.UUID;
 /**
  * Class: AuthOutcome
  *
- * Resultado de una autenticación correcta.
+ * Result of a successful authentication.
  *
  * Parameters:
  *
- *    userId - Usuario autenticado.
- *    locale - Idioma preferido de la cuenta.
+ *    userId - Authenticated user.
+ *    locale - Preferred language of the account.
  */
 public record AuthOutcome(UUID userId, String locale) { }

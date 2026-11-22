@@ -3,21 +3,21 @@ import type { BillingSubscriptionStatus } from '@/lib/api/types';
 /**
  * File: platform-billing/format.ts
  *
- * Conversión y lectura de importes, enteros y fechas de los formularios del portal de cobros de plataforma.
+ * Conversion and reading of amounts, integers and dates in the forms of the platform billing portal.
  */
 
 /**
  * Constant: MAX_PRICE_USD
  *
- * Precio máximo que acepta el backend (`@Max(100_000_000)` céntimos).
+ * Maximum price the backend accepts (`@Max(100_000_000)` cents).
  */
 export const MAX_PRICE_USD = 1_000_000;
 
 /**
  * Function: usdToCents
  *
- * Importe en USD escrito por la persona → céntimos. Acepta «25», «25.5», «25,50»; devuelve `null` si no es un importe válido
- * (negativo, más de dos decimales, texto o por encima de <MAX_PRICE_USD>).
+ * USD amount typed by the person → cents. Accepts «25», «25.5», «25,50»; returns `null` if it is not a valid amount
+ * (negative, more than two decimals, text or above <MAX_PRICE_USD>).
  */
 export function usdToCents(text: string): number | null {
   const s = text.trim().replace(',', '.');
@@ -29,7 +29,7 @@ export function usdToCents(text: string): number | null {
 /**
  * Function: centsToUsd
  *
- * Céntimos → texto para el campo de importe («2500» → «25.00»).
+ * Cents → text for the amount field («2500» → «25.00»).
  */
 export function centsToUsd(cents: number): string {
   return (cents / 100).toFixed(2);
@@ -38,7 +38,7 @@ export function centsToUsd(cents: number): string {
 /**
  * Function: parseInteger
  *
- * Entero ≥ `min` en un campo de texto; `null` si está vacío, no es un entero o supera 9 dígitos.
+ * Integer ≥ `min` in a text field; `null` if it is empty, not an integer or exceeds 9 digits.
  */
 export function parseInteger(text: string, min = 0): number | null {
   const s = text.trim();
@@ -50,7 +50,7 @@ export function parseInteger(text: string, min = 0): number | null {
 /**
  * Constant: STATUS_TONE
  *
- * Tono visual de cada estado de suscripción.
+ * Visual tone of each subscription status.
  */
 export const STATUS_TONE: Record<BillingSubscriptionStatus, 'success' | 'warning' | 'danger' | 'neutral' | 'info'> = {
   ACTIVE: 'success', PAST_DUE: 'danger', PENDING: 'warning', CANCELLED: 'neutral', EXPIRED: 'neutral',
@@ -59,7 +59,7 @@ export const STATUS_TONE: Record<BillingSubscriptionStatus, 'success' | 'warning
 /**
  * Function: dateToIso
  *
- * `YYYY-MM-DD` (campo de fecha) → instante UTC a medianoche; con `endOfDay` el del día siguiente (el backend usa `paid_at < to`). Devuelve `undefined` si el texto no es una fecha válida.
+ * `YYYY-MM-DD` (date field) → UTC instant at midnight; with `endOfDay` that of the next day (the backend uses `paid_at < to`). Returns `undefined` if the text is not a valid date.
  */
 export function dateToIso(date: string, endOfDay = false): string | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;

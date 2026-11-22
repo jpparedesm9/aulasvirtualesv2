@@ -3,30 +3,30 @@ package cloud.aulasvirtuales.lms.pagoplux;
 /**
  * Interface: PagoPluxStatus
  *
- * Estado de PagoPlux para otros módulos (p. ej. qué medios de pago ofrecer).
+ * PagoPlux status for other modules (e.g. which payment methods to offer).
  */
 public interface PagoPluxStatus {
 
     /**
      * Function: enabled
      *
-     * Verdadero si el superadministrador lo activó, la configuración está completa y la pimienta del hash está definida.
+     * True if the superadministrator activated it, the configuration is complete and the hash pepper is defined.
      *
      * Returns:
      *
-     *    Verdadero si PagoPlux puede ofrecerse como medio de pago.
+     *    True if PagoPlux can be offered as a payment method.
      */
     boolean enabled();
 
     /**
      * Function: taxIncluded
      *
-     * Verdadero si PagoPlux está activo ({@link #enabled()}) y su base de impuesto es {@code BASE12}: el precio del catálogo ya lleva el IVA
-     * y la página de pago lo anuncia («IVA incluido»). Nunca lanza: sin PagoPlux configurado es falso.
+     * True if PagoPlux is active ({@link #enabled()}) and its tax base is {@code BASE12}: the catalog price already includes VAT and the
+     * payment page announces it («VAT included»). It never throws: without PagoPlux configured it is false.
      *
      * Returns:
      *
-     *    Verdadero si el precio mostrado ya incluye el IVA.
+     *    True if the displayed price already includes VAT.
      */
     boolean taxIncluded();
 }

@@ -1,19 +1,19 @@
 /**
  * Function: safeNext
  *
- * Puro y sin dependencias de servidor: lo usan el BFF, las páginas de acceso y el formulario de login.
+ * Pure and free of server dependencies: used by the BFF, the access pages and the login form.
  *
- * `next` seguro: solo ruta relativa del mismo host. Se rechazan controles/espacios y `\` (el parser WHATWG
- * elimina TAB/LF/CR y trata `\` como `/`) y se revalida el origen tras parsear. También se rechazan los resultados que empiezan por
- * `//` tras colapsar dot-segments (`/.//evil.com`).
+ * Safe `next`: only a relative path on the same host. Control characters/spaces and `\` are rejected (the WHATWG parser
+ * strips TAB/LF/CR and treats `\` as `/`) and the origin is revalidated after parsing. Results that start with
+ * `//` after collapsing dot-segments (`/.//evil.com`) are also rejected.
  *
  * Parameters:
  *
- *    raw - Valor crudo del parámetro `next`.
+ *    raw - Raw value of the `next` parameter.
  *
  * Returns:
  *
- *    Ruta + query + hash internos, o `/` si el valor es nulo o inseguro.
+ *    Internal path + query + hash, or `/` if the value is null or unsafe.
  */
 export function safeNext(raw: string | null): string {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//') || /[\x00-\x20\\]/.test(raw)) return '/';
@@ -21,7 +21,7 @@ export function safeNext(raw: string | null): string {
     const u = new URL(raw, 'http://x');
     if (u.origin !== 'http://x') return '/';
     const out = u.pathname + u.search + u.hash;
-    // El parser colapsa los dot-segments pero conserva los vacíos: `/.//evil.com` -> `//evil.com` (protocol-relative).
+    // The parser collapses dot-segments but keeps empty ones: `/.//evil.com` -> `//evil.com` (protocol-relative).
     if (!u.pathname.startsWith('/') || u.pathname.startsWith('//') || out.startsWith('//') || out.startsWith('/\\')) return '/';
     return out;
   } catch {

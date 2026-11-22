@@ -24,19 +24,19 @@ import org.springframework.web.util.UrlPathHelper;
 /**
  * Class: RateLimitFilter
  *
- * Límite de peticiones por minuto y por IP para las rutas caras o abusables (login, refresh, registro, recuperación de contraseña, SSO,
- * pruebas de ajustes de plataforma, checkout, webhooks, subidas de vídeo, búsqueda en vídeos, feed de calendario, verificación pública de
- * certificados, lecturas públicas de la portada y el inicio de intentos de cuestionario). Responde 429 {@code RATE_LIMITED} con
- * {@code Retry-After: 60}. La IP viene de {@link TrustedProxyResolver}, el path se normaliza antes de buscar la ruta (para que no se eluda
- * con codificaciones) y las rutas con identificador cuentan por plantilla, no por path. Tres rutas (login y los webhooks de PayPal y
- * PagoPlux) gastan cupo solo con respuestas 4xx. Los contadores viven en memoria de cada instancia (ventana de 1 minuto): con varias
- * réplicas el tope efectivo es por réplica.
+ * Per-minute, per-IP request limit for expensive or abusable routes (login, refresh, sign-up, password recovery, SSO,
+ * platform settings tests, checkout, webhooks, video uploads, video search, calendar feed, public certificate verification, public
+ * landing-page reads and quiz attempt start). Answers 429 {@code RATE_LIMITED} with
+ * {@code Retry-After: 60}. The IP comes from {@link TrustedProxyResolver}, the path is normalized before looking up the route (so that it
+ * cannot be evaded with encodings) and routes with an identifier count by template, not by path. Three routes (login and the PayPal and
+ * PagoPlux webhooks) spend quota only on 4xx responses. The counters live in each instance's memory (1-minute window): with several
+ * replicas the effective cap is per replica.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class RateLimitFilter extends OncePerRequestFilter {
 
-    /** path exacto → peticiones por minuto y por IP (por instancia; con clúster pasar a Redis). */
+    /** exact path -> requests per minute and per IP (per instance; with a cluster, move to Redis). */
     private final Map<String, Integer> limits;
     private final int videoUploadsPerMinute;
     private final int publicSitePerMinute;
@@ -44,46 +44,46 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final int certificateVerifyPerMinute;
     private final int quizAttemptStartPerMinute;
     /**
-     * Rutas con identificador: la clave de contador es la plantilla (no el path), de modo que cambiar de curso no reinicia
-     * el límite. Cada llamada a video-uploads crea un objeto en Bunny (por defecto 30 por minuto e IP).
+     * Routes with an identifier: the counter key is the template (not the path), so that switching course does not reset
+     * the limit. Each call to video-uploads creates an object in Bunny (by default 30 per minute and IP).
      */
     private static final Pattern VIDEO_UPLOADS = Pattern.compile("^/api/tenant/courses/[^/]+/material/video-uploads$");
     private static final String VIDEO_UPLOADS_KEY = "/api/tenant/courses/{courseId}/material/video-uploads";
-    /** Pedir la transcripción de un vídeo: cada una puede costar un análisis; mismo tope por minuto e IP que video-uploads, contador propio. */
+    /** Requesting a video's transcript: each one can cost an analysis; same per-minute and IP cap as video-uploads, own counter. */
     private static final Pattern KNOWLEDGE_REQUEST = Pattern.compile("^/api/tenant/items/[^/]+/knowledge/request$");
     private static final String KNOWLEDGE_REQUEST_KEY = "/api/tenant/items/{itemId}/knowledge/request";
-    /** Búsqueda por significado en los vídeos del curso (GET y HEAD): cada una puede costar un embedding; 30 por minuto e IP en todos los cursos. */
+    /** Search by meaning in the course's videos (GET and HEAD): each one can cost an embedding; 30 per minute and IP across all courses. */
     private static final Pattern VIDEO_SEARCH = Pattern.compile("^/api/tenant/courses/[^/]+/videos/search$");
     private static final String VIDEO_SEARCH_KEY = "GET /api/tenant/courses/{courseId}/videos/search";
     static final int VIDEO_SEARCH_PER_MINUTE = 30;
     /**
-     * Empezar un intento de cuestionario (POST): un contador por IP para todos los cursos y cuestionarios (la clave es la plantilla). Solo
-     * un techo contra inundaciones (2000 por defecto): detrás de la IP de un colegio empiezan aulas enteras a la vez, y las claves de
-     * acceso equivocadas se frenan por persona y cuestionario (QuizPasswordThrottle).
+     * Starting a quiz attempt (POST): one counter per IP for all courses and quizzes (the key is the template). Only a ceiling against
+     * floods (2000 by default): behind a school's IP whole classrooms start at once, and wrong access passwords are throttled per
+     * person and quiz (QuizPasswordThrottle).
      */
     private static final Pattern QUIZ_ATTEMPT_START = Pattern.compile("^/api/tenant/courses/[^/]+/quizzes/[^/]+/attempts$");
     private static final String QUIZ_ATTEMPT_START_KEY = "POST /api/tenant/courses/{courseId}/quizzes/{itemId}/attempts";
-    /** Lecturas públicas de la portada y del mantenimiento: un solo contador por IP para todo el prefijo (solo GET). */
+    /** Public reads of the landing page and maintenance: a single counter per IP for the whole prefix (GET only). */
     private static final String PUBLIC_SITE_PREFIX = "/api/public/site/";
     private static final String PUBLIC_SITE_KEY = PUBLIC_SITE_PREFIX + "*";
-    /** Oferta pública de la membresía (GET): consulta la oferta, el plan y los cursos visibles; mismo cupo que la portada, contador propio. */
+    /** Public membership offer (GET): queries the offer, the plan and the visible courses; same quota as the landing page, own counter. */
     private static final String PUBLIC_MEMBERSHIP = "/api/public/membership";
     private static final String PUBLIC_MEMBERSHIP_KEY = "GET " + PUBLIC_MEMBERSHIP;
     /**
-     * Feed de suscripción al calendario (GET, y HEAD, que Spring sirve con el mismo handler y la misma consulta): un contador por IP para
-     * todo el prefijo; la clave es la plantilla, nunca el path (lleva el token).
+     * Calendar subscription feed (GET, and HEAD, which Spring serves with the same handler and the same query): one counter per IP for
+     * the whole prefix; the key is the template, never the path (it carries the token).
      */
     private static final String CALENDAR_FEED_PREFIX = "/api/public/calendar/feed/";
     private static final String CALENDAR_FEED_KEY = "GET " + CALENDAR_FEED_PREFIX + "*";
     /**
-     * Verificación pública de certificados (GET y HEAD, ficha y PDF): un contador por IP para todo el prefijo, para que nadie recorra
-     * códigos; la clave es la plantilla, nunca el path (lleva el código).
+     * Public certificate verification (GET and HEAD, record and PDF): one counter per IP for the whole prefix, so that nobody walks
+     * through codes; the key is the template, never the path (it carries the code).
      */
     private static final String CERTIFICATE_VERIFY_PREFIX = "/api/public/certificates/";
     private static final String CERTIFICATE_VERIFY_KEY = "GET " + CERTIFICATE_VERIFY_PREFIX + "*";
     /**
-     * Rutas cuyo tope cuenta solo las peticiones rechazadas (ver {@link #withFailureBudget}): el ingreso con contraseña
-     * ({@code login-per-minute}) y los webhooks de PayPal y de PagoPlux (60 por IP y minuto cada uno).
+     * Routes whose cap counts only rejected requests (see {@link #withFailureBudget}): password sign-in
+     * ({@code login-per-minute}) and the PayPal and PagoPlux webhooks (60 per IP and minute each).
      */
     private static final String LOGIN = "/api/auth/login";
     private static final String PAYPAL_WEBHOOK = "/api/webhooks/paypal";
@@ -107,7 +107,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/auth/refresh", props.refreshPerMinute()),
                 Map.entry("/api/public/registrations", props.registrationsPerMinute()),
                 Map.entry("/api/auth/password-reset/request", props.passwordResetPerMinute()),
-                // Ingreso con Google y Microsoft: holgado (un aula entera tras una sola IP pulsa a la vez); el flujo ya es de un solo uso
+                // Sign-in with Google and Microsoft: generous (a whole classroom behind one IP clicks at once); the flow is already single-use
                 Map.entry("/api/auth/sso/start", props.ssoStartPerMinute()),
                 Map.entry("/api/public/sso/callback", props.ssoCallbackPerMinute()),
                 Map.entry("/api/auth/sso/exchange", props.ssoExchangePerMinute()),
@@ -119,34 +119,34 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/platform/settings/paypal/test", 10),
                 Map.entry("/api/platform/settings/pagoplux/test", 10),
                 Map.entry("/api/platform/settings/sso/test", 10),
-                // Checkout de PayPal: crea una suscripción en PayPal por llamada
+                // PayPal checkout: creates a PayPal subscription per call
                 Map.entry("/api/tenant/billing/checkout", props.checkoutPerMinute()),
-                // Alta pública de miembros: crea una cuenta y una suscripción de PayPal por llamada (cobros B)
+                // Public member sign-up: creates an account and a PayPal subscription per call (payments B)
                 Map.entry("/api/public/membership/join", props.membershipJoinPerMinute()),
                 Map.entry("/api/public/membership/return", props.membershipPublicPerMinute()),
                 Map.entry("/api/public/membership/confirm", props.membershipPublicPerMinute()),
-                // Alta con sesión: crea una suscripción de PayPal, como el checkout
+                // Sign-up with a session: creates a PayPal subscription, like checkout
                 Map.entry("/api/tenant/membership/join", props.checkoutPerMinute()),
-                // «Renovar» con PagoPlux: puede crear una suscripción PENDING por llamada (sin llamada remota)
+                // «Renew» with PagoPlux: may create a PENDING subscription per call (no remote call)
                 Map.entry("/api/tenant/membership/me/renew", 20),
-                // Pedidos de PagoPlux (con sesión y público): cada llamada cotiza con el consumidor del propósito y guarda un pedido
+                // PagoPlux orders (with session and public): each call quotes with the purpose's consumer and stores an order
                 Map.entry("/api/tenant/pagoplux/intents", 20),
                 Map.entry("/api/public/pagoplux/intents", 20),
-                // Reclamo del id_transaccion (ruta exacta, sin variable de ruta, para poder limitarla aquí)
+                // Claim of the id_transaccion (exact route, no path variable, so that it can be limited here)
                 Map.entry("/api/public/pagoplux/claim", 30),
-                // Solicitud de retiro: además del límite por institución y día (WithdrawalService), un tope por IP.
-                // Solo cuenta el POST de la ruta exacta: el historial (GET) y /{id}/cancel no se limitan aquí.
+                // Withdrawal request: besides the per-institution and per-day limit (WithdrawalService), a per-IP cap.
+                // Only the POST of the exact route counts: the history (GET) and /{id}/cancel are not limited here.
                 Map.entry("/api/tenant/withdrawals", props.withdrawalRequestPerMinute()),
-                // Webhook de Bunny: holgado frente a las ráfagas legítimas (varios avisos por vídeo), pero acota el abuso por IP
+                // Bunny webhook: generous against legitimate bursts (several notices per video), but bounds abuse per IP
                 Map.entry("/api/webhooks/bunny-stream", 300),
-                // Webhook del servicio de vídeo: mismo criterio que el de Bunny
+                // Video service webhook: same criterion as Bunny's
                 Map.entry("/api/webhooks/video-service", 300),
-                // Webhook de RealtimeKit: mismo criterio (varios avisos por reunión y grabación)
+                // RealtimeKit webhook: same criterion (several notices per meeting and recording)
                 Map.entry("/api/webhooks/realtimekit", 300),
-                // Webhook de PayPal: cada llamada cuesta una verificación contra PayPal; el tráfico legítimo es de unas pocas por minuto
+                // PayPal webhook: each call costs a verification against PayPal; legitimate traffic is a few per minute
                 Map.entry("/api/webhooks/paypal", 60),
-                // Webhook de PagoPlux: lo legítimo (200, también la cuarentena de un aviso autenticado e ilegible) no gasta cupo; los rechazos
-                // de credencial (401) se frenan a 60 por IP y minuto
+                // PagoPlux webhook: legitimate traffic (200, also the quarantine of an authenticated but unreadable notice) spends no quota; credential
+                // rejections (401) are throttled to 60 per IP and minute
                 Map.entry("/api/webhooks/pagoplux", 60));
     }
 
@@ -158,12 +158,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /**
      * Function: routeKey
      *
-     * Clave de límite de la ruta (el path exacto o la plantilla de una ruta con id), o nulo si no está limitada.
+     * Limit key of the route (the exact path or the template of a route with an id), or null if it is not limited.
      */
     private String routeKey(String method, String path) {
         if (("GET".equals(method) || "HEAD".equals(method)) && path.startsWith(CALENDAR_FEED_PREFIX)) return CALENDAR_FEED_KEY;
         if (("GET".equals(method) || "HEAD".equals(method)) && path.startsWith(CERTIFICATE_VERIFY_PREFIX)) return CERTIFICATE_VERIFY_KEY;
-        // HEAD entra por el mismo @GetMapping (búsqueda y embed completos): cuenta en el mismo contador
+        // HEAD enters through the same @GetMapping (full search and embed): it counts on the same counter
         if (("GET".equals(method) || "HEAD".equals(method)) && VIDEO_SEARCH.matcher(path).matches()) return VIDEO_SEARCH_KEY;
         if ("GET".equals(method)) {
             if (PUBLIC_MEMBERSHIP.equals(path)) return PUBLIC_MEMBERSHIP_KEY;
@@ -208,19 +208,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /**
      * Function: withFailureBudget
      *
-     * Solo gasta cupo lo rechazado (respuesta 4xx); los éxitos y los errores del servidor no.
+     * Only what is rejected (4xx response) spends quota; successes and server errors do not.
      *
-     * - Ingreso con contraseña (clave equivocada, cuenta bloqueada o suspendida, cuerpo inválido): detrás de la IP de un colegio entra
-     *   un aula entera a la vez y casi todos aciertan; con un tope sobre todos los intentos, los primeros 20 dejaban fuera al resto. El
-     *   reparto de claves en masa sigue frenado (solo produce fallos) y cada cuenta tiene además su propio bloqueo.
-     * - Webhook de PayPal (firma inválida, cuerpo ilegible): PayPal cobra las renovaciones a la vez (por fecha, a las 10:00 UTC) y
-     *   entrega ráfagas desde pocas IP; un tope sobre todo devolvía 429 a avisos legítimos (PayPal reintenta, pero se retrasan). Cada aviso
-     *   falso cuesta una verificación contra PayPal: ese abuso sigue acotado.
-     * - Webhook de PagoPlux (credencial inválida): avisa cada pago al instante y varios a la vez desde pocas IP; los avisos aceptados
-     *   (200, también los autenticados con cuerpo ilegible, que van a cuarentena) y los fallos del servidor (500, que PagoPlux reintenta)
-     *   no gastan cupo, solo los rechazos 4xx.
+     * - Password sign-in (wrong password, locked or suspended account, invalid body): behind a school's IP a whole classroom signs in at
+     *   once and almost all succeed; with a cap over all attempts, the first 20 left the rest out. Mass password guessing
+     *   is still throttled (it only produces failures) and each account also has its own lockout.
+     * - PayPal webhook (invalid signature, unreadable body): PayPal charges renewals all at once (by date, at 10:00 UTC) and
+     *   delivers bursts from few IPs; a cap over everything returned 429 to legitimate notices (PayPal retries, but they get delayed). Each
+     *   fake notice costs a verification against PayPal: that abuse remains bounded.
+     * - PagoPlux webhook (invalid credential): notifies each payment instantly and several at once from few IPs; accepted notices
+     *   (200, also the authenticated ones with an unreadable body, which go to quarantine) and server failures (500, which PagoPlux retries)
+     *   spend no quota, only 4xx rejections do.
      *
-     * Con peticiones simultáneas el tope puede pasarse en las que ya estaban en curso: es un freno, no un contador exacto.
+     * With simultaneous requests the cap can be exceeded by those already in flight: it is a brake, not an exact counter.
      */
     private void withFailureBudget(HttpServletRequest req, HttpServletResponse res, FilterChain chain, AtomicInteger failures, int limit)
             throws ServletException, IOException {
@@ -238,7 +238,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /**
      * Function: path
      *
-     * Path decodificado y normalizado dentro de la aplicación: evita eludir el límite con %6Cogin, ;jsessionid, etc.
+     * Decoded and normalized path within the application: prevents evading the limit with %6Cogin, ;jsessionid, etc.
      */
     private static String path(HttpServletRequest req) {
         return UrlPathHelper.defaultInstance.getPathWithinApplication(req);
@@ -247,19 +247,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /**
      * Function: clientIp
      *
-     * IP del cliente tras {@code trustedHops} proxies de confianza. Cada proxy añade (a la derecha) la IP de quien le
-     * habló, así que solo las últimas {@code trustedHops} entradas de X-Forwarded-For son fiables: se toma la de índice
-     * {@code size - trustedHops}. Con 0 saltos, o si la cabecera es más corta de lo esperado, se usa la IP del socket.
-     * Delega en {@link TrustedProxyResolver#clientIpByHops(HttpServletRequest, int)}.
+     * Client IP after {@code trustedHops} trusted proxies. Each proxy appends (on the right) the IP of whoever
+     * talked to it, so only the last {@code trustedHops} entries of X-Forwarded-For are reliable: the one at index
+     * {@code size - trustedHops} is taken. With 0 hops, or if the header is shorter than expected, the socket IP is used.
+     * Delegates to {@link TrustedProxyResolver#clientIpByHops(HttpServletRequest, int)}.
      *
      * Parameters:
      *
-     *    req         - Petición entrante.
-     *    trustedHops - Número de proxies de confianza.
+     *    req         - Incoming request.
+     *    trustedHops - Number of trusted proxies.
      *
      * Returns:
      *
-     *    La IP del cliente.
+     *    The client IP.
      */
     public static String clientIp(HttpServletRequest req, int trustedHops) {
         return TrustedProxyResolver.clientIpByHops(req, trustedHops);

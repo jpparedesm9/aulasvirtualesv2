@@ -5,19 +5,19 @@ import java.util.Optional;
 /**
  * Interface: SsoProviders
  *
- * Proveedores de inicio de sesión externo ({@code google}, {@code microsoft}) y sus credenciales de plataforma (API pública de {@code auth}).
+ * External sign-in providers ({@code google}, {@code microsoft}) and their platform credentials (public API of {@code auth}).
  */
 public interface SsoProviders {
 
     /**
      * Class: Credentials
      *
-     * Id y secreto del cliente OAuth de la plataforma para un proveedor. {@link #toString()} nunca imprime el secreto.
+     * Id and secret of the platform's OAuth client for a provider. {@link #toString()} never prints the secret.
      *
      * Parameters:
      *
-     *    clientId     - Id del cliente OAuth.
-     *    clientSecret - Secreto del cliente.
+     *    clientId     - OAuth client id.
+     *    clientSecret - Client secret.
      */
     record Credentials(String clientId, String clientSecret) {
         @Override
@@ -31,11 +31,11 @@ public interface SsoProviders {
      *
      * Parameters:
      *
-     *    provider - Código del proveedor ({@code google} o {@code microsoft}).
+     *    provider - Provider code ({@code google} or {@code microsoft}).
      *
      * Returns:
      *
-     *    {@code true} si el proveedor existe y tiene id y secreto guardados en los ajustes de la plataforma.
+     *    {@code true} if the provider exists and has an id and secret stored in the platform settings.
      */
     boolean configured(String provider);
 
@@ -44,11 +44,11 @@ public interface SsoProviders {
      *
      * Parameters:
      *
-     *    provider - Código del proveedor.
+     *    provider - Provider code.
      *
      * Returns:
      *
-     *    Las credenciales vigentes, o vacío si el proveedor es desconocido o le falta el id o el secreto.
+     *    The current credentials, or empty if the provider is unknown or lacks the id or the secret.
      */
     Optional<Credentials> credentials(String provider);
 }

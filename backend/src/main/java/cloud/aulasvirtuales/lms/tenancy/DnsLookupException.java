@@ -3,7 +3,7 @@ package cloud.aulasvirtuales.lms.tenancy;
 /**
  * Class: DnsLookupException
  *
- * Fallo de infraestructura al consultar DNS (distinto de "el nombre no existe", que devuelve lista vacía).
+ * Infrastructure failure when querying DNS (different from "the name does not exist", which returns an empty list).
  */
 public class DnsLookupException extends RuntimeException {
     public DnsLookupException(String message, Throwable cause) {

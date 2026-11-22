@@ -3,8 +3,8 @@ package cloud.aulasvirtuales.lms.material;
 /**
  * Enum: ItemBlock
  *
- * Apartado fijo de una unidad (sección) en el que se muestra el ítem (CHECK course_item_block_ck). Lo elige quien crea o mueve el ítem;
- * si no lo indica, {@link #defaultFor(ItemKind)}.
+ * Fixed block of a unit (section) in which the item is shown (CHECK course_item_block_ck). Chosen by whoever creates or moves the item;
+ * if not given, {@link #defaultFor(ItemKind)} applies.
  */
 public enum ItemBlock {
     RESOURCES, ACTIVITIES, ASSESSMENT, PROJECT, LIVE;
@@ -12,8 +12,8 @@ public enum ItemBlock {
     /**
      * Function: defaultFor
      *
-     * Apartado por defecto de un tipo de ítem: el cuestionario va a ASSESSMENT; el paquete SCORM, aunque es una actividad, a RESOURCES
-     * («Recursos de aprendizaje»); las demás actividades (FORUM, ASSIGNMENT), a ACTIVITIES; el resto, a RESOURCES.
+     * Default block for an item kind: the quiz goes to ASSESSMENT; the SCORM package, although it is an activity, goes to RESOURCES
+     * («Recursos de aprendizaje»); the other activities (FORUM, ASSIGNMENT) go to ACTIVITIES; everything else goes to RESOURCES.
      */
     public static ItemBlock defaultFor(ItemKind kind) {
         if (kind == ItemKind.QUIZ) return ASSESSMENT;

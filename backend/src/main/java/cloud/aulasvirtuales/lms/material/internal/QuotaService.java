@@ -35,35 +35,35 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: QuotaService
  *
- * Cuotas de archivos y de vídeo (spec §7). Límite efectivo = {@code tenant_quota} > ajuste de plataforma > valor de fábrica.
+ * File and video quotas (spec §7). Effective limit = {@code tenant_quota} > platform setting > built-in value.
  *
  * About:
  *
- *    - Uso de archivos: bytes READY de COURSE_MATERIAL, EVENT_COVER (portadas de eventos), QUIZ_IMAGE (imágenes de las preguntas) y
- *      SCORM_PACKAGE (el {@code .zip} de un paquete SCORM), más los {@link ExtraFileUsage} (lo descomprimido de los paquetes SCORM).
- *    - Uso de vídeo: S3 + Bunny ({@link Videos#videoBytesInUse()}): tamaño real de los READY más lo declarado de los pendientes,
- *      comprobado antes de llamar a Bunny y otra vez bajo {@link #lockInstitution()} antes de registrar.
- *    - Archivos: se comprueba al pedir el ticket (uso + tamaño declarado de los PENDING de las últimas 24 h + tamaño pedido; es una
- *      comprobación temprana, no una reserva atómica) y otra vez al completar (uso real, con el archivo ya READY). La garantía dura está
- *      en esa segunda comprobación, que quien completa debe hacer tras {@link #lockInstitution()}: así dos subidas aceptadas con el mismo
- *      uso no pueden superar juntas el límite.
- *    - Orden de bloqueos (evita interbloqueos): siempre primero el curso ({@code MaterialService#lockCourse}) y después la institución
- *      ({@link #lockInstitution()}), o solo la institución; nunca al revés.
+ *    - File usage: READY bytes of COURSE_MATERIAL, EVENT_COVER (event covers), QUIZ_IMAGE (question images) and
+ *      SCORM_PACKAGE (the {@code .zip} of a SCORM package), plus the {@link ExtraFileUsage} (the unpacked contents of SCORM packages).
+ *    - Video usage: S3 + Bunny ({@link Videos#videoBytesInUse()}): actual size of the READY ones plus the declared size of the pending
+ *      ones, checked before calling Bunny and again under {@link #lockInstitution()} before registering.
+ *    - Files: checked when the ticket is requested (usage + declared size of the PENDING ones from the last 24 h + requested size; it is
+ *      an early check, not an atomic reservation) and again on completion (actual usage, with the file already READY). The hard
+ *      guarantee is in that second check, which whoever completes must do after {@link #lockInstitution()}: this way two accepted uploads
+ *      with the same usage cannot together exceed the limit.
+ *    - Lock order (avoids deadlocks): always the course first ({@code MaterialService#lockCourse}) and then the institution
+ *      ({@link #lockInstitution()}), or the institution alone; never the other way round.
  */
 @Service
 @Transactional(readOnly = true)
 public class QuotaService implements VideoLimits {
 
-    public static final long BUILTIN_FILE_BYTES_LIMIT = 5_368_709_120L;   // 5 GiB por institución
-    public static final long BUILTIN_MAX_FILE_BYTES = 209_715_200L;       // 200 MiB por archivo
-    public static final long BUILTIN_VIDEO_BYTES_LIMIT = 21_474_836_480L; // 20 GiB de vídeo por institución (S3 + Bunny, ADR-0028)
-    public static final long BUILTIN_MAX_VIDEO_BYTES = 1_073_741_824L;    // 1 GiB por vídeo
-    static final long VIDEO_SERVICE_MAX_VIDEO_BYTES = 5_000_000_000L;      // corte del servicio de vídeo (5 GB decimales, spec §3.2)
-    static final long BUILTIN_BUNNY_CUT_MAX_BYTES = 5_368_709_120L;       // base del corte anti-coste de Bunny sin valor propio (el de antes de V13)
+    public static final long BUILTIN_FILE_BYTES_LIMIT = 5_368_709_120L;   // 5 GiB per institution
+    public static final long BUILTIN_MAX_FILE_BYTES = 209_715_200L;       // 200 MiB per file
+    public static final long BUILTIN_VIDEO_BYTES_LIMIT = 21_474_836_480L; // 20 GiB of video per institution (S3 + Bunny, ADR-0028)
+    public static final long BUILTIN_MAX_VIDEO_BYTES = 1_073_741_824L;    // 1 GiB per video
+    static final long VIDEO_SERVICE_MAX_VIDEO_BYTES = 5_000_000_000L;      // video service cutoff (5 decimal GB, spec §3.2)
+    static final long BUILTIN_BUNNY_CUT_MAX_BYTES = 5_368_709_120L;       // base of Bunny's anti-cost cutoff with no value of its own (the one from before V13)
 
     /**
-     * Un ticket PENDING cuenta en la comprobación temprana durante este tiempo. Pasado, se considera abandonado y deja de contar
-     * (para no bloquear de por vida al usuario legítimo). Es app.material.orphan-asset-age, el mismo plazo tras el que la limpieza lo borra.
+     * A PENDING ticket counts in the early check for this long. After that it is considered abandoned and stops counting
+     * (so a legitimate user is not blocked for life). It is app.material.orphan-asset-age, the same period after which the cleanup deletes it.
      */
     private final Duration pendingTtl;
 
@@ -105,25 +105,25 @@ public class QuotaService implements VideoLimits {
     /**
      * Function: current
      *
-     * Cuota efectiva y uso de la institución actual. {@code maxFileBytes} es el efectivo: el de la institución (o el de plataforma)
-     * acotado por el tope técnico del PUT.
+     * Effective quota and usage of the current institution. {@code maxFileBytes} is the effective one: the institution's (or the
+     * platform's) capped by the technical limit of the PUT.
      *
-     * Sin anulación del superadmin, el límite de vídeo es el del plan cuando los cupos se imponen (ADR-0101); si no, el de plataforma. El
-     * máximo por vídeo se acota además según el destino: en S3 un vídeo es un único PUT (tope técnico), Bunny (TUS) admite lo configurado
-     * y el servicio de vídeo corta a 5 GB.
+     * Without a superadmin override, the video limit is the plan's when quotas are enforced (ADR-0101); otherwise, the platform's. The
+     * per-video maximum is further capped according to the destination: on S3 a video is a single PUT (technical limit), Bunny (TUS)
+     * accepts what is configured and the video service cuts off at 5 GB.
      */
     public QuotaView current() {
         Defaults d = defaults();
         Optional<TenantQuota> o = override();
         long limit = o.map(TenantQuota::getFileBytesLimit).orElse(d.fileBytesLimit());
         long max = Math.min(o.map(TenantQuota::getMaxFileBytes).orElse(d.maxFileBytes()), assets.maxUploadBytes(AssetPurpose.COURSE_MATERIAL));
-        // Sin anulación del superadmin, el límite de vídeo es el del plan cuando los cupos se imponen (ADR-0101); si no, el de plataforma.
+        // Without a superadmin override, the video limit is the plan's when quotas are enforced (ADR-0101); otherwise, the platform's.
         Entitlement ent = entitlements.current();
         long videoLimit = o.map(TenantQuota::getVideoBytesLimit)
                 .orElseGet(() -> ent.quotasEnforced() && !ent.exempt() && ent.videoBytesLimit() != null ? ent.videoBytesLimit() : d.videoBytesLimit());
         long videoMax = o.map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes());
         MediaProvider destination = destinationOf(o);
-        // En S3 un vídeo es un único PUT: nunca más que su tope técnico. Bunny (TUS) admite lo configurado; el servicio de vídeo corta a 5 GB.
+        // On S3 a video is a single PUT: never more than its technical limit. Bunny (TUS) accepts what is configured; the video service cuts off at 5 GB.
         if (destination == MediaProvider.S3) videoMax = Math.min(videoMax, assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO));
         else if (destination == MediaProvider.VIDEO_SERVICE) videoMax = Math.min(videoMax, VIDEO_SERVICE_MAX_VIDEO_BYTES);
         long fileUsed = fileBytes(assets::readyBytes);
@@ -135,10 +135,10 @@ public class QuotaService implements VideoLimits {
     /**
      * Function: maxVideoBytes
      *
-     * Base del corte anti-coste de Bunny (media lo usa para detectar subidas mucho mayores de lo declarado): máximo de la institución, o el
-     * de plataforma si se guardó uno. Sin ninguno NO baja al nuevo valor de fábrica de S3 (1 GiB) sino que conserva el anterior (5 GiB):
-     * Bunny sigue admitiendo vídeos grandes y un vídeo creado con el máximo antiguo que aún se codifica al desplegar no debe borrarse
-     * (ADR-0028).
+     * Base of Bunny's anti-cost cutoff (media uses it to detect uploads far larger than declared): the institution's maximum, or the
+     * platform's if one was saved. With neither it does NOT drop to the new S3 built-in value (1 GiB) but keeps the previous one (5 GiB):
+     * Bunny still accepts large videos and a video created under the old maximum that is still being encoded at deploy time must not be
+     * deleted (ADR-0028).
      */
     @Override
     public long maxVideoBytes() {
@@ -146,7 +146,7 @@ public class QuotaService implements VideoLimits {
                 .orElseGet(() -> positive(settings.snapshot().values().get(SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES), BUILTIN_BUNNY_CUT_MAX_BYTES));
     }
 
-    /** Proveedor asignado a la institución actual por el superadmin; vacío = el defecto de la plataforma (spec §3.2). */
+    /** Provider assigned to the current institution by the superadmin; empty = the platform default (spec §3.2). */
     public Optional<MediaProvider> videoProviderOverride() {
         return override().map(TenantQuota::getVideoProvider);
     }
@@ -158,14 +158,14 @@ public class QuotaService implements VideoLimits {
     /**
      * Function: videoDestination
      *
-     * Destino de los vídeos nuevos según la tabla de la spec §3.2: el proveedor asignado por el superadmin si está configurado; si no, el
-     * servicio de vídeo cuando está configurado, y S3 en cualquier otro caso.
+     * Destination of new videos according to the table in spec §3.2: the provider assigned by the superadmin if it is configured;
+     * otherwise the video service when it is configured, and S3 in every other case.
      */
     public MediaProvider videoDestination() {
         return destinationOf(override());
     }
 
-    /** Con la fila de cuota ya cargada (evita releerla en `current()`); cada proveedor se consulta solo si hace falta. */
+    /** With the quota row already loaded (avoids rereading it in `current()`); each provider is queried only if needed. */
     private MediaProvider destinationOf(Optional<TenantQuota> quota) {
         MediaProvider assigned = quota.map(TenantQuota::getVideoProvider).orElse(null);
         if (assigned == null) return videos.videoServiceConfigured() ? MediaProvider.VIDEO_SERVICE : MediaProvider.S3;
@@ -176,16 +176,16 @@ public class QuotaService implements VideoLimits {
         };
     }
 
-    /** Máximo por vídeo efectivo de la institución (tenant > ajuste > de fábrica) acotado al corte del servicio de vídeo. */
+    /** Effective per-video maximum of the institution (tenant > setting > built-in) capped at the video service cutoff. */
     public long videoServiceMaxVideoBytes() {
         Defaults d = defaults();
         return Math.min(override().map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes()), VIDEO_SERVICE_MAX_VIDEO_BYTES);
     }
 
-    /** Tope técnico de un vídeo subido a S3 (un único PUT): lo máximo que admite el destino S3, sea cual sea el máximo configurado. */
+    /** Technical limit of a video uploaded to S3 (a single PUT): the most the S3 destination accepts, whatever the configured maximum. */
     public long s3MaxVideoBytes() { return assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO); }
 
-    /** Solo la API de plataforma. No toca los cuatro límites. Nulo = defecto de la plataforma; YOUTUBE no es un destino de institución. */
+    /** Platform API only. It does not touch the four limits. Null = platform default; YOUTUBE is not an institution destination. */
     @Transactional
     public TenantQuota setVideoProvider(MediaProvider provider) {
         if (provider == MediaProvider.YOUTUBE) throw new DomainException(ErrorCode.VALIDATION);
@@ -195,13 +195,13 @@ public class QuotaService implements VideoLimits {
         return quotas.save(q);
     }
 
-    /** ¿Reuniones activadas para la institución actual? Sin fila de cuota = no. */
+    /** Are meetings enabled for the current institution? No quota row = no. */
     /**
      * Function: meetingsEnabled
      *
-     * Indica si las reuniones están activadas para la institución actual: el interruptor manual del superadmin, o, cuando los cupos del
-     * plan se imponen (ADR-0101), el propio plan (minutos > 0 o sin límite; una institución exenta siempre). Sin imponer cupos manda solo
-     * el interruptor, como antes de v2. Sin fila de cuota, el interruptor vale no.
+     * Tells whether meetings are enabled for the current institution: the superadmin's manual switch, or, when plan quotas are
+     * enforced (ADR-0101), the plan itself (minutes > 0 or unlimited; an exempt institution always). Without enforced quotas only the
+     * switch decides, as before v2. With no quota row, the switch is off.
      */
     public boolean meetingsEnabled() {
         if (override().map(TenantQuota::isMeetingsEnabled).orElse(false)) return true;
@@ -211,7 +211,7 @@ public class QuotaService implements VideoLimits {
         return ent.exempt() || minutes == null || minutes > 0;
     }
 
-    /** Solo la API de plataforma. Crea la fila de cuota con los defectos si la institución no la tenía. */
+    /** Platform API only. Creates the quota row with the defaults if the institution did not have one. */
     @Transactional
     public TenantQuota setMeetingsEnabled(boolean enabled) {
         UUID tenantId = TenantContext.require();
@@ -223,7 +223,7 @@ public class QuotaService implements VideoLimits {
     /**
      * Function: saveOverride
      *
-     * Fija (o borra con nulos) las cuatro cuotas de la institución actual. Lo usa solo la API de plataforma.
+     * Sets (or clears with nulls) the four quotas of the current institution. Used only by the platform API.
      */
     @Transactional
     public TenantQuota saveOverride(Long fileBytesLimit, Long maxFileBytes, Long videoBytesLimit, Long maxVideoBytes) {
@@ -237,8 +237,8 @@ public class QuotaService implements VideoLimits {
     /**
      * Function: lockInstitution
      *
-     * Bloqueo asesor de la institución hasta el fin de la transacción (exige que haya una): serializa las comprobaciones de cuota que
-     * cambian el uso.
+     * Advisory lock on the institution until the end of the transaction (requires one to be active): serialises the quota checks that
+     * change usage.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockInstitution() {
@@ -249,29 +249,29 @@ public class QuotaService implements VideoLimits {
     /**
      * Function: checkFileUpload
      *
-     * Comprobación temprana de la cuota de archivos: el tamaño no puede superar el máximo por archivo y debe caber en el límite contando
-     * lo ya subido y los tickets PENDING recientes (dentro de {@code app.material.orphan-asset-age}).
+     * Early check of the file quota: the size cannot exceed the per-file maximum and must fit in the limit counting what is already
+     * uploaded and the recent PENDING tickets (within {@code app.material.orphan-asset-age}).
      *
      * Throws:
      *
-     *    DomainException con {@code UPLOAD_TOO_LARGE} (con la propiedad {@code maxBytes}) o {@code QUOTA_EXCEEDED}.
+     *    DomainException with {@code UPLOAD_TOO_LARGE} (with the {@code maxBytes} property) or {@code QUOTA_EXCEEDED}.
      */
     public void checkFileUpload(long sizeBytes) {
         QuotaView q = current();
         if (sizeBytes > q.maxFileBytes()) {
             throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, formatted(q.maxFileBytes())).withProperty("maxBytes", q.maxFileBytes());
         }
-        // El uso comparable incluye lo ya pedido y aún sin completar (PENDING recientes): pedir tickets en bucle topa con la cuota.
+        // The comparable usage includes what was already requested and not yet completed (recent PENDING): requesting tickets in a loop hits the quota.
         Instant since = Instant.now().minus(pendingTtl);
         long pending = fileBytes(p -> assets.pendingBytes(p, since));
         long used = q.fileBytesUsed() > Long.MAX_VALUE - pending ? Long.MAX_VALUE : q.fileBytesUsed() + pending;
-        // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
+        // Without adding (usage + size could overflow long): usage ≥ 0 and limit ≥ 0, so the subtraction does not overflow.
         if (sizeBytes > q.fileBytesLimit() - used) throw exceeded(q, used);
     }
 
     /**
-     * Antes de crear el vídeo en Bunny, y otra vez tras {@link #lockInstitution()} (con el curso ya bloqueado) antes de registrarlo.
-     * El uso ya incluye lo declarado por los vídeos pendientes, así que la reserva es el propio registro.
+     * Before creating the video in Bunny, and again after {@link #lockInstitution()} (with the course already locked) before registering it.
+     * Usage already includes what the pending videos declared, so the reservation is the registration itself.
      */
     public void checkVideoUpload(long sizeBytes) {
         QuotaView q = current();
@@ -279,13 +279,13 @@ public class QuotaService implements VideoLimits {
             throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, formatted(q.maxVideoBytes())).withMessageKey("error.upload.video-too-large")
                     .withProperty("maxBytes", q.maxVideoBytes()).withProperty("quota", "video");
         }
-        // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
+        // Without adding (usage + size could overflow long): usage ≥ 0 and limit ≥ 0, so the subtraction does not overflow.
         if (sizeBytes > q.videoBytesLimit() - q.videoBytesUsed()) throw exceededVideo(q);
     }
 
     /**
-     * Al completar una subida de vídeo a S3, ya READY con su tamaño real y tras {@link #lockInstitution()}: si el uso supera el límite
-     * (p. ej. se bajó la cuota mientras subía), QUOTA_EXCEEDED. {@code noRollbackFor}: quien completa borra el ítem y confirma.
+     * On completing a video upload to S3, already READY with its actual size and after {@link #lockInstitution()}: if usage exceeds the
+     * limit (e.g. the quota was lowered while it uploaded), QUOTA_EXCEEDED. {@code noRollbackFor}: whoever completes deletes the item and commits.
      */
     @Transactional(readOnly = true, noRollbackFor = DomainException.class)
     public void checkVideoAfterUpload() {
@@ -294,10 +294,10 @@ public class QuotaService implements VideoLimits {
     }
 
     /**
-     * Tras completar la subida (el archivo ya cuenta como READY): {@code justCompleted} es su tamaño real, que se descuenta del uso
-     * para informar de lo que quedaba disponible antes de él. El «disponible» refleja el uso READY en ese instante, incluidos competidores aún no adjuntados:
-     * conviene que el cliente sugiera reintentar. {@code noRollbackFor}: quien completa captura el rechazo dentro de su
-     * transacción y debe poder confirmar el borrado del archivo sin que este método la deje marcada como solo-rollback.
+     * After completing the upload (the file already counts as READY): {@code justCompleted} is its actual size, which is subtracted from
+     * usage to report what was available before it. The «available» figure reflects READY usage at that instant, including competitors not yet
+     * attached: it is advisable for the client to suggest retrying. {@code noRollbackFor}: whoever completes catches the rejection inside its
+     * transaction and must be able to commit the file's deletion without this method leaving it marked rollback-only.
      */
     @Transactional(readOnly = true, noRollbackFor = DomainException.class)
     public void checkAfterUpload(long justCompleted) {
@@ -317,26 +317,26 @@ public class QuotaService implements VideoLimits {
                 .withProperty("availableBytes", available).withProperty("limitBytes", q.videoBytesLimit()).withProperty("quota", "video");
     }
 
-    /** Los mensajes llevan la cifra ya formateada (separador de miles según el idioma de la petición). */
+    /** Messages carry the figure already formatted (thousands separator according to the request's language). */
     private static String formatted(long bytes) {
         return NumberFormat.getIntegerInstance(LocaleContextHolder.getLocale()).format(bytes);
     }
 
     /**
-     * Propósitos que cuentan en la cuota de archivos de la institución (una sola cuota para todos). Al uso READY de estos se suma el de
-     * cada {@link ExtraFileUsage} (lo descomprimido de los paquetes SCORM, cuyo {@code .zip} cuenta aquí como SCORM_PACKAGE).
+     * Purposes that count toward the institution's file quota (a single quota for all of them). The usage of each {@link ExtraFileUsage}
+     * (the unpacked contents of SCORM packages, whose {@code .zip} counts here as SCORM_PACKAGE) is added to the READY usage of these.
      */
     private static final List<AssetPurpose> FILE_QUOTA_PURPOSES = List.of(AssetPurpose.COURSE_MATERIAL, AssetPurpose.EVENT_COVER, AssetPurpose.QUIZ_IMAGE,
             AssetPurpose.SCORM_PACKAGE);
 
-    /** Bytes de los propósitos de la cuota de archivos, sumados con saturación. */
+    /** Bytes of the file-quota purposes, summed with saturation. */
     private static long fileBytes(ToLongFunction<AssetPurpose> bytesOf) {
         long total = 0;
         for (AssetPurpose p : FILE_QUOTA_PURPOSES) total = sum(total, bytesOf.applyAsLong(p));
         return total;
     }
 
-    /** Suma de bytes que satura en {@code Long.MAX_VALUE} en vez de desbordar. */
+    /** Sum of bytes that saturates at {@code Long.MAX_VALUE} instead of overflowing. */
     private static long sum(long a, long b) { return a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b; }
 
     private static long positive(String raw, long fallback) {

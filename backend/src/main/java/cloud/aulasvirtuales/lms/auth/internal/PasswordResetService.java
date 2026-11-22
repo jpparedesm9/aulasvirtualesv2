@@ -35,11 +35,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /**
  * Class: PasswordResetService
  *
- * Enlaces de un solo uso enviados por correo: recuperación de contraseña, bienvenida a cuentas creadas por un administrador, confirmación
- * de membresía (cuentas PENDING) y aviso de cambio de contraseña. En base solo se guarda el hash del token; emitir un enlace invalida los
- * pendientes de esa cuenta. Los correos salen tras el commit y sin propagar fallos de envío, para que no distingan cuentas existentes de
- * inexistentes ni retengan una conexión durante SMTP. Los enlaces de confirmación y los de contraseña comparten tabla pero no se
- * intercambian: la confirmación exige cuenta PENDING y la recuperación, ACTIVE.
+ * Single-use links sent by email: password recovery, welcome for accounts created by an administrator, membership confirmation
+ * (PENDING accounts) and the password-change notice. Only the token hash is stored in the database; issuing a link invalidates the
+ * pending ones of that account. Emails go out after the commit and without propagating send failures, so that they neither distinguish
+ * existing accounts from non-existing ones nor hold a connection during SMTP. Confirmation links and password links share a table but
+ * are not interchangeable: confirmation requires a PENDING account and recovery an ACTIVE one.
  */
 @Service
 public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.AccountConfirmations, cloud.aulasvirtuales.lms.auth.WelcomeMail {
@@ -75,14 +75,14 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     /**
      * Function: request
      *
-     * Envía el enlace de recuperación (válido 1 hora) si hay una cuenta activa con ese login.
+     * Sends the recovery link (valid for 1 hour) if there is an active account with that login.
      *
-     * Siempre silencioso: no revela si la cuenta existe ni si el correo pudo enviarse. El correo se envía tras el
-     * commit (no se retiene la conexión durante SMTP y un commit fallido nunca envía un token muerto).
+     * Always silent: it does not reveal whether the account exists or whether the email could be sent. The email is sent after the
+     * commit (no connection is held during SMTP and a failed commit never sends a dead token).
      *
      * Parameters:
      *
-     *    emailAddress - Login (correo o usuario) escrito en el formulario.
+     *    emailAddress - Login (email or username) typed in the form.
      */
     @Transactional
     public void request(String emailAddress) {
@@ -125,8 +125,8 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
         Instant now = Instant.now();
         PasswordResetToken token = tokens.findByTokenHash(TokenService.hash(rawToken)).orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
         if (tokens.consume(token.getId(), now) != 1) throw new DomainException(ErrorCode.TOKEN_INVALID);
-        // El enlace comparte tabla con la recuperación de contraseña: solo confirma una cuenta que sigue PENDING. Un enlace de
-        // recuperación (cuentas ACTIVE) no activa nada; la excepción deshace el consumo y ese enlace sigue sirviendo para lo suyo.
+        // The link shares a table with password recovery: it only confirms an account that is still PENDING. A recovery link
+        // (ACTIVE accounts) activates nothing; the exception rolls back the consumption and that link remains usable for its own purpose.
         requireStatus(token.getUserId(), UserAccount.UserStatusView.PENDING);
         return token.getUserId();
     }
@@ -134,7 +134,7 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     /**
      * Function: requireStatus
      *
-     * 401 {@code TOKEN_INVALID} (uniforme) si la cuenta del enlace no existe o no está en {@code status}.
+     * 401 {@code TOKEN_INVALID} (uniform) if the link's account does not exist or is not in {@code status}.
      */
     private void requireStatus(UUID userId, UserAccount.UserStatusView status) {
         if (accounts.findById(userId).filter(u -> u.status() == status).isEmpty()) throw new DomainException(ErrorCode.TOKEN_INVALID);
@@ -143,9 +143,9 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     /**
      * Function: onUserCreated
      *
-     * Bienvenida a una cuenta creada por un administrador: enlace «crear contraseña» (el mismo flujo que la recuperación,
-     * válido {@code app.auth.welcome-link-ttl}) para que la persona no dependa de la contraseña temporal. En el idioma de la
-     * cuenta, no en el del administrador. Una cuenta no activa no recibe nada.
+     * Welcome for an account created by an administrator: «create password» link (the same flow as recovery,
+     * valid for {@code app.auth.welcome-link-ttl}) so that the person does not depend on the temporary password. In the account's
+     * language, not the administrator's. An inactive account receives nothing.
      */
     @EventListener
     @Transactional
@@ -158,9 +158,9 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     /**
      * Function: sendBulk
      *
-     * Bienvenida de la carga masiva: el mismo correo que {@link #onUserCreated}, por el carril masivo. El enlace se guarda en una
-     * transacción propia (REQUIRES_NEW) confirmada antes de entregar el correo, de modo que nunca sale un enlace que luego se deshace;
-     * la excepción del servicio de correo llega al llamador.
+     * Welcome for bulk upload: the same email as {@link #onUserCreated}, through the bulk lane. The link is stored in its own
+     * transaction (REQUIRES_NEW) committed before the email is delivered, so that a link that is later rolled back never goes out;
+     * the mail service's exception reaches the caller.
      */
     @Override
     public boolean sendBulk(UUID userId) {
@@ -177,7 +177,7 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     /**
      * Function: welcome
      *
-     * Correo de bienvenida con un enlace «crear contraseña» nuevo de {@code app.auth.welcome-link-ttl}, en el idioma de la cuenta.
+     * Welcome email with a new «create password» link of {@code app.auth.welcome-link-ttl}, in the account's language.
      */
     private EmailMessage welcome(UserAccount user, TenantInfo t) {
         String link = issueLink(user.id(), props.welcomeLinkTtl(), t, props.resetPath());
@@ -196,12 +196,12 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     /**
      * Function: notifyPasswordChanged
      *
-     * Aviso de seguridad tras cambiar la contraseña (por recuperación o desde el perfil): si no fue la persona, puede
-     * recuperar la cuenta. Dentro de una transacción sale tras el commit; fuera, en el acto. Nunca falla al llamador.
+     * Security notice after changing the password (through recovery or from the profile): if it was not the person, they can
+     * recover the account. Inside a transaction it goes out after the commit; outside, immediately. Never fails the caller.
      *
      * Parameters:
      *
-     *    userId - Cuenta cuya contraseña cambió.
+     *    userId - Account whose password changed.
      */
     public void notifyPasswordChanged(UUID userId) {
         accounts.findById(userId).ifPresent(user -> {
@@ -220,7 +220,7 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     /**
      * Function: layout
      *
-     * Plantilla con la institución como marca y el pie común.
+     * Template with the institution as the brand and the common footer.
      */
     private EmailLayout layout(Locale locale, TenantInfo t) {
         return EmailLayout.of(t.name()).lang(locale.toLanguageTag()).footer(messages.get(locale, "mail.layout.footer", t.name()));
@@ -229,7 +229,7 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     /**
      * Function: issueLink
      *
-     * Invalida los enlaces pendientes de la cuenta y guarda uno nuevo (solo su hash); devuelve la URL con el token en claro.
+     * Invalidates the account's pending links and stores a new one (only its hash); returns the URL with the token in the clear.
      */
     private String issueLink(UUID userId, Duration ttl, TenantInfo t, String path) {
         byte[] b = new byte[32];
@@ -246,7 +246,7 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
             try {
                 email.send(message);
             } catch (RuntimeException e) {
-                // best-effort: un fallo de correo no debe distinguir cuentas existentes de inexistentes ni deshacer nada
+                // best-effort: a mail failure must not distinguish existing accounts from non-existing ones nor roll anything back
                 log.warn("No se pudo enviar el correo de {} (usuario {}): {}", kind, userId, e.toString());
             }
         };
@@ -263,37 +263,37 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     /**
      * Function: confirm
      *
-     * Cambia la contraseña con el enlace del correo. El hash de la nueva (Argon2, caro a propósito) se calcula sin transacción
-     * abierta, para no retener una conexión del pool; antes se mira, sin gastarlo, que el enlace sirve, de modo que uno inventado,
-     * vencido o ya usado no cuesta un cálculo (el formulario es público). Después, en una sola transacción, el consumo atómico del
-     * token (repite la comprobación: de varios confirm simultáneos con el mismo enlace solo gana uno) y el cambio. Si la política
-     * rechaza la contraseña (PASSWORD_POLICY) el token no se consume y sigue siendo utilizable. Devuelve el usuario para que el
-     * llamador limpie el bloqueo por intentos fallidos una vez confirmada la transacción.
+     * Changes the password with the emailed link. The hash of the new one (Argon2, expensive on purpose) is computed with no open
+     * transaction, so as not to hold a pool connection; beforehand it checks, without spending it, that the link is usable, so that an
+     * invented, expired or already used one does not cost a computation (the form is public). Then, in a single transaction, the atomic
+     * consumption of the token (repeats the check: of several simultaneous confirm calls with the same link only one wins) and the
+     * change. If the policy rejects the password (PASSWORD_POLICY) the token is not consumed and remains usable. Returns the user so that
+     * the caller clears the failed-attempt lockout once the transaction is committed.
      *
      * Parameters:
      *
-     *    rawToken    - Token en claro del enlace.
-     *    newPassword - Contraseña nueva en claro.
+     *    rawToken    - Token in the clear from the link.
+     *    newPassword - New password in the clear.
      *
      * Returns:
      *
-     *    El usuario cuya contraseña cambió.
+     *    The user whose password changed.
      *
      * Throws:
      *
-     *    DomainException con {@code TOKEN_INVALID} si el enlace no existe, venció, se usó o su cuenta no está activa; con
-     *    {@code PASSWORD_POLICY} si la contraseña incumple la política.
+     *    DomainException with {@code TOKEN_INVALID} if the link does not exist, expired, was used or its account is not active; with
+     *    {@code PASSWORD_POLICY} if the password breaks the policy.
      */
     public UUID confirm(String rawToken, String newPassword) {
         PasswordResetToken token = tokens.findByTokenHash(TokenService.hash(rawToken)).filter(t -> t.isUsable(Instant.now()))
                 .orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
         UUID userId = token.getUserId();
-        // Solo cuentas ACTIVE: un enlace de confirmación de membresía (cuenta PENDING) no fija contraseñas.
+        // Only ACTIVE accounts: a membership confirmation link (PENDING account) does not set passwords.
         requireStatus(userId, UserAccount.UserStatusView.ACTIVE);
         PreparedPassword prepared = accounts.preparePassword(newPassword);
         return transaction.execute(status -> {
             if (tokens.consume(token.getId(), Instant.now()) != 1) throw new DomainException(ErrorCode.TOKEN_INVALID);
-            requireStatus(userId, UserAccount.UserStatusView.ACTIVE);   // pudo cambiar mientras se calculaba: deshace el consumo
+            requireStatus(userId, UserAccount.UserStatusView.ACTIVE);   // it may have changed while it was being computed: rolls back the consumption
             accounts.changePassword(userId, prepared);
             tokenService.revokeAllForUser(userId);
             notifyPasswordChanged(userId);

@@ -5,36 +5,36 @@ import org.springframework.core.Ordered;
 /**
  * Interface: TenantInitializer
  *
- * Punto de extensión del registro de instituciones: cada módulo que necesita datos iniciales por institución (administrador, roles,
- * ajustes...) registra un bean. Se ejecutan en el orden de {@link Ordered#getOrder()} y cada uno abre su propia transacción dentro
- * del contexto de la institución. Si uno falla, {@code TenantProvisioningService} borra la institución entera (el borrado en cascada
- * limpia lo ya escrito). Por eso el orden importa: el de identidad va antes que el de acceso, que necesita el administrador.
+ * Extension point of institution registration: each module that needs initial data per institution (administrator, roles,
+ * settings...) registers a bean. They run in the order of {@link Ordered#getOrder()} and each opens its own transaction inside
+ * the institution's context. If one fails, {@code TenantProvisioningService} deletes the whole institution (the cascading delete
+ * cleans up what was already written). That is why order matters: identity's goes before access's, which needs the administrator.
  */
 public interface TenantInitializer extends Ordered {
 
     /**
      * Function: validate
      *
-     * Validación previa sin efectos: se ejecuta antes de escribir nada. {@code ctx.tenantId()} aún es nulo.
+     * Prior validation with no effects: it runs before anything is written. {@code ctx.tenantId()} is still null.
      *
      * Parameters:
      *
-     *    ctx - Datos del registro.
+     *    ctx - Registration data.
      *
      * Throws:
      *
-     *    DomainException si los datos no son aceptables.
+     *    DomainException if the data is not acceptable.
      */
     default void validate(TenantProvisioningContext ctx) { }
 
     /**
      * Function: initialize
      *
-     * Escribe los datos iniciales del módulo para la institución nueva (ya existe en estado PENDING).
+     * Writes the module's initial data for the new institution (it already exists in PENDING state).
      *
      * Parameters:
      *
-     *    ctx - Datos del registro, con el id de la institución.
+     *    ctx - Registration data, with the institution id.
      */
     void initialize(TenantProvisioningContext ctx);
 }

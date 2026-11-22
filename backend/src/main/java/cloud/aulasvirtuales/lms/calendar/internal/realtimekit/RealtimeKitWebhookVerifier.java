@@ -32,17 +32,17 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: RealtimeKitWebhookVerifier
  *
- * Verifica {@code rtk-signature} (spec 2026-11-03 §2.5): RSA-SHA256 en Base64 sobre los bytes crudos del cuerpo. La clave pública
- * (PEM en {@code data.publicKey} de {@code webhook-keys-url}) se cachea una hora. Reglas de refresco:
+ * Verifies {@code rtk-signature} (spec 2026-11-03 §2.5): RSA-SHA256 in Base64 over the raw bytes of the body. The public key
+ * (PEM in {@code data.publicKey} of {@code webhook-keys-url}) is cached for one hour. Refresh rules:
  *
- * - Si la verificación falla se refresca UNA vez y se reverifica (rotación), salvo que la clave acabara de descargarse para esa misma
- *   verificación, o que el último intento de descarga sea de hace menos de {@code minRefreshInterval} (30 s): una firma inválida no
- *   puede provocar una descarga por petición.
- * - Una sola descarga a la vez (single-flight): quien llega con otra en curso usa la clave vigente; solo con la caché vacía espera.
- * - Una descarga fallida se recuerda {@code failureBackoff} (5 s): no se martilla el servicio. Si falla al caducar la hora, se SIGUE
- *   usando la clave caducada (un fallo pasajero de Cloudflare no puede rechazar los avisos legítimos, que con 4xx no se reintentan).
+ * - If verification fails it refreshes ONCE and reverifies (rotation), unless the key had just been downloaded for that same
+ *   verification, or the last download attempt was less than {@code minRefreshInterval} (30 s) ago: an invalid signature cannot
+ *   trigger a download per request.
+ * - Only one download at a time (single-flight): whoever arrives with another in progress uses the current key; only with an empty cache does it wait.
+ * - A failed download is remembered for {@code failureBackoff} (5 s): the service is not hammered. If it fails when the hour expires, the expired
+ *   key KEEPS being used (a transient Cloudflare failure cannot reject legitimate notices, which are not retried on 4xx).
  *
- * No registra cuerpo, firma ni clave.
+ * It does not log the body, signature or key.
  */
 @Component
 public class RealtimeKitWebhookVerifier {
@@ -65,7 +65,7 @@ public class RealtimeKitWebhookVerifier {
     private final AtomicReference<Cached> cache = new AtomicReference<>();
     private final ReentrantLock refreshLock = new ReentrantLock();
     private final ExecutorService reader = Executors.newVirtualThreadPerTaskExecutor();
-    // solo se tocan con refreshLock tomado
+    // only touched with refreshLock held
     private Instant lastAttempt, lastFailure;
 
     @Autowired
@@ -76,7 +76,7 @@ public class RealtimeKitWebhookVerifier {
     /**
      * Function: RealtimeKitWebhookVerifier
      *
-     * Para pruebas: intervalos y reloj inyectables.
+     * For tests: injectable intervals and clock.
      */
     RealtimeKitWebhookVerifier(RealtimeKitProperties props, ObjectMapper mapper, Duration minRefreshInterval, Duration failureBackoff, Clock clock) {
         this.props = props;
@@ -90,16 +90,16 @@ public class RealtimeKitWebhookVerifier {
     /**
      * Function: verify
      *
-     * Comprueba la firma del aviso contra la clave pública vigente (y, si falla, contra la rotada, según las reglas de la clase).
+     * Checks the notice's signature against the current public key (and, if it fails, against the rotated one, per the class rules).
      *
      * Parameters:
      *
-     *    body         - Bytes crudos del cuerpo tal como llegaron (no el JSON reserializado).
-     *    signatureB64 - Valor de la cabecera {@code rtk-signature}, en Base64 estándar o URL-safe.
+     *    body         - Raw bytes of the body as they arrived (not the reserialized JSON).
+     *    signatureB64 - Value of the {@code rtk-signature} header, in standard or URL-safe Base64.
      *
      * Returns:
      *
-     *    {@code true} solo si la firma es válida; {@code false} si falta algo, no se decodifica o no hay clave utilizable.
+     *    {@code true} only if the signature is valid; {@code false} if something is missing, it does not decode or there is no usable key.
      */
     public boolean verify(byte[] body, String signatureB64) {
         if (body == null || signatureB64 == null || signatureB64.isBlank()) return false;
@@ -107,12 +107,12 @@ public class RealtimeKitWebhookVerifier {
         if (signature == null) return false;
         Cached c = cache.get();
         if (c == null || c.fetchedAt().plus(TTL).isBefore(clock.instant())) {
-            Cached refreshed = refresh(c, false);        // si falla, devuelve la caché vigente (caducada) o null
+            Cached refreshed = refresh(c, false);        // if it fails, it returns the current (expired) cache or null
             boolean fetchedNow = refreshed != null && refreshed != c;
             c = refreshed;
             if (c == null) return false;
             if (check(c.key(), body, signature)) return true;
-            if (fetchedNow) return false;                // la clave acaba de bajarse: no hay nada más que probar
+            if (fetchedNow) return false;                // the key was just downloaded: there is nothing else to try
         } else if (check(c.key(), body, signature)) {
             return true;
         }
@@ -123,15 +123,15 @@ public class RealtimeKitWebhookVerifier {
     /**
      * Function: refresh
      *
-     * Devuelve la clave a usar tras intentar refrescar {@code seen}: la nueva, la que otro hilo acaba de poner, o la vigente si no se
-     * pudo o no se debía refrescar. {@code onFailure}: el refresco lo pide una verificación fallida (sujeto al intervalo mínimo).
+     * Returns the key to use after trying to refresh {@code seen}: the new one, the one another thread just put, or the current one if it
+     * could not or should not be refreshed. {@code onFailure}: the refresh is requested by a failed verification (subject to the minimum interval).
      */
     private Cached refresh(Cached seen, boolean onFailure) {
-        if (seen == null) refreshLock.lock();           // sin clave no hay nada que usar: esperar a quien ya la descarga
+        if (seen == null) refreshLock.lock();           // with no key there is nothing to use: wait for whoever is already downloading it
         else if (!refreshLock.tryLock()) return cache.get();
         try {
             Cached now = cache.get();
-            if (now != seen) return now;                // otro hilo ya la refrescó
+            if (now != seen) return now;                // another thread already refreshed it
             Instant t = clock.instant();
             if (lastFailure != null && t.isBefore(lastFailure.plus(failureBackoff))) return now;
             if (onFailure && lastAttempt != null && t.isBefore(lastAttempt.plus(minRefreshInterval))) return now;
@@ -174,7 +174,7 @@ public class RealtimeKitWebhookVerifier {
     /**
      * Function: fetch
      *
-     * Descarga y guarda la clave vigente; {@code null} si el servicio no responde o la respuesta no sirve (la caché anterior se conserva).
+     * Downloads and stores the current key; {@code null} if the service does not respond or the response is useless (the previous cache is kept).
      */
     private Cached fetch() {
         CompletableFuture<Keys> pending = null;
@@ -189,7 +189,7 @@ public class RealtimeKitWebhookVerifier {
                             throw new UncheckedIOException(e);
                         }
                     }, reader);
-            Keys r = pending.get(props.requestTimeout().toMillis(), TimeUnit.MILLISECONDS);   // plazo total, cuerpo incluido
+            Keys r = pending.get(props.requestTimeout().toMillis(), TimeUnit.MILLISECONDS);   // total deadline, body included
             if (r.status() != 200 || r.body().length > MAX_KEY_RESPONSE) return null;
             String pem = mapper.readTree(r.body()).path("data").path("publicKey").asString("");
             String der = pem.replaceAll("-----(BEGIN|END) PUBLIC KEY-----", "").replaceAll("\\s", "");

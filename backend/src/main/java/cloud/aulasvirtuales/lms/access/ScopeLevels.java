@@ -3,14 +3,14 @@ package cloud.aulasvirtuales.lms.access;
 /**
  * Class: ScopeLevels
  *
- * Niveles del árbol de contextos ({@code scope_node.level}), como los contextos de Moodle (los números coinciden con los de Moodle).
- * La raíz de cada institución es SYSTEM; bajo ella cuelgan las categorías y, bajo estas, los cursos.
+ * Levels of the context tree ({@code scope_node.level}), like Moodle's contexts (the numbers match Moodle's).
+ * The root of each institution is SYSTEM; categories hang under it and courses under those.
  *
  * Constants:
  *
- *    SYSTEM   - Raíz de la institución.
- *    CATEGORY - Categoría de cursos.
- *    COURSE   - Curso.
+ *    SYSTEM   - Institution root.
+ *    CATEGORY - Course category.
+ *    COURSE   - Course.
  */
 public final class ScopeLevels {
     private ScopeLevels() { }

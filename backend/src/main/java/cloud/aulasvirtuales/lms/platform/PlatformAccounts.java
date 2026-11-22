@@ -6,29 +6,29 @@ import java.util.UUID;
 /**
  * Interface: PlatformAccounts
  *
- * API del módulo platform para las cuentas de superadministración de la plataforma (distintas de los usuarios de las instituciones).
+ * API of the platform module for the platform's superadmin accounts (distinct from the institutions' users).
  */
 public interface PlatformAccounts {
 
     /**
      * Function: authenticate
      *
-     * Valida las credenciales de una cuenta de plataforma.
+     * Validates the credentials of a platform account.
      *
      * Parameters:
      *
-     *    email         - Correo de la cuenta.
-     *    rawPassword   - Contraseña en claro.
-     *    clientAddress - IP del cliente según {@code TrustedProxyResolver}.
+     *    email         - Account email.
+     *    rawPassword   - Plaintext password.
+     *    clientAddress - Client IP according to {@code TrustedProxyResolver}.
      *
      * Returns:
      *
-     *    Vacío si las credenciales no valen.
+     *    Empty if the credentials are not valid.
      *
      * Throws:
      *
-     *    RATE_LIMITED si la cuenta (exista o no) tiene cerrada la ventana de intentos y {@code clientAddress} no es una dirección
-     *    reconocida.
+     *    RATE_LIMITED if the account (whether it exists or not) has its attempt window closed and {@code clientAddress} is not a
+     *    recognized address.
      */
     Optional<PlatformAccount> authenticate(String email, String rawPassword, String clientAddress);
     Optional<PlatformAccount> findById(UUID id);
@@ -36,7 +36,7 @@ public interface PlatformAccounts {
     /**
      * Function: changePassword
      *
-     * Verifica la contraseña actual (INVALID_CREDENTIALS si no coincide), valida la política y guarda la nueva.
+     * Verifies the current password (INVALID_CREDENTIALS if it does not match), validates the policy and saves the new one.
      */
     void changePassword(UUID id, String currentRaw, String newRaw);
 }

@@ -4,13 +4,13 @@ import type { UploadTicket } from '@/lib/api/types';
 /**
  * File: calendar/cover.ts
  *
- * Validación y subida de la portada de un evento.
+ * Validation and upload of an event's cover.
  */
 
 /**
  * Constants: COVER_TYPES, COVER_MAX_BYTES
  *
- * Tipos y tope de la portada: los de las imágenes de la portada del sitio (el backend los impone con `EVENT_COVER`).
+ * Cover types and cap: those of the site cover images (the backend enforces them with `EVENT_COVER`).
  */
 export const COVER_TYPES: readonly string[] = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
 export const COVER_MAX_BYTES = 5 * 1024 * 1024;
@@ -18,7 +18,7 @@ export const COVER_MAX_BYTES = 5 * 1024 * 1024;
 /**
  * Function: checkCover
  *
- * `type`: no es JPG/PNG/WebP/AVIF; `size`: vacía o por encima de 5 MB. `null` = válida.
+ * `type`: not JPG/PNG/WebP/AVIF; `size`: empty or above 5 MB. `null` = valid.
  */
 export function checkCover(file: Pick<File, 'type' | 'size'>): 'type' | 'size' | null {
   if (!COVER_TYPES.includes(file.type)) return 'type';
@@ -29,8 +29,8 @@ export function checkCover(file: Pick<File, 'type' | 'size'>): 'type' | 'size' |
 /**
  * Function: uploadEventCover
  *
- * Ticket (permiso: editar el curso, o `event:manage` sin curso) → PUT directo a S3 con las cabeceras firmadas del ticket → cerrar la subida
- * (el backend hace HEAD). Devuelve el asset listo para `coverAssetId`. La portada pesa poco: sin progreso, `fetch` basta.
+ * Ticket (permission: edit the course, or `event:manage` without a course) → direct PUT to S3 with the ticket's signed headers → close the upload
+ * (the backend does HEAD). Returns the asset ready for `coverAssetId`. The cover is small: no progress, `fetch` is enough.
  */
 export async function uploadEventCover(file: File, courseId: string | null, signal?: AbortSignal): Promise<{ assetId: string }> {
   const body = { courseId, filename: file.name, contentType: file.type, sizeBytes: file.size };

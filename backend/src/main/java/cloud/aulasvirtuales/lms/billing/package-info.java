@@ -1,8 +1,8 @@
 /**
- * Group: Módulo Cobros
+ * Group: Billing Module
  *
- * Cobros: planes de plataforma, suscripciones PayPal, tope de usuarios, puerta de IA y cupones (spec cobros A). Solo los tipos de la raíz
- * del paquete son API del módulo; los demás módulos (p. ej. {@code membership}) lo consumen a través de ellos.
+ * Billing: platform plans, PayPal subscriptions, user cap, AI gate and coupons (billing spec A). Only the types in the root of the package
+ * are the module's API; the other modules (e.g. {@code membership}) consume it through them.
  */
 @org.springframework.modulith.ApplicationModule(displayName = "Cobros")
 package cloud.aulasvirtuales.lms.billing;

@@ -11,10 +11,10 @@ import org.springframework.stereotype.Component;
 /**
  * Class: PagoPluxPlanPurpose
  *
- * Propósito {@code PLAN} de PagoPlux (spec 2026-11-18 §4.6): plan de plataforma prepago de un mes o un año. {@code ref} es
- * el código del plan, dos puntos y el periodo ({@code MONTHLY} o {@code ANNUAL}), p. ej. {@code pro:MONTHLY}. {@code quote} valida el plan (activo, de pago, anual permitido), las reglas frente a lo abierto de
- * la institución y fija el precio del catálogo; {@code fulfill} delega en {@link SubscriptionService#activatePrepaid}, que abre su propia
- * transacción y es idempotente por el id de transacción.
+ * PagoPlux {@code PLAN} purpose (spec 2026-11-18 §4.6): prepaid platform plan for one month or one year. {@code ref} is the plan code, a
+ * colon and the period ({@code MONTHLY} or {@code ANNUAL}), e.g. {@code pro:MONTHLY}. {@code quote} validates the plan (active, paid,
+ * annual allowed), the rules against what the institution has open and fixes the catalog price; {@code fulfill} delegates to
+ * {@link SubscriptionService#activatePrepaid}, which opens its own transaction and is idempotent by the transaction id.
  */
 @Component
 class PagoPluxPlanPurpose implements PaymentPurposeHandler {
@@ -24,7 +24,7 @@ class PagoPluxPlanPurpose implements PaymentPurposeHandler {
     /**
      * Class: Ref
      *
-     * Referencia ya interpretada: el código del plan tal cual y el periodo. {@link #canonical()} es la forma con que se guarda el pedido.
+     * Already parsed reference: the plan code as is and the period. {@link #canonical()} is the form under which the order is stored.
      */
     record Ref(String planCode, SubscriptionPeriod period) {
         String canonical() { return planCode + ":" + period.name(); }
@@ -44,8 +44,8 @@ class PagoPluxPlanPurpose implements PaymentPurposeHandler {
     /**
      * Function: canonicalRef
      *
-     * La referencia {@code código:periodo} sin espacios alrededor; mal formada, el mismo 422 que la cotización. El código no se normaliza: la
-     * cotización lo busca tal cual.
+     * The reference {@code code:period} without surrounding spaces; if malformed, the same 422 as the quote. The code is not normalized:
+     * the quote looks it up as is.
      */
     @Override
     public String canonicalRef(String ref) { return parseCanonical(ref).canonical(); }
@@ -53,27 +53,27 @@ class PagoPluxPlanPurpose implements PaymentPurposeHandler {
     /**
      * Function: parseCanonical
      *
-     * La referencia como la interpreta {@link #canonicalRef}: sin espacios alrededor; mal formada, 422.
+     * The reference as {@link #canonicalRef} interprets it: without surrounding spaces; if malformed, 422.
      */
     static Ref parseCanonical(String ref) { return parse(ref == null ? null : ref.strip()); }
 
     /**
      * Function: quote
      *
-     * Valida el plan y las reglas del prepago frente a lo abierto de la institución, y fija el precio del catálogo para el periodo.
+     * Validates the plan and the prepaid rules against what the institution has open, and fixes the catalog price for the period.
      *
      * Parameters:
      *
-     *    request - Institución y referencia {@code código:periodo}.
+     *    request - Institution and reference {@code code:period}.
      *
      * Returns:
      *
-     *    El precio del catálogo en centavos y la descripción del cobro.
+     *    The catalog price in cents and the charge description.
      *
      * Throws:
      *
-     *    DomainException - 422 si la referencia o el plan no son válidos; 409 {@code BILLING_STATE} si hay una suscripción de PayPal vigente
-     *    o un prepago de otro plan.
+     *    DomainException - 422 if the reference or the plan are not valid; 409 {@code BILLING_STATE} if there is a current PayPal
+     *    subscription or a prepaid one of another plan.
      */
     @Override
     public Quote quote(QuoteRequest request) {
@@ -87,15 +87,15 @@ class PagoPluxPlanPurpose implements PaymentPurposeHandler {
     /**
      * Function: fulfill
      *
-     * Asienta el pago y activa el plan con {@link SubscriptionService#activatePrepaid}; idempotente por el id de transacción.
+     * Records the payment and activates the plan with {@link SubscriptionService#activatePrepaid}; idempotent by the transaction id.
      *
      * Parameters:
      *
-     *    paid - Pedido cobrado.
+     *    paid - Charged order.
      *
      * Returns:
      *
-     *    El id del {@code billing_payment}.
+     *    The {@code billing_payment} id.
      */
     @Override
     public UUID fulfill(PaidIntent paid) {

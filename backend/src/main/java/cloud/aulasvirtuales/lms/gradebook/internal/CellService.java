@@ -39,37 +39,37 @@ import tools.jackson.databind.JsonNode;
 /**
  * Class: CellService
  *
- * Celdas del libro (spec frente E §4-§6, §9, §10): calificar ítems manuales y cualitativos, exonerar cualquier ítem (también una tarea,
- * con o sin fila) y el historial de cada celda. La nota de una tarea vive en su módulo: aquí solo se exonera.
+ * Gradebook cells (spec front E §4-§6, §9, §10): grade manual and qualitative items, exempt any item (an assignment too,
+ * with or without a row) and the history of each cell. An assignment's grade lives in its module: here it is only exempted.
  *
- * Escribir exige {@code assignment:grade} en el curso (403; {@code grades:viewall} nunca escribe), un curso editable (409
- * {@code COURSE_READ_ONLY}) y que la persona sea estudiante del curso en cualquier estado de matrícula y la vea quien califica (404, como
- * al calificar una tarea). Los bloqueos van siempre en el mismo orden: raíz del libro compartida (un cambio de estructura la toma
- * exclusiva), fila del ítem compartida (máximo y etiquetas vigentes al validar) y la celda. Un bloque cerrado, o un antecesor cerrado del
- * lugar del ítem (también el de una tarea colocada por su fecha), responde 409 {@code GRADEBOOK_BLOCK_CLOSED} a quien tiene foto de él;
- * quien no la tiene (se matriculó después del cierre) sí se califica allí (Ruling 44). La versión es optimista:
- * una celda que no existe tiene la 0; otra versión responde 409 {@code GRADEBOOK_CONFLICT} con el valor actual en {@code current}. Cada
- * cambio deja una fila de historial y publica {@link GradebookPersonChanged} en la misma transacción; una escritura que no cambia nada no
- * deja rastro ni sube la versión.
+ * Writing requires {@code assignment:grade} on the course (403; {@code grades:viewall} never writes), an editable course (409
+ * {@code COURSE_READ_ONLY}) and that the person be a student of the course in any enrollment status and be seen by the grader (404, as
+ * when grading an assignment). Locks always go in the same order: shared gradebook root (a structure change takes it
+ * exclusively), shared item row (current maximum and labels when validating) and the cell. A closed block, or a closed ancestor of the
+ * item's place (also that of an assignment placed by its date), answers 409 {@code GRADEBOOK_BLOCK_CLOSED} to whoever has a snapshot of it;
+ * whoever does not have one (enrolled after the close) is graded there (Ruling 44). The version is optimistic:
+ * a cell that does not exist has version 0; another version answers 409 {@code GRADEBOOK_CONFLICT} with the current value in {@code current}. Each
+ * change leaves a history row and publishes {@link GradebookPersonChanged} in the same transaction; a write that changes nothing leaves no
+ * trace and does not bump the version.
  */
 @Service
 public class CellService {
 
     static final int MAX_REASON = 500;
 
-    /** Exactamente uno de {@code itemId} (la fila del ítem, o la tarea) y {@code activityItemId}; {@code points} o {@code label} nulos vacían. */
+    /** Exactly one of {@code itemId} (the item's row, or the assignment) and {@code activityItemId}; null {@code points} or {@code label} clear the cell. */
     public record CellInput(UUID itemId, UUID activityItemId, UUID userId, BigDecimal points, String label, Long version) { }
 
-    /** {@code reason}: obligatorio (1..500) al exonerar; al quitar la exoneración se ignora. */
+    /** {@code reason}: required (1..500) when exempting; ignored when removing the exemption. */
     public record ExemptInput(UUID itemId, UUID activityItemId, UUID userId, Boolean exempt, String reason, Long version) { }
 
-    /** El valor de una celda; {@code ref}: el ítem manual o cualitativo, o la tarea. {@code version} 0 = no existe. */
+    /** A cell's value; {@code ref}: the manual or qualitative item, or the assignment. {@code version} 0 = does not exist. */
     public record CellView(UUID ref, UUID userId, BigDecimal points, String label, boolean exempt, String reason, long version) { }
 
-    /** Un cambio: {@code before}/{@code after} son {@code {points, label, exempt, reason}}. */
+    /** A change: {@code before}/{@code after} are {@code {points, label, exempt, reason}}. */
     public record HistoryEntry(UUID id, Instant at, String source, String reason, UUID actorId, String actorName, JsonNode before, JsonNode after) { }
 
-    /** A qué ítem va la escritura: la fila (manual o cualitativo, o la de una tarea si la tiene) y el lugar donde está. */
+    /** Which item the write goes to: the row (manual or qualitative, or an assignment's if it has one) and the place it sits in. */
     private record Target(Key key, Itm row, Cat placement, boolean activity) { }
 
     private final Courses courses;
@@ -98,12 +98,12 @@ public class CellService {
         this.events = events;
     }
 
-    // ---- calificar
+    // ---- grade
 
     /**
      * Function: grade
      *
-     * Puntos en un ítem {@code MANUAL} ([0, máximo], 2 decimales) o una etiqueta suya en un {@code QUALITATIVE}; nulo vacía la celda.
+     * Points on a {@code MANUAL} item ([0, maximum], 2 decimals) or one of its labels on a {@code QUALITATIVE}; null clears the cell.
      */
     @Transactional
     public CellView grade(UUID courseId, CellInput in) {
@@ -124,7 +124,7 @@ public class CellService {
             if (in.points() != null) throw invalid("points", "not_allowed");
             label = label(in.label(), item.labels());
         } else {
-            throw invalid(idField, "not_gradable");     // una fuente nueva tendrá su propia regla; nunca se valida como otra
+            throw invalid(idField, "not_gradable");     // a new source will have its own rule; it is never validated as another
         }
         Optional<Row> current = store.lock(target.key(), userId);
         Value before = check(target.key(), userId, current, in.version());
@@ -132,16 +132,16 @@ public class CellService {
         return write(course, target.key(), userId, current, before, after, null, "GRID");
     }
 
-    // ---- importar
+    // ---- import
 
     /**
      * Function: importCell
      *
-     * Una celda de la importación CSV (Ruling 32): {@code points} (ítem manual) o {@code label} (cualitativo), ya validados contra el
-     * ítem. Quien llama ya comprobó el permiso, el curso editable, que la persona es estudiante visible y el bloque abierto, y tiene la raíz
-     * y la fila del ítem compartidas (en ese orden, los ítems por id). Sin versión: gana la última escritura; la exoneración se conserva.
-     * Pasa por la misma escritura que la cuadrícula: si el valor no cambia no escribe nada; si cambia, una fila de historial con origen
-     * {@code IMPORT} y {@link GradebookPersonChanged}. {@code true} si escribió.
+     * One cell from the CSV import (Ruling 32): {@code points} (manual item) or {@code label} (qualitative), already validated against the
+     * item. The caller already checked the permission, the editable course, that the person is a visible student and the open block, and holds the root
+     * and the item row shared (in that order, items by id). No version: the last write wins; the exemption is kept.
+     * It goes through the same write as the grid: if the value does not change it writes nothing; if it changes, one history row with source
+     * {@code IMPORT} and {@link GradebookPersonChanged}. {@code true} if it wrote.
      */
     public boolean importCell(CourseView course, UUID itemId, UUID userId, BigDecimal points, String label) {
         Key key = new Key(itemId, null);
@@ -153,12 +153,12 @@ public class CellService {
         return true;
     }
 
-    // ---- exonerar
+    // ---- exempt
 
     /**
      * Function: exempt
      *
-     * Exonera (con motivo) o quita la exoneración de cualquier ítem: manual, cualitativo o tarea (por su id o por el de su fila).
+     * Exempts (with a reason) or removes the exemption of any item: manual, qualitative or assignment (by its id or by its row's id).
      */
     @Transactional
     public CellView exempt(UUID courseId, ExemptInput in) {
@@ -182,13 +182,13 @@ public class CellService {
         return write(course, target.key(), userId, current, before, after, reason, "EXEMPT");
     }
 
-    // ---- historial
+    // ---- history
 
     /**
      * Function: history
      *
-     * Historial de una celda ({@code ref}: el ítem, la tarea o la fila de la tarea, como al escribir), lo más reciente primero. Con {@code assignment:grade} (las personas que ve)
-     * o {@code grades:viewall} (todas); 403 al resto, 404 si la persona no es estudiante del curso o no la ve.
+     * History of a cell ({@code ref}: the item, the assignment or the assignment's row, as when writing), most recent first. With {@code assignment:grade} (the people it sees)
+     * or {@code grades:viewall} (all); 403 for the rest, 404 if the person is not a student of the course or it does not see them.
      */
     @Transactional(readOnly = true)
     public List<HistoryEntry> history(UUID courseId, UUID ref, UUID userId) {
@@ -198,7 +198,7 @@ public class CellService {
         if (!viewAll && !permissions.has(me, Capabilities.ASSIGNMENT_GRADE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
         if (ref == null) throw invalid("ref", "required");
         requirePerson(course, userId, !viewAll);
-        // como al escribir: la fila de una tarea lleva a la tarea; algo que no es de este curso, 404
+        // as when writing: an assignment's row leads to the assignment; anything not from this course, 404
         UUID cell = resolve(structure.readModel(course, Instant.now(), false), ref, null).key().ref();
         List<HistoryRow> rows = store.history(courseId, userId, cell);
         Set<UUID> actors = new LinkedHashSet<>();
@@ -211,7 +211,7 @@ public class CellService {
                 .toList();
     }
 
-    // ---- pasos comunes
+    // ---- common steps
 
     private CourseView beginWrite(UUID courseId) {
         CourseView course = courses.require(courseId);
@@ -226,7 +226,7 @@ public class CellService {
         return itemId != null ? "itemId" : "activityItemId";
     }
 
-    /** Estudiante del curso (cualquier estado de matrícula) y, si {@code byGroups}, visible para quien mira según sus paralelos; si no, 404. */
+    /** Student of the course (any enrollment status) and, if {@code byGroups}, visible to the viewer according to their parallel groups; otherwise 404. */
     private UUID requirePerson(CourseView course, UUID userId, boolean byGroups) {
         if (userId == null) throw invalid("userId", "required");
         if (!enrollments.isStudentAnyState(userId, course.id())) throw new DomainException(ErrorCode.NOT_FOUND);
@@ -235,8 +235,8 @@ public class CellService {
     }
 
     /**
-     * Raíz compartida y el libro leído después: la estructura no cambia hasta el final de la transacción. Si el curso aún no tiene libro,
-     * leerlo lo crea (la raíz por defecto) como la primera lectura de la estructura, y la raíz queda tomada.
+     * Shared root and the gradebook read afterwards: the structure does not change until the end of the transaction. If the course has no gradebook yet,
+     * reading it creates it (the default root) as the first read of the structure, and the root stays taken.
      */
     private Model lockBook(CourseView course) {
         structureStore.shareRoot(course.id());
@@ -244,8 +244,8 @@ public class CellService {
     }
 
     /**
-     * {@code itemId}: la fila de un ítem (manual, cualitativo o tarea con fila) o una tarea sin fila; {@code activityItemId}: una tarea del
-     * curso. La celda de una tarea cuelga siempre de la tarea, tenga fila o no. 404 si no es de este curso.
+     * {@code itemId}: the row of an item (manual, qualitative or assignment with a row) or an assignment without a row; {@code activityItemId}: an assignment of the
+     * course. An assignment's cell always hangs from the assignment, with or without a row. 404 if it is not from this course.
      */
     private static Target resolve(Model m, UUID itemId, UUID activityItemId) {
         if (itemId != null) {
@@ -265,9 +265,9 @@ public class CellService {
     }
 
     /**
-     * Un bloque cerrado (o bajo uno) no se escribe para quien tiene foto de él: la foto manda (409). Quien no tiene ninguna foto entre el
-     * lugar del ítem y la raíz se matriculó después del cierre: ese bloque se le calcula en vivo (Ruling 16) y sus celdas se escriben, o su
-     * nota nunca llegaría a ser definitiva (Ruling 44). Al cerrar otra vez (o cerrar el curso) entra en la foto y queda bloqueada.
+     * A closed block (or one under it) is not written for whoever has a snapshot of it: the snapshot rules (409). Whoever has no snapshot between the
+     * item's place and the root enrolled after the close: that block is computed live for them (Ruling 16) and their cells are written, or their
+     * grade would never become final (Ruling 44). On closing again (or closing the course) it enters the snapshot and becomes locked.
      */
     private void requireOpen(Model m, Target target, UUID userId) {
         if (!m.inClosed(target.placement())) return;
@@ -276,7 +276,7 @@ public class CellService {
         }
     }
 
-    /** El valor actual (vacío si no existe, versión 0) si la versión que trae el cliente es la vigente; si no, 409 con el valor actual. */
+    /** The current value (empty if it does not exist, version 0) if the version the client brings is the current one; otherwise 409 with the current value. */
     private static Value check(Key key, UUID userId, Optional<Row> current, Long version) {
         long have = current.map(Row::version).orElse(0L);
         long sent = version == null ? 0L : version;
@@ -289,15 +289,15 @@ public class CellService {
     }
 
     /**
-     * Guarda el cambio con su historial y su evento; sin cambio no escribe nada. Una celda que queda vacía sigue como fila (sin nada) y
-     * su versión sube: nunca vuelve atrás, así un cliente con una versión vieja no pisa lo que se escribió después de vaciarla.
+     * Saves the change with its history and its event; with no change it writes nothing. A cell that ends up empty stays as a row (with nothing) and
+     * its version goes up: it never goes back, so a client with an old version does not overwrite what was written after emptying it.
      */
     private CellView write(CourseView course, Key key, UUID userId, Optional<Row> current, Value before, Value after, String reason, String source) {
         if (after.sameAs(before)) return view(key, userId, current);
         UUID me = currentUser();
         Optional<Row> saved;
         if (current.isEmpty()) {
-            if (!store.insert(course.id(), key, userId, after, me)) throw conflict(key, userId, store.lock(key, userId));    // otra la creó antes
+            if (!store.insert(course.id(), key, userId, after, me)) throw conflict(key, userId, store.lock(key, userId));    // another created it first
             saved = store.lock(key, userId);
         } else {
             store.update(current.get().id(), after, me);
@@ -313,7 +313,7 @@ public class CellService {
         return new CellView(key.ref(), userId, v.points(), v.label(), v.exempt(), v.reason(), row.map(Row::version).orElse(0L));
     }
 
-    // ---- valores
+    // ---- values
 
     private static BigDecimal points(BigDecimal raw, BigDecimal max) {
         if (raw == null) return null;

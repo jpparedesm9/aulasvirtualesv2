@@ -6,12 +6,12 @@ import java.util.Locale;
 /**
  * Class: IdentityRules
  *
- * Qué identidad y qué correo se aceptan de un ID token ya validado (firma, emisor, audiencia, fechas y nonce), según spec §6.
- * Ningún mensaje lleva el correo.
+ * Which identity and which email are accepted from an already validated ID token (signature, issuer, audience, dates and nonce), per spec §6.
+ * No message carries the email.
  */
 public final class IdentityRules {
 
-    /** {@code tid} de las cuentas personales de Microsoft (outlook.com, hotmail.com, live.com…). */
+    /** {@code tid} of Microsoft personal accounts (outlook.com, hotmail.com, live.com…). */
     public static final String MICROSOFT_PERSONAL_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
     private static final int MAX_EMAIL = 320;
@@ -21,22 +21,22 @@ public final class IdentityRules {
     /**
      * Function: identityFor
      *
-     * La identidad completa: identificador estable, correo verificado, si la cuenta es administrada, {@code hd} y nombre. El
-     * identificador estable es el {@code sub} en Google y {@code tid:oid} en Microsoft; la cuenta de Microsoft es administrada salvo que
-     * sea de una cuenta personal.
+     * The complete identity: stable identifier, verified email, whether the account is managed, {@code hd} and name. The stable
+     * identifier is the {@code sub} in Google and {@code tid:oid} in Microsoft; the Microsoft account is managed unless it
+     * is a personal account.
      *
      * Parameters:
      *
-     *    provider - Proveedor ({@code google} o {@code microsoft}).
-     *    claims   - Claims del ID token ya validado.
+     *    provider - Provider ({@code google} or {@code microsoft}).
+     *    claims   - Claims of the already validated ID token.
      *
      * Returns:
      *
-     *    La identidad verificada.
+     *    The verified identity.
      *
      * Throws:
      *
-     *    SsoFailure si falta el identificador, el correo o el {@code tid}, o el correo no está verificado.
+     *    SsoFailure if the identifier, the email or the {@code tid} is missing, or the email is not verified.
      */
     public static VerifiedIdentity identityFor(String provider, JWTClaimsSet claims) {
         String email = emailFor(provider, claims);
@@ -56,9 +56,9 @@ public final class IdentityRules {
     /**
      * Function: emailFor
      *
-     * El correo verificado, recortado y en minúsculas. Google: {@code email} solo si {@code email_verified} es {@code true}.
-     * Microsoft de organización: {@code email} solo si {@code xms_edov} es verdadero, si no {@code preferred_username} (el UPN,
-     * siempre de un dominio verificado del tenant). Microsoft personal: {@code email} o, si falta, {@code preferred_username}.
+     * The verified email, trimmed and lowercased. Google: {@code email} only if {@code email_verified} is {@code true}.
+     * Microsoft organizational: {@code email} only if {@code xms_edov} is true, otherwise {@code preferred_username} (the UPN,
+     * always from a verified domain of the tenant). Microsoft personal: {@code email} or, if missing, {@code preferred_username}.
      */
     public static String emailFor(String provider, JWTClaimsSet claims) {
         String raw;
@@ -86,7 +86,7 @@ public final class IdentityRules {
 
     private static boolean isPersonal(String tid) { return MICROSOFT_PERSONAL_TENANT.equals(tid); }
 
-    /** {@code xms_edov} llega como booleano; se aceptan también {@code "true"} y {@code "1"} (no da más que el UPN de reserva). */
+    /** {@code xms_edov} arrives as a boolean; {@code "true"} and {@code "1"} are also accepted (it grants nothing beyond the fallback UPN). */
     private static boolean isTrue(Object v) { return Boolean.TRUE.equals(v) || "true".equals(v) || "1".equals(v); }
 
     private static String normalize(String raw) {

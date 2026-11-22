@@ -87,18 +87,19 @@ import tools.jackson.databind.JsonNode;
 /**
  * Class: MaterialService
  *
- * Secciones e ítems del material de un curso. Implementa {@link Materials} para los demás módulos.
+ * Sections and items of a course's material. Implements {@link Materials} for the other modules.
  *
- * Toda operación que cambia posiciones toma antes un bloqueo asesor por curso: así dos reordenaciones simultáneas se serializan y las
- * posiciones quedan densas (0..n-1) sin chocar con el UNIQUE diferido.
+ * Every operation that changes positions first takes an advisory lock per course: that way two simultaneous reorderings are serialized
+ * and positions stay dense (0..n-1) without colliding with the deferred UNIQUE.
  *
  * About:
  *
- *    - Las escrituras de usuario pasan por {@link MaterialAccess#requireWrite}: permiso {@code course:update} y después 409
- *      {@code COURSE_READ_ONLY} si el periodo está cerrado.
- *    - Lo que ve un estudiante es lo *vivo*: ítem y sección publicados, o programados con su fecha alcanzada ({@code Publication.live}).
- *    - Orden de bloqueos (evita interbloqueos): curso primero y después institución ({@link QuotaService#lockInstitution()}).
- *    - Los archivos y vídeos nunca pasan por el servidor: se suben por URL prefirmada y aquí solo se firma, se verifica y se registra.
+ *    - User writes go through {@link MaterialAccess#requireWrite}: {@code course:update} permission and then 409
+ *      {@code COURSE_READ_ONLY} if the term is closed.
+ *    - What a student sees is what is *live*: item and section published, or scheduled with their date reached ({@code Publication.live}).
+ *    - Lock order (avoids deadlocks): course first and then institution ({@link QuotaService#lockInstitution()}).
+ *    - Files and videos never pass through the server: they are uploaded through a presigned URL and here they are only signed, verified
+ *      and recorded.
  */
 @Service
 @Transactional
@@ -107,10 +108,10 @@ public class MaterialService implements Materials {
     private static final Logger log = LoggerFactory.getLogger(MaterialService.class);
 
     static final int MAX_TITLE = 255;
-    /** Una clase dura más de 10 min: la URL del vídeo S3 vale 1 h y el reproductor pide otra si caduca. */
-    /** Tipos que se suben directos a S3 (ADR-0028): los navegadores los reproducen sin codificar. */
+    /** A class lasts more than 10 min: the S3 video URL is valid for 1 h and the player requests another if it expires. */
+    /** Types uploaded directly to S3 (ADR-0028): browsers play them without transcoding. */
     static final Set<String> DIRECT_VIDEO_TYPES = Set.of("video/mp4", "video/webm");
-    /** Tipo que acepta (y firma en la URL) el servicio de vídeo: minúsculas y sin parámetros (spec VIDEO_SERVICE §2.2). */
+    /** Type accepted (and signed in the URL) by the video service: lowercase and without parameters (spec VIDEO_SERVICE §2.2). */
     static final Pattern SERVICE_VIDEO_TYPE = Pattern.compile("^video/[a-z0-9.+-]+$");
 
     final CourseSectionRepository sections;
@@ -156,7 +157,7 @@ public class MaterialService implements Materials {
         this.entitlements = entitlements;
     }
 
-    // ------------------------------------------------------------------ API del módulo
+    // ------------------------------------------------------------------ module API
 
     @Override
     @Transactional(readOnly = true)
@@ -202,7 +203,7 @@ public class MaterialService implements Materials {
         lockCourse(courseId);
         CourseSection s = sections.findById(sectionId).filter(x -> x.getCourseId().equals(courseId))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        // saveAndFlush: la fila existe ya en la transacción, así el módulo que la crea puede referenciarla (FK) por SQL
+        // saveAndFlush: the row already exists in the transaction, so the module that creates it can reference it (FK) via SQL
         return items.saveAndFlush(CourseItem.activity(UUID.randomUUID(), courseId, s.getId(), kind, requireTitle(title), nextItemPosition(s.getId()), userId(), block)).getId();
     }
 
@@ -241,7 +242,7 @@ public class MaterialService implements Materials {
         if (kind == null || !kind.isActivity()) throw new IllegalArgumentException("not an activity kind: " + kind);
     }
 
-    /** Edita el material del curso, o el ítem y su sección están vivos: misma regla que el material del estudiante. */
+    /** Edits the course material, or the item and its section are live: same rule as the student's material. */
     private boolean visibleToCurrentUser(CourseView c, CourseItem i) {
         Instant now = Instant.now();
         return access.canEdit(c) || (section(i.getSectionId()).liveAt(now) && i.liveAt(now));
@@ -307,9 +308,9 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Pósters firmados de los vídeos del servicio del curso, por id de ítem, solo de los ítems que quien pregunta ve (editores: todos;
-     * resto: sección e ítem vivos) y con el curso visible (oculto → 404). Va aparte del material a propósito: el token firmado autoriza
-     * todos los recursos del vídeo (también el original), no solo el póster. Nunca se registra.
+     * Signed posters of the course video service's videos, by item id, only for the items the asker sees (editors: all;
+     * others: live section and item) and with the course visible (hidden → 404). It is kept apart from the material on purpose: the signed
+     * token authorizes all of the video's resources (the original too), not just the poster. It is never logged.
      */
     @Transactional(readOnly = true)
     public Map<UUID, String> videoPosters(UUID courseId) {
@@ -318,7 +319,7 @@ public class MaterialService implements Materials {
         Instant now = Instant.now();
         Map<UUID, Boolean> sectionLive = new HashMap<>();
         for (CourseSection s : sections.findByCourseIdOrderByPositionAsc(courseId)) sectionLive.put(s.getId(), s.liveAt(now));
-        Map<UUID, List<UUID>> itemsByVideo = new LinkedHashMap<>();   // un vídeo puede estar en varios ítems visibles: todos reciben su póster
+        Map<UUID, List<UUID>> itemsByVideo = new LinkedHashMap<>();   // a video can be in several visible items: all of them get its poster
         for (CourseItem i : items.findByCourseIdOrderByPositionAsc(courseId)) {
             if (i.getKind() != ItemKind.VIDEO || i.getVideoId() == null) continue;
             if (!editor && !(sectionLive.getOrDefault(i.getSectionId(), false) && i.liveAt(now))) continue;
@@ -330,17 +331,17 @@ public class MaterialService implements Materials {
         return out;
     }
 
-    // ------------------------------------------------------------------ lectura
+    // ------------------------------------------------------------------ reads
 
     /**
      * Function: material
      *
-     * Material del curso para quien pregunta. Editores: todo (salvo que pidan la vista de estudiante). Resto: solo secciones e ítems vivos.
+     * Course material for the asker. Editors: everything (unless they ask for the student view). Others: only live sections and items.
      *
      * Parameters:
      *
-     *    courseId    - Curso (404 si está oculto para quien pregunta).
-     *    studentView - Fuerza la vista de estudiante también a los editores.
+     *    courseId    - Course (404 if hidden from the asker).
+     *    studentView - Forces the student view for editors too.
      */
     @Transactional(readOnly = true)
     public CourseMaterialView material(UUID courseId, boolean studentView) {
@@ -350,7 +351,7 @@ public class MaterialService implements Materials {
                 items.findByCourseIdOrderByPositionAsc(courseId), studentView || !editor, Instant.now());
     }
 
-    // ------------------------------------------------------------------ secciones
+    // ------------------------------------------------------------------ sections
 
     public SectionView createSection(UUID courseId, String title, String summary) {
         access.requireWrite(courseId);
@@ -384,9 +385,9 @@ public class MaterialService implements Materials {
         return views.section(s, items.findBySectionIdOrderByPositionAsc(sectionId), Instant.now());
     }
 
-    // ------------------------------------------------------------------ ítems
+    // ------------------------------------------------------------------ items
 
-    /** Enlace externo en borrador; el título por defecto es el host. {@code block} nulo ⇒ RESOURCES. */
+    /** External link as a draft; the default title is the host. {@code block} null ⇒ RESOURCES. */
     public ItemView createLink(UUID sectionId, String title, String url, ItemBlock block) {
         URI uri = LinkPolicy.require(url);
         CourseSection s = lockedEditableSection(sectionId);
@@ -396,11 +397,11 @@ public class MaterialService implements Materials {
         return views.item(i, s, Instant.now());
     }
 
-    /** Vídeo de YouTube en borrador. El título por defecto se pide por oEmbed fuera de toda transacción (≤ 3 s). */
+    /** YouTube video as a draft. The default title is requested via oEmbed outside any transaction (≤ 3 s). */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ItemView createYouTube(UUID sectionId, String title, String url, ItemBlock block) {
         YouTubeLink link = videos.parseYouTube(url);
-        tx.executeWithoutResult(st -> requireEditableSectionCourse(sectionId));          // permisos antes de salir a la red
+        tx.executeWithoutResult(st -> requireEditableSectionCourse(sectionId));          // permissions before going out to the network
         String name = blank(title) ? videos.youTubeTitle(link) : title.strip();
         UUID me = userId();
         return tx.execute(st -> {
@@ -412,7 +413,7 @@ public class MaterialService implements Materials {
         });
     }
 
-    /** Renombrar (cualquier tipo) o cambiar la URL (solo LINK). */
+    /** Rename (any type) or change the URL (LINK only). */
     public ItemView updateItem(UUID itemId, String title, String url) {
         CourseItem i = lockedEditableItem(itemId);
         if (title != null) i.setTitle(requireTitle(title));
@@ -431,8 +432,8 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Mueve el ítem a {@code position} de una sección del mismo curso (también la propia) y, si {@code block} no es nulo, a ese apartado
-     * (nulo = conserva el suyo); renumera origen y destino.
+     * Moves the item to {@code position} of a section of the same course (its own too) and, if {@code block} is not null, to that block
+     * (null = keeps its own); renumbers source and destination.
      */
     public ItemView moveItem(UUID itemId, UUID targetSectionId, int position, ItemBlock block) {
         CourseItem i = lockedEditableItem(itemId);
@@ -453,7 +454,7 @@ public class MaterialService implements Materials {
         return views.item(i, target, Instant.now());
     }
 
-    // ------------------------------------------------------------------ publicación
+    // ------------------------------------------------------------------ publication
 
     public SectionView setSectionPublication(UUID sectionId, PublicationStatus status, Instant publishAt) {
         CourseSection s = lockedEditableSection(sectionId);
@@ -468,7 +469,7 @@ public class MaterialService implements Materials {
 
     public ItemView setItemPublication(UUID itemId, PublicationStatus status, Instant publishAt) {
         CourseItem i = lockedEditableItem(itemId);
-        i.setPublishWhenReady(false);   // una decisión manual gana a la automática
+        i.setPublishWhenReady(false);   // a manual decision wins over the automatic one
         Instant now = Instant.now();
         switch (status) {
             case DRAFT -> i.unpublish();
@@ -481,15 +482,15 @@ public class MaterialService implements Materials {
     /**
      * Function: publishDue
      *
-     * Materializa lo programado cuya fecha llegó (la lectura ya lo trata como publicado) y deja {@code publish_at} como estaba. Cada ítem
-     * emite {@link ItemPublished} una sola vez: al pasar a PUBLISHED deja de ser candidato.
+     * Materializes what was scheduled whose date has arrived (reading already treats it as published) and leaves {@code publish_at} as it was.
+     * Each item emits {@link ItemPublished} only once: on becoming PUBLISHED it stops being a candidate.
      *
-     * Regla del libro de decisiones: se bloquea cada curso afectado ANTES de cargar sus entidades, para no pisar a una edición concurrente.
-     * Lo de un curso de solo lectura (periodo cerrado) se salta y sigue SCHEDULED: el primer repaso tras reabrir lo publica.
+     * Decision book rule: each affected course is locked BEFORE loading its entities, so as not to overwrite a concurrent edit.
+     * What belongs to a read-only course (closed term) is skipped and stays SCHEDULED: the first sweep after it reopens publishes it.
      *
      * Returns:
      *
-     *    Cuántas filas cambió.
+     *    How many rows it changed.
      */
     public int publishDue(Instant now) {
         List<UUID> courseIds = jdbc.queryForList("""
@@ -519,13 +520,13 @@ public class MaterialService implements Materials {
         return at;
     }
 
-    // ------------------------------------------------------------------ archivos (R2, subida directa del navegador)
+    // ------------------------------------------------------------------ files (R2, direct upload from the browser)
 
     /**
      * Function: requestFileUpload
      *
-     * Comprueba permiso, tamaño máximo y cuota, y firma el PUT. Ningún byte pasa por aquí. No bloquea nada: el ticket solo crea una fila de
-     * asset PENDING (no toca secciones ni ítems) y la cuota es aquí una comprobación temprana; la garantía dura está al completar, bajo
+     * Checks permission, maximum size and quota, and signs the PUT. No byte passes through here. It locks nothing: the ticket only creates a
+     * PENDING asset row (it touches no sections or items) and the quota here is an early check; the hard guarantee is at completion, under
      * {@link QuotaService#lockInstitution()}.
      */
     public UploadTicket requestFileUpload(UUID courseId, String filename, String contentType, long sizeBytes) {
@@ -540,11 +541,11 @@ public class MaterialService implements Materials {
     /**
      * Function: createFile
      *
-     * Completa la subida (HEAD en S3 fuera de transacción), vuelve a comprobar la cuota con el archivo ya READY y crea el ítem en
-     * borrador. Orden de bloqueos: curso y después institución, ambos hasta el final de la transacción.
+     * Completes the upload (HEAD on S3 outside a transaction), checks the quota again with the file already READY and creates the item as a
+     * draft. Lock order: course and then institution, both until the end of the transaction.
      *
-     * Si la cuota no cabe, el archivo se borra DENTRO de ese bloqueo (así quien espera ya no cuenta con él) y luego se responde
-     * {@code QUOTA_EXCEEDED}.
+     * If the quota does not fit, the file is deleted INSIDE that lock (so whoever is waiting no longer counts on it) and then
+     * {@code QUOTA_EXCEEDED} is answered.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ItemView createFile(UUID sectionId, String title, UUID assetId, ItemBlock block) {
@@ -560,7 +561,7 @@ public class MaterialService implements Materials {
             result = tx.execute(st -> {
                 CourseSection s = lockedEditableSection(sectionId);
                 quotas.lockInstitution();
-                requireAttachableAsset(assetId, me);      // antes de la cuota: no se borra un asset ya adjunto (doble envío)
+                requireAttachableAsset(assetId, me);      // before the quota: an already attached asset is not deleted (double submit)
                 try {
                     quotas.checkAfterUpload(ready.sizeBytes());
                 } catch (DomainException e) {
@@ -574,14 +575,14 @@ public class MaterialService implements Materials {
                 return new Attached(views.item(i, s, Instant.now()), null);
             });
         } catch (RuntimeException e) {
-            discardUnattached(assetId);       // el archivo ya es READY y contaría en la cuota sin ningún ítem que lo use
+            discardUnattached(assetId);       // the file is already READY and would count toward the quota with no item using it
             throw e;
         }
         if (result.rejection() != null) throw result.rejection();
         return result.item();
     }
 
-    /** El asset debe existir en esta institución, ser material de curso subido por quien lo adjunta y no estar ya en un ítem. */
+    /** The asset must exist in this institution, be course material uploaded by whoever attaches it, and not already be in an item. */
     private void requireAttachableAsset(UUID assetId, UUID owner) {
         AssetView a = assets.find(assetId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (!AssetPurpose.COURSE_MATERIAL.name().equals(a.purpose()) || !owner.equals(a.ownerUserId())) {
@@ -594,7 +595,7 @@ public class MaterialService implements Materials {
         try {
             tx.executeWithoutResult(st -> { if (!items.existsByAssetId(assetId)) assets.delete(assetId); });
         } catch (RuntimeException e) {
-            // de mejor esfuerzo: se propaga el error original, pero queda rastro (el asset READY seguiría contando en la cuota)
+            // best effort: the original error is propagated, but a trace remains (the READY asset would keep counting toward the quota)
             log.warn("No se pudo descartar el asset {} sin ítem: {}", assetId, e.toString());
         }
     }
@@ -602,9 +603,9 @@ public class MaterialService implements Materials {
     /**
      * Function: fileUrl
      *
-     * URL firmada de 10 min, solo mediante {@code Assets#downloadUrl} (SVG/HTML siempre como adjunto). Quien no edita solo recibe la URL si
-     * sección e ítem están vivos; si no, 404 (no revela su existencia). El ítem pertenece a la institución actual (filtro de tenant) y el
-     * acceso se decide sobre SU curso, así que nunca se firma el archivo de otro curso.
+     * 10-minute signed URL, only through {@code Assets#downloadUrl} (SVG/HTML always as an attachment). Whoever does not edit only receives
+     * the URL if section and item are live; otherwise 404 (it does not reveal its existence). The item belongs to the current institution
+     * (tenant filter) and access is decided on ITS course, so a file from another course is never signed.
      */
     @Transactional(readOnly = true)
     public String fileUrl(UUID itemId, boolean inline) {
@@ -620,11 +621,11 @@ public class MaterialService implements Materials {
         return assets.downloadUrl(a.id(), inline);
     }
 
-    // ------------------------------------------------------------------ vídeo (Bunny, subida TUS directa del navegador)
+    // ------------------------------------------------------------------ video (Bunny, direct TUS upload from the browser)
 
     record VisibleVideo(CourseItem item, VideoView video) { }
 
-    /** Ítem de vídeo visible para quien pregunta: exige sesión y acceso efectivo; a quien no edita solo si sección e ítem están vivos (si no, 404). */
+    /** Video item visible to the asker: requires a session and effective access; for whoever does not edit, only if section and item are live (otherwise 404). */
     private VisibleVideo visibleVideoItem(UUID itemId) {
         CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -640,7 +641,7 @@ public class MaterialService implements Materials {
     /**
      * Function: playback
      *
-     * URL de reproducción con la misma regla de visibilidad para Bunny, YouTube y S3.
+     * Playback URL with the same visibility rule for Bunny, YouTube and S3.
      */
     @Transactional(readOnly = true)
     public PlaybackView playback(UUID itemId) {
@@ -649,8 +650,8 @@ public class MaterialService implements Materials {
         VideoView v = vv.video();
         if (v.provider() == MediaProvider.S3) {
             if (v.status() != VideoStatus.READY || v.assetId() == null) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
-            // ADR-0028 + entrega por el borde (spec 2026-10-14): URL del Worker con token HMAC si está configurado; si no, GET prefirmado
-            // inline. La caducidad sale del mismo cálculo que el token (app.storage.edge.ttl, 1 h por omisión).
+            // ADR-0028 + edge delivery (spec 2026-10-14): Worker URL with an HMAC token if configured; otherwise a presigned GET
+            // inline. The expiry comes from the same calculation as the token (app.storage.edge.ttl, 1 h by default).
             Assets.StreamUrl s = assets.streamUrl(v.assetId());
             return PlaybackView.file(s.url(), s.expiresAt());
         }
@@ -658,8 +659,8 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Informe de una reproducción S3 (arranque y cortes medidos por el reproductor nativo): solo registro y contadores, nada en la
-     * base de datos. Misma visibilidad que {@link #playback}; un vídeo que no es S3 responde 404.
+     * Report of an S3 playback (startup and stalls measured by the native player): only logging and counters, nothing in the
+     * database. Same visibility as {@link #playback}; a video that is not S3 answers 404.
      */
     @Transactional(readOnly = true)
     public void reportPlayback(UUID itemId, int startupMs, int stalls, int playedSeconds) {
@@ -673,24 +674,24 @@ public class MaterialService implements Materials {
         meters.summary("video.playback.startup.ms", "delivery", delivery).record(startupMs);
     }
 
-    // ------------------------------------------------------------------ conocimiento del vídeo (servicio de vídeo, spec VIDEO_SERVICE §3.9)
+    // ------------------------------------------------------------------ video knowledge (video service, spec VIDEO_SERVICE §3.9)
 
-    /** Conocimiento del vídeo del ítem, con la misma visibilidad que {@link #playback}; 404 si el ítem no lo tiene. */
+    /** Knowledge of the item's video, with the same visibility as {@link #playback}; 404 if the item has none. */
     @Transactional(readOnly = true)
     public VideoKnowledgeDto knowledge(UUID itemId) {
         VisibleVideo vv = visibleVideoItem(itemId);
         return knowledge.knowledge(vv.video().id()).map(VideoKnowledgeDto::of).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
     }
 
-    /** Título del ítem y Markdown del análisis. */
+    /** Item title and the analysis Markdown. */
     public record KnowledgeMarkdown(String title, String markdown) { }
 
-    /** Markdown del análisis del vídeo del ítem, solo para editores del curso (403 si ve el curso; 404 si ni lo ve); 404 si no existe el ítem o no hay Markdown. */
+    /** Markdown of the item's video analysis, only for course editors (403 if they see the course; 404 if they do not even see it); 404 if the item does not exist or there is no Markdown. */
     @Transactional(readOnly = true)
     public KnowledgeMarkdown knowledgeMarkdown(UUID itemId) {
         CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO && x.getVideoId() != null)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (!access.canEdit(access.requireView(i.getCourseId()))) throw new DomainException(ErrorCode.FORBIDDEN);   // curso oculto → 404; visible sin edición → 403
+        if (!access.canEdit(access.requireView(i.getCourseId()))) throw new DomainException(ErrorCode.FORBIDDEN);   // hidden course → 404; visible without edit → 403
         return knowledge.markdown(i.getVideoId()).map(md -> new KnowledgeMarkdown(i.getTitle(), md))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
     }
@@ -698,9 +699,9 @@ public class MaterialService implements Materials {
     /**
      * Function: requestVideoTranscription
      *
-     * Pide (o repite, con {@code reanalyze}) la transcripción del vídeo del ítem al servicio de vídeo. Misma autorización que
-     * {@link #knowledgeMarkdown}: solo editores (curso oculto, 404; visible sin edición, 403). No es transaccional: la llamada HTTP va
-     * fuera de transacción y la escritura la hace {@code videos.requestAnalysis}. No hay nada que invalidar: el ítem ya está publicado.
+     * Requests (or repeats, with {@code reanalyze}) the transcription of the item's video from the video service. Same authorization as
+     * {@link #knowledgeMarkdown}: editors only (hidden course, 404; visible without edit, 403). It is not transactional: the HTTP call goes
+     * outside a transaction and the write is done by {@code videos.requestAnalysis}. There is nothing to invalidate: the item is already published.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AnalysisRequested requestVideoTranscription(UUID itemId, boolean reanalyze) {
@@ -709,10 +710,10 @@ public class MaterialService implements Materials {
                     .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
             CourseView c = access.requireView(i.getCourseId());
             if (!access.canEdit(c)) throw new DomainException(ErrorCode.FORBIDDEN);
-            c.requireWritable();                                  // 409 tras el permiso y antes de salir a la red
+            c.requireWritable();                                  // 409 after the permission check and before going out to the network
             return i.getVideoId();
         });
-        // Cupo de transcripción (ADR-0101): la duración del vídeo debe caber en lo que queda del mes; se suma al pedirla.
+        // Transcription allowance (ADR-0101): the video's duration must fit in what is left of the month; it is added when requested.
         long seconds = videos.find(videoId).map(v -> v.durationSeconds() == null ? 0L : v.durationSeconds().longValue()).orElse(0L);
         entitlements.requireTranscription(seconds);
         AnalysisRequested requested = videos.requestAnalysis(videoId, reanalyze);
@@ -723,7 +724,7 @@ public class MaterialService implements Materials {
     static final int MAX_SEARCH_QUERY = 200;
     static final int DEFAULT_SEARCH_LIMIT = 10;
     static final int MAX_SEARCH_LIMIT = 20;
-    /** Espera máxima por cupo del gateway: quien busca está esperando la respuesta. */
+    /** Maximum wait for a gateway slot: whoever is searching is waiting for the response. */
     static final Duration SEARCH_WAIT = Duration.ofSeconds(3);
 
     private record SearchScope(Map<UUID, CourseItem> byVideo, String q, int limit) { }
@@ -733,13 +734,13 @@ public class MaterialService implements Materials {
     /**
      * Function: searchVideos
      *
-     * Búsqueda por significado en los vídeos del curso visibles para quien pregunta (spec VIDEO_SERVICE §3.9), calcada de la del foro:
-     * acceso al curso (404/403) y validación ({@code q} 1..200 caracteres sin caracteres de control, {@code limit} 1..20; 422) en una
-     * transacción corta de lectura; después, FUERA de toda transacción, la puerta del plan, el estado de la IA y un único {@code embed} de
-     * la consulta; por último la consulta SQL en otra transacción de lectura.
+     * Search by meaning over the course's videos visible to the asker (spec VIDEO_SERVICE §3.9), modeled on the forum's:
+     * course access (404/403) and validation ({@code q} 1..200 characters with no control characters, {@code limit} 1..20; 422) in a
+     * short read transaction; then, OUTSIDE any transaction, the plan gate, the AI state and a single {@code embed} of the query; finally
+     * the SQL query in another read transaction.
      *
-     * No es transaccional a propósito ({@code AiGateway#embed} lanza dentro de una). Sin vídeos con vectores, sin plan con IA, con la IA de
-     * embeddings apagada o si falla: 503 {@code VIDEO_SEARCH_NOT_READY}. Los registros nunca llevan la consulta ni vectores.
+     * It is not transactional on purpose ({@code AiGateway#embed} throws inside one). With no videos with vectors, no plan with AI, with the
+     * embeddings AI turned off or if it fails: 503 {@code VIDEO_SEARCH_NOT_READY}. Logs never carry the query or vectors.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<VideoSearchHit> searchVideos(UUID courseId, String q, Integer limit) {
@@ -749,18 +750,18 @@ public class MaterialService implements Materials {
             int n = limit == null ? DEFAULT_SEARCH_LIMIT : limit;
             if (n < 1 || n > MAX_SEARCH_LIMIT) throw new DomainException(ErrorCode.VALIDATION);
             Map<UUID, CourseItem> byVideo = visibleVideoItems(c);
-            // sin ningún vector en los vídeos visibles no se gasta embedding
+            // with no vector in the visible videos no embedding is spent
             if (byVideo.isEmpty() || !knowledge.hasAnyChunkVectors(byVideo.keySet())) throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);
             return new SearchScope(byVideo, query, n);
         });
-        if (!entitlements.current().aiEnabled()) throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);   // como NOT_IN_PLAN del foro
+        if (!entitlements.current().aiEnabled()) throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);   // like the forum's NOT_IN_PLAN
         QueryVector query = embedQuery(scope.q());
         if (query == null) throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);
-        usage.addAiCalls(TenantContext.require(), 1);   // una consulta de IA por búsqueda (ADR-0101)
+        usage.addAiCalls(TenantContext.require(), 1);   // one AI call per search (ADR-0101)
         return readTx.execute(st -> {
             List<VideoSearchHit> hits = searchHits(scope.byVideo(), query.modelId(), query.vector(), scope.limit());
             if (hits.isEmpty() && !knowledge.hasChunkVectors(scope.byVideo().keySet(), query.modelId(), query.vector().length)) {
-                throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);   // el indexado aún no pasó con el modelo actual
+                throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);   // indexing has not yet run with the current model
             }
             return hits;
         });
@@ -776,8 +777,8 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Vector de la consulta (una sola llamada a {@code embed}, fuera de transacción), o null si la IA de embeddings no está activa, falla o
-     * responde algo inservible (sin modelo, otro número de vectores, dimensiones o valores no válidos, norma cero).
+     * Query vector (a single {@code embed} call, outside a transaction), or null if the embeddings AI is not active, fails or
+     * responds with something unusable (no model, a different number of vectors, invalid dimensions or values, zero norm).
      */
     private QueryVector embedQuery(String q) {
         try {
@@ -804,7 +805,7 @@ public class MaterialService implements Materials {
         }
     }
 
-    /** Aciertos de los vídeos dados, cada uno con su ítem; parecido redondeado a 3 decimales y acotado a [-1, 1]. */
+    /** Hits for the given videos, each with its item; similarity rounded to 3 decimals and clamped to [-1, 1]. */
     private List<VideoSearchHit> searchHits(Map<UUID, CourseItem> byVideo, String modelId, float[] query, int limit) {
         return knowledge.searchChunks(byVideo.keySet(), modelId, query, limit).stream().map(h -> {
             CourseItem i = byVideo.get(h.videoId());
@@ -814,8 +815,8 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Vídeo → ítem VIDEO del curso que quien pregunta ve (editores: todos; resto: sección e ítem vivos, como el material del
-     * estudiante), en el orden del material; si un vídeo está en varios ítems, el primero.
+     * Video → VIDEO item of the course that the asker sees (editors: all; others: live section and item, like the student's
+     * material), in material order; if a video is in several items, the first one.
      */
     private Map<UUID, CourseItem> visibleVideoItems(CourseView c) {
         boolean editor = access.canEdit(c);
@@ -834,12 +835,12 @@ public class MaterialService implements Materials {
     /**
      * Function: createVideoUpload
      *
-     * Alta de un vídeo subido. Secuencia: permiso, destino (S3, Bunny o el servicio de vídeo), cuota (rápido, sin red), vídeo remoto (sin
-     * transacción), registro con la cuota recomprobada bajo bloqueo (curso y después institución), y firma TUS de 24 h (Bunny) o PUT
-     * prefirmado (servicio de vídeo).
+     * Registration of an uploaded video. Sequence: permission, destination (S3, Bunny or the video service), quota (fast, no network), remote video (no
+     * transaction), registration with the quota rechecked under lock (course and then institution), and a 24 h TUS signature (Bunny) or a
+     * presigned PUT (video service).
      *
-     * El vídeo remoto sale solo de esta misma petición (nunca del cliente). Si el registro falla, el vídeo remoto se borra (o se encola su
-     * borrado en Bunny): nunca queda cuota reservada ni un vídeo huérfano. {@code durationSeconds} solo viaja al servicio de vídeo.
+     * The remote video comes only from this same request (never from the client). If registration fails, the remote video is deleted (or
+     * its deletion is queued in Bunny): neither reserved quota nor an orphan video is ever left. {@code durationSeconds} only travels to the video service.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public VideoUploadTicket createVideoUpload(UUID courseId, UUID sectionId, String title, String filename, long sizeBytes, String contentType,
@@ -885,9 +886,9 @@ public class MaterialService implements Materials {
     private record Registered(UUID itemId, UUID videoId) { }
 
     /**
-     * Camino VIDEO_SERVICE (spec §3.3.1): los ids del vídeo ({@code media_video.id} = {@code externalId} remoto) y del ítem se fijan antes de
-     * crear el vídeo remoto (fuera de transacción); después, una transacción curso → institución → fila recomprueba la cuota y registra
-     * vídeo (CREATED, reserva lo declarado) e ítem en borrador. Si falla, DELETE remoto de mejor esfuerzo y se propaga el error.
+     * VIDEO_SERVICE path (spec §3.3.1): the ids of the video ({@code media_video.id} = remote {@code externalId}) and of the item are fixed before
+     * creating the remote video (outside a transaction); then, a course → institution → row transaction rechecks the quota and registers the
+     * video (CREATED, reserves what was declared) and the draft item. If it fails, a best-effort remote DELETE and the error is propagated.
      */
     private VideoUploadTicket createServiceVideoUpload(UUID courseId, UUID sectionId, String name, String filename, String contentType,
                                                        long sizeBytes, Integer durationSeconds, UUID me, ItemBlock block) {
@@ -905,15 +906,15 @@ public class MaterialService implements Materials {
                 items.save(CourseItem.video(itemId, courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me, block));
             });
         } catch (RuntimeException e) {
-            videos.discardRemoteUpload(remote);        // fuera de la transacción ya revertida; nunca lanza
+            videos.discardRemoteUpload(remote);        // outside the already rolled-back transaction; never throws
             throw e;
         }
         return VideoUploadTicket.videoService(itemId, remote.externalId(), remote.grant());
     }
 
     /**
-     * Tipo para el servicio de vídeo: en minúsculas y sin parámetros («Video/MP4; codecs=…» → «video/mp4»), porque se firma en la URL del PUT
-     * y el navegador debe reenviarlo idéntico. Cualquier formato de vídeo vale (el servicio transcodifica); si no encaja, 422
+     * Type for the video service: lowercase and without parameters ("Video/MP4; codecs=…" → "video/mp4"), because it is signed in the PUT URL
+     * and the browser must resend it identically. Any video format is valid (the service transcodes); if it does not fit, 422
      * VIDEO_FORMAT_UNSUPPORTED.
      */
     static String videoContentTypeForService(String contentType) {
@@ -923,8 +924,8 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Camino S3 (ADR-0028), en una transacción con el orden curso → institución (R-B): asset PENDING (COURSE_VIDEO, privado, PUT de
-     * 10 min), vídeo CREATED que reserva la cuota e ítem en borrador. Ningún byte pasa por aquí.
+     * S3 path (ADR-0028), in a transaction with the course → institution order (R-B): PENDING asset (COURSE_VIDEO, private, 10-minute
+     * PUT), CREATED video that reserves the quota and draft item. No byte passes through here.
      */
     private VideoUploadTicket createS3VideoUpload(UUID courseId, UUID sectionId, String name, String filename, String contentType,
                                                   long sizeBytes, UUID me, ItemBlock block) {
@@ -941,7 +942,7 @@ public class MaterialService implements Materials {
         });
     }
 
-    /** Spec reuniones §3.2: como {@link #createS3VideoUpload} pero el asset ya está READY, así que el vídeo nace listo (sin ticket ni PUT). */
+    /** Meetings spec §3.2: like {@link #createS3VideoUpload} but the asset is already READY, so the video is born ready (no ticket or PUT). */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public UUID publishRecording(UUID courseId, UUID sectionId, UUID assetId, String title, long sizeBytes, Integer durationSeconds, UUID createdBy) {
@@ -959,24 +960,24 @@ public class MaterialService implements Materials {
         String name = requireTitle(title);
         try {
             return tx.execute(st -> {
-                // antes de pedir permisos: una sección de otro curso es 404 para quien no puede editar aquel curso, sin delatar que existe
+                // before asking for permissions: a section of another course is 404 for whoever cannot edit that course, without revealing that it exists
                 if (!courseId.equals(sections.findCourseId(sectionId).orElse(null))) throw new DomainException(ErrorCode.NOT_FOUND);
                 CourseSection s;
-                if (system) {   // sin usuario en sesión: no hay permiso que comprobar, solo el periodo y el bloqueo del curso
-                    access.requireWritable(courseId);   // curso cerrado: 409 y no se crea nada (quien llama deja la grabación lista)
+                if (system) {   // no user in session: there is no permission to check, only the term and the course lock
+                    access.requireWritable(courseId);   // closed course: 409 and nothing is created (the caller leaves the recording ready)
                     lockCourse(courseId);
                     s = section(sectionId);
                 } else {
                     s = lockedEditableSection(sectionId);
                 }
                 Optional<VideoView> existing = videos.findByAsset(assetId);
-                if (existing.isPresent()) return publishedItemOf(existing.get().id(), courseId);   // reintento tras una caída: el mismo ítem
+                if (existing.isPresent()) return publishedItemOf(existing.get().id(), courseId);   // retry after a crash: the same item
                 assets.find(assetId).filter(a -> "READY".equals(a.status()) && AssetPurpose.COURSE_VIDEO.name().equals(a.purpose()))
                         .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
                 quotas.lockInstitution();
                 quotas.checkVideoUpload(sizeBytes);
                 VideoView v = videos.registerS3(assetId, name, sizeBytes, createdBy);
-                videos.markS3Ready(v.id(), sizeBytes, durationSeconds);   // el flush de su consulta lleva el índice único media_video_asset_uq
+                videos.markS3Ready(v.id(), sizeBytes, durationSeconds);   // the flush of its query carries the unique index media_video_asset_uq
                 CourseItem item = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), createdBy, ItemBlock.LIVE));
                 if (system) item.publish(Instant.now());
                 return item.getId();
@@ -987,15 +988,15 @@ public class MaterialService implements Materials {
         }
     }
 
-    /** El ítem del curso cuyo vídeo es {@code videoId}; si el vídeo es de otro curso (o de ninguno), RECORDING_ALREADY_PUBLISHED. */
+    /** The course's item whose video is {@code videoId}; if the video belongs to another course (or none), RECORDING_ALREADY_PUBLISHED. */
     private UUID publishedItemOf(UUID videoId, UUID courseId) {
         return items.findByVideoId(videoId).stream().filter(i -> i.getCourseId().equals(courseId)).findFirst().map(CourseItem::getId)
                 .orElseThrow(() -> new DomainException(ErrorCode.RECORDING_ALREADY_PUBLISHED));
     }
 
-    /** MP4 o WebM (en minúsculas, sin parámetros); cualquier otro tipo, 422 VIDEO_FORMAT_UNSUPPORTED con el tipo en el mensaje. */
+    /** MP4 or WebM (lowercase, without parameters); any other type, 422 VIDEO_FORMAT_UNSUPPORTED with the type in the message. */
     static String directVideoType(String contentType) {
-        String t = contentType == null ? "" : contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);   // «video/mp4; codecs=…» es video/mp4
+        String t = contentType == null ? "" : contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);   // "video/mp4; codecs=…" is video/mp4
         if (!DIRECT_VIDEO_TYPES.contains(t)) throw new DomainException(ErrorCode.VIDEO_FORMAT_UNSUPPORTED, t.isEmpty() ? "?" : t);
         return t;
     }
@@ -1003,18 +1004,18 @@ public class MaterialService implements Materials {
     /**
      * Function: completeVideoUpload
      *
-     * El navegador terminó el PUT: HEAD del objeto fuera de transacción (R-D; {@code Assets#complete} exige existencia, tamaño y tipo
-     * reales y borra lo que no encaja), y después, con el curso y la institución bloqueados (R-B), vídeo READY al instante y cuota
-     * recomprobada. Si ya no cabe, se borran ítem, vídeo y objeto y se responde {@code QUOTA_EXCEEDED} (como {@link #createFile}).
-     * Idempotente si el vídeo ya está READY.
+     * The browser finished the PUT: HEAD of the object outside a transaction (R-D; {@code Assets#complete} requires real existence, size and type
+     * and deletes what does not fit), and then, with the course and institution locked (R-B), the video is READY at once and the quota
+     * rechecked. If it no longer fits, the item, video and object are deleted and {@code QUOTA_EXCEEDED} is answered (like {@link #createFile}).
+     * Idempotent if the video is already READY.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ItemView completeVideoUpload(UUID itemId, Integer durationSeconds) {
         VideoView pending = editableVideoOf(itemId, Set.of(MediaProvider.S3, MediaProvider.VIDEO_SERVICE));
         if (pending.provider() == MediaProvider.VIDEO_SERVICE) {
-            // spec §3.3.3: POST …/upload/complete sin transacción; media aplica el resultado bajo bloqueo de la fila (como una relectura)
+            // spec §3.3.3: POST …/upload/complete without a transaction; media applies the result under a row lock (like a re-read)
             VideoView applied = videos.completeVideoServiceUpload(pending.id(), durationSeconds);
-            // Ruling R6 (spec §3.7): un vídeo que ya está READY nunca se corta ni se borra por exceso de cuota
+            // Ruling R6 (spec §3.7): a video that is already READY is never cut off or deleted for exceeding the quota
             return checkedAfterUpload(itemId, null, applied.status() != VideoStatus.READY);
         }
         if (pending.status() != VideoStatus.READY) assets.complete(pending.assetId());
@@ -1025,7 +1026,7 @@ public class MaterialService implements Materials {
         }, true);
     }
 
-    /** Lectura corta: permiso de edición sobre el curso del ítem, ítem de vídeo y vídeo de uno de {@code providers} (si no, 404). */
+    /** Short read: edit permission on the item's course, video item and video from one of {@code providers} (otherwise 404). */
     private VideoView editableVideoOf(UUID itemId, Set<MediaProvider> providers) {
         return tx.execute(st -> {
             access.requireWrite(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
@@ -1037,9 +1038,9 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Con el curso y la institución bloqueados (R-B): {@code beforeCheck} (S3: READY con el tamaño real) y cuota recomprobada. Si ya no
-     * cabe, se borran ítem, vídeo y objeto (VIDEO_SERVICE: con su borrado remoto encolado) y se responde QUOTA_EXCEEDED (como
-     * createFile). Sin {@code checkQuota} (un vídeo del servicio ya READY, spec §3.7) solo se devuelve el ítem.
+     * With the course and institution locked (R-B): {@code beforeCheck} (S3: READY with the real size) and quota rechecked. If it no longer
+     * fits, the item, video and object are deleted (VIDEO_SERVICE: with its remote deletion queued) and QUOTA_EXCEEDED is answered (like
+     * createFile). Without {@code checkQuota} (an already READY video service video, spec §3.7) only the item is returned.
      */
     private ItemView checkedAfterUpload(UUID itemId, Runnable beforeCheck, boolean checkQuota) {
         Attached result = tx.execute(st -> {
@@ -1062,9 +1063,9 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Casilla «Publicar cuando esté listo» (spec §6), solo para ítems en borrador (si no, 409: la marca quedaría colgada o se
-     * saltaría una programación). Si el vídeo ya está listo se publica ahora (así ocurre siempre con YouTube, que nace READY);
-     * si falló, 409. Desactivarla se acepta en cualquier estado.
+     * "Publicar cuando esté listo" checkbox (spec §6), only for draft items (otherwise 409: the mark would be left dangling or a schedule
+     * would be skipped). If the video is already ready it is published now (that is always the case with YouTube, which is born READY);
+     * if it failed, 409. Turning it off is accepted in any state.
      */
     public ItemView setPublishWhenReady(UUID itemId, boolean enabled) {
         CourseItem i = lockedEditableItem(itemId);
@@ -1082,7 +1083,7 @@ public class MaterialService implements Materials {
         return views.item(i, section(i.getSectionId()), now);
     }
 
-    /** Marca si el ítem cuenta para el certificado del curso (permiso de edición, luego curso abierto). Una página nunca cuenta: 422. */
+    /** Marks whether the item counts toward the course certificate (edit permission, then open course). A page never counts: 422. */
     public ItemView setRequiredForCertificate(UUID itemId, boolean required) {
         CourseItem i = lockedEditableItem(itemId);
         if (i.getKind() == ItemKind.PAGE) throw new DomainException(ErrorCode.VALIDATION);
@@ -1091,11 +1092,11 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Un vídeo quedó listo: se publican, TRAS el commit que guardó el estado y en una transacción nueva, los ítems en borrador que
-     * lo pidieron (R-C). Así nunca se retiene la fila del vídeo ({@code FOR UPDATE}) mientras se espera un curso: el orden es
-     * siempre curso → vídeo, como al borrar un ítem. Equivale a {@code @TransactionalEventListener(AFTER_COMMIT)} +
-     * {@code REQUIRES_NEW} (R-C'), pero sin el registro de publicaciones de Spring Modulith (su tabla {@code event_publication} no
-     * existe en el esquema: con un listener transaccional el commit del vídeo fallaría). Sin sincronización activa se publica ya.
+     * A video became ready: the draft items that requested it are published, AFTER the commit that saved the state and in a new transaction
+     * (R-C). That way the video row ({@code FOR UPDATE}) is never held while waiting for a course: the order is always course → video, as
+     * when deleting an item. Equivalent to {@code @TransactionalEventListener(AFTER_COMMIT)} + {@code REQUIRES_NEW} (R-C'), but without
+     * Spring Modulith's publication registry (its {@code event_publication} table does not exist in the schema: with a transactional listener the
+     * video's commit would fail). Without active synchronization it is published right away.
      */
     @EventListener
     public void onVideoStatusChanged(VideoStatusChanged event) {
@@ -1114,14 +1115,14 @@ public class MaterialService implements Materials {
         try {
             newTx.executeWithoutResult(st -> publishWaitingItems(videoId));
         } catch (RuntimeException e) {
-            // el estado del vídeo ya está guardado; el ítem queda en borrador y el docente puede publicarlo a mano
+            // the video's state is already saved; the item stays as a draft and the teacher can publish it by hand
             log.warn("No se pudieron publicar los ítems que esperaban al vídeo {}: {}", videoId, e.toString());
         }
     }
 
     /**
-     * Bloquea cada curso (ordenados) ANTES de cargar sus ítems y relee la marca: una decisión manual concurrente gana. Los ítems de un
-     * curso de solo lectura se saltan: siguen en borrador con la marca puesta, y al reabrir se publican a mano.
+     * Locks each course (ordered) BEFORE loading its items and re-reads the mark: a concurrent manual decision wins. Items of a
+     * read-only course are skipped: they stay as drafts with the mark set, and on reopening they are published by hand.
      */
     private void publishWaitingItems(UUID videoId) {
         List<UUID> courseIds = items.findCourseIdsByVideoId(videoId);
@@ -1147,7 +1148,7 @@ public class MaterialService implements Materials {
         try {
             tx.executeWithoutResult(st -> videos.discardRemote(remote));
         } catch (RuntimeException e) {
-            // de mejor esfuerzo: se propaga el error original, pero queda rastro (el vídeo seguiría en Bunny sin registro)
+            // best effort: the original error is propagated, but a trace remains (the video would remain in Bunny without a record)
             cause.addSuppressed(e);
             log.warn("No se pudo encolar el borrado del vídeo remoto {}: {}", remote.guid(), e.toString());
         }
@@ -1156,29 +1157,29 @@ public class MaterialService implements Materials {
     public record CleanupResult(int staleVideos, int pendingAssets, int orphanAssets, int staleS3Videos) { }
 
     /**
-     * Limpieza de lo abandonado (spec §5 y punto reservado del Plan 1), en la institución actual:
+     * Cleanup of what was abandoned (spec §5 and reserved point of Plan 1), in the current institution:
      * <ul>
-     *   <li>vídeos de Bunny que siguen en CREATED/UPLOADING {@code staleUploadAge} después de crearse, con su ítem (el borrado
-     *       remoto va a la cola, que solo actúa tras el commit). Antes de borrar se relee cada candidato en Bunny SIN transacción
-     *       ({@link Videos#confirmAbandoned}, I-2): un respaldo restaurado o una subida que terminó sin aviso no se pierden; solo se
-     *       borra lo que Bunny sigue viendo sin subir o ya no conoce (404). Igual con el servicio de vídeo (spec VIDEO_SERVICE §3.4):
-     *       subidas CREATED o ya FAILED por reserva caducada que el servicio da por {@code failed}/{@code deleted} o no conoce. Sin
-     *       ningún proveedor configurado esta fase se salta (M-4);</li>
-     *   <li>vídeos S3 que siguen CREATED {@code orphanAge} después de crearse (subida nunca completada), con su ítem, su asset y su
-     *       objeto; el barrido de PENDING ya no toca COURSE_VIDEO;</li>
-     *   <li>assets PENDING creados hace más de {@code orphanAge} (la firma del PUT dura 10 min);</li>
-     *   <li>material de curso READY completado hace más de {@code orphanAge} que ningún ítem usa (nunca otro propósito).</li>
+     *   <li>Bunny videos still in CREATED/UPLOADING {@code staleUploadAge} after being created, with their item (the remote deletion
+     *       goes to the queue, which only acts after the commit). Before deleting, each candidate is re-read in Bunny WITHOUT a transaction
+     *       ({@link Videos#confirmAbandoned}, I-2): a restored backup or an upload that finished without notice is not lost; only what
+     *       Bunny still sees as not uploaded or no longer knows (404) is deleted. Same with the video service (spec VIDEO_SERVICE §3.4):
+     *       CREATED uploads or already FAILED ones due to an expired reservation that the service reports as {@code failed}/{@code deleted} or does not know. With
+     *       no provider configured this phase is skipped (M-4);</li>
+     *   <li>S3 videos still CREATED {@code orphanAge} after being created (upload never completed), with their item, their asset and their
+     *       object; the PENDING sweep no longer touches COURSE_VIDEO;</li>
+     *   <li>PENDING assets created more than {@code orphanAge} ago (the PUT signature lasts 10 min);</li>
+     *   <li>READY course material completed more than {@code orphanAge} ago that no item uses (never another purpose).</li>
      * </ul>
-     * Después, en una transacción con el bloqueo asesor de limpieza de la institución (una sola instancia), regla R-B: se bloquean
-     * los cursos afectados, ordenados, ANTES de cargar sus ítems; luego cada fila de vídeo (orden curso → vídeo) solo si sigue
-     * abandonada, y el DELETE es condicional: un vídeo cuya subida terminó entretanto se conserva con su ítem.
+     * Then, in a transaction with the institution's cleanup advisory lock (a single instance), rule R-B: the affected courses are locked,
+     * ordered, BEFORE loading their items; then each video row (course → video order) only if it is still
+     * abandoned, and the DELETE is conditional: a video whose upload finished in the meantime is kept with its item.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CleanupResult cleanup(Instant now, Duration staleUploadAge, Duration orphanAge) {
         Set<UUID> abandoned = Set.of();
         if (videos.bunnyConfigured() || videos.videoServiceConfigured()) {
             List<UUID> stale = videos.staleUploads(now.minus(staleUploadAge));
-            if (!stale.isEmpty()) abandoned = videos.confirmAbandoned(stale);          // GET al proveedor, sin conexión retenida
+            if (!stale.isEmpty()) abandoned = videos.confirmAbandoned(stale);          // GET to the provider, with no connection held
         }
         Set<UUID> confirmed = abandoned;
         return tx.execute(st -> {
@@ -1188,7 +1189,7 @@ public class MaterialService implements Materials {
             if (!Boolean.TRUE.equals(locked)) return new CleanupResult(0, 0, 0, 0);
             int staleVideos = confirmed.isEmpty() ? 0 : removeAbandonedVideos(confirmed);
             Instant orphanBefore = now.minus(orphanAge);
-            int staleS3 = removeStaleS3Uploads(orphanBefore);           // antes que el barrido de PENDING (FK NO ACTION)
+            int staleS3 = removeStaleS3Uploads(orphanBefore);           // before the PENDING sweep (FK NO ACTION)
             int pending = assets.deleteStalePending(orphanBefore);
             int orphans = 0;
             for (UUID assetId : assets.readyIdsCompletedBefore(AssetPurpose.COURSE_MATERIAL, orphanBefore)) {
@@ -1202,8 +1203,8 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Subidas a S3 nunca completadas ({@code orphanAge}, 24 h): ítem, vídeo, asset PENDING y objeto (tras el commit). R-B: cursos
-     * bloqueados (ordenados) antes de cargar ítems; se relee el estado bajo el bloqueo y lo completado entretanto se conserva.
+     * S3 uploads never completed ({@code orphanAge}, 24 h): item, video, PENDING asset and object (after the commit). R-B: courses
+     * locked (ordered) before loading items; the state is re-read under the lock and what was completed in the meantime is kept.
      */
     private int removeStaleS3Uploads(Instant before) {
         List<UUID> stale = videos.staleS3Uploads(before);
@@ -1216,7 +1217,7 @@ public class MaterialService implements Materials {
             List<CourseItem> its = items.findByVideoId(videoId);
             for (CourseItem i : its) {
                 UUID sectionId = i.getSectionId();
-                removeItem(i);                                         // vídeo y asset incluidos
+                removeItem(i);                                         // video and asset included
                 applyItemPositions(items.findBySectionIdOrderByPositionAsc(sectionId));
             }
             if (its.isEmpty()) {
@@ -1232,7 +1233,7 @@ public class MaterialService implements Materials {
         items.findCourseIdsByVideoIdIn(new ArrayList<>(confirmed)).forEach(this::lockCourse);
         int removed = 0;
         for (UUID videoId : confirmed) {
-            if (!videos.lockAbandoned(videoId)) continue;                                // la subida terminó entretanto
+            if (!videos.lockAbandoned(videoId)) continue;                                // the upload finished in the meantime
             for (CourseItem i : items.findByVideoId(videoId)) {
                 UUID sectionId = i.getSectionId();
                 removeItemRow(i);
@@ -1244,9 +1245,9 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Firma nueva para reanudar una subida pendiente: Bunny (la anterior caduca a las 24 h) o URL de PUT nueva del servicio de vídeo (la
-     * llamada va sin transacción; 410 VIDEO_UPLOAD_EXPIRED / 409 VIDEO_UPLOAD_NOT_PENDING). 404 si el ítem no es un vídeo de Bunny ni del
-     * servicio de vídeo.
+     * New signature to resume a pending upload: Bunny (the previous one expires at 24 h) or a new PUT URL of the video service (the
+     * call goes without a transaction; 410 VIDEO_UPLOAD_EXPIRED / 409 VIDEO_UPLOAD_NOT_PENDING). 404 if the item is neither a Bunny video nor one of the
+     * video service.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public VideoUploadTicket renewVideoUpload(UUID itemId) {
@@ -1254,10 +1255,10 @@ public class MaterialService implements Materials {
         if (v.provider() == MediaProvider.VIDEO_SERVICE) {
             return VideoUploadTicket.videoService(itemId, v.externalId(), videos.renewVideoServiceUpload(v.id()));
         }
-        return VideoUploadTicket.of(itemId, videos.signUpload(v.id()));   // S3: 404 (nunca se firma)
+        return VideoUploadTicket.of(itemId, videos.signUpload(v.id()));   // S3: 404 (never signed)
     }
 
-    /** El catálogo avisa antes de borrar el curso: se borran los objetos de S3 y los vídeos (las filas caerían por cascada). */
+    /** The catalog warns before deleting the course: the S3 objects and the videos are deleted (the rows would fall by cascade). */
     @EventListener
     public void onCourseDeleted(CourseDeleted event) {
         lockCourse(event.courseId());
@@ -1272,11 +1273,11 @@ public class MaterialService implements Materials {
         return quotas.current();
     }
 
-    // ------------------------------------------------------------------ ayudantes (los usan también las tareas siguientes)
+    // ------------------------------------------------------------------ helpers (also used by the following tasks)
 
     /**
-     * Bloquea el curso ANTES de cargar la sección: así la posición leída es la vigente tras esperar el bloqueo (si se cargara antes,
-     * el contexto de persistencia conservaría una posición obsoleta y dos secciones podrían acabar con la misma).
+     * Locks the course BEFORE loading the section: that way the position read is the current one after waiting for the lock (if loaded earlier,
+     * the persistence context would keep a stale position and two sections could end up with the same one).
      */
     CourseSection lockedEditableSection(UUID sectionId) {
         UUID courseId = sections.findCourseId(sectionId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -1285,7 +1286,7 @@ public class MaterialService implements Materials {
         return section(sectionId);
     }
 
-    /** Como {@link #lockedEditableSection} pero para ítems: el bloqueo del curso precede a la carga de la entidad (regla B3 / T8-I1). */
+    /** Like {@link #lockedEditableSection} but for items: the course lock precedes loading the entity (rule B3 / T8-I1). */
     CourseItem lockedEditableItem(UUID itemId) {
         UUID courseId = items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         access.requireWrite(courseId);
@@ -1293,12 +1294,12 @@ public class MaterialService implements Materials {
         return items.findById(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
     }
 
-    /** Comprueba (sin cargar la sección) que existe, que el usuario puede editar su curso y que el curso admite escrituras. */
+    /** Checks (without loading the section) that it exists, that the user can edit its course and that the course accepts writes. */
     void requireEditableSectionCourse(UUID sectionId) {
         access.requireWrite(sections.findCourseId(sectionId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
     }
 
-    /** Aislamiento entre instituciones: {@code @TenantId} filtra por la institución actual, así que una sección ajena es 404. */
+    /** Isolation between institutions: {@code @TenantId} filters by the current institution, so a foreign section is 404. */
     CourseSection section(UUID sectionId) {
         return sections.findById(sectionId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
     }
@@ -1309,21 +1310,21 @@ public class MaterialService implements Materials {
         return s;
     }
 
-    /** Borra el ítem y, después, su archivo (objeto de S3 tras el commit) o su vídeo. */
+    /** Deletes the item and, afterwards, its file (S3 object after the commit) or its video. */
     void removeItem(CourseItem i) {
-        events.publishEvent(new ItemDeleting(i.getCourseId(), i.getId(), i.getKind()));   // antes de la cascada de la fila
+        events.publishEvent(new ItemDeleting(i.getCourseId(), i.getId(), i.getKind()));   // before the row's cascade
         items.delete(i);
         items.flush();
         if (i.getAssetId() != null && !items.existsByAssetId(i.getAssetId())) assets.delete(i.getAssetId());
         if (i.getVideoId() != null) {
             UUID videoAsset = videos.find(i.getVideoId()).map(VideoView::assetId).orElse(null);
-            videos.delete(i.getVideoId());                       // S3: la fila sale antes que su asset (FK NO ACTION)
-            if (videoAsset != null) assets.delete(videoAsset);   // objeto de R2 tras el commit
+            videos.delete(i.getVideoId());                       // S3: the row goes before its asset (FK NO ACTION)
+            if (videoAsset != null) assets.delete(videoAsset);   // R2 object after the commit
         }
         events.publishEvent(new ItemDeleted(i.getCourseId(), i.getId(), i.getKind()));
     }
 
-    /** Solo la fila del ítem (la limpieza borra después el vídeo con un DELETE condicional). */
+    /** Only the item's row (cleanup then deletes the video with a conditional DELETE). */
     private void removeItemRow(CourseItem i) {
         events.publishEvent(new ItemDeleting(i.getCourseId(), i.getId(), i.getKind()));
         items.delete(i);
@@ -1352,14 +1353,14 @@ public class MaterialService implements Materials {
 
     static boolean blank(String s) { return s == null || s.isBlank(); }
 
-    /** Recorta por puntos de código (MAX_TITLE caracteres reales), sin partir un par suplente. */
+    /** Truncates by code points (MAX_TITLE real characters), without splitting a surrogate pair. */
     static String truncate(String s) {
         return s.codePointCount(0, s.length()) > MAX_TITLE ? s.substring(0, s.offsetByCodePoints(0, MAX_TITLE)) : s;
     }
 
     /**
-     * "Clase_1-final.mp4" → "Clase 1 final" (mismo criterio que el frontend, {@code titleFromFilename} de lib/material/files.ts):
-     * sin extensión, guiones y guiones bajos como espacios; si no queda nada («.pdf») se usa el nombre original completo.
+     * "Clase_1-final.mp4" → "Clase 1 final" (same criterion as the frontend, {@code titleFromFilename} in lib/material/files.ts):
+     * no extension, hyphens and underscores as spaces; if nothing is left (".pdf") the full original name is used.
      */
     static String titleFromFilename(String filename) {
         String stem = filename.replaceAll("\\.[^.]+$", "").replaceAll("[_-]+", " ").replaceAll("\\s+", " ").strip();

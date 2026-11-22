@@ -48,10 +48,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: GradebookReader
  *
- * Lectura del libro (spec frente E §5, §6, §8, §9): la cuadrícula del docente, «Mis notas» del estudiante (un curso y la lista de sus
- * cursos) y la nota oficial para otros módulos. Una lectura = estructura + una consulta de la fuente de tareas + celdas del libro +
- * fotos de cierre, y el cálculo en memoria con {@link CourseBook}. Los valores se muestran en la escala de la institución, redondeados a 2
- * decimales (mitad hacia arriba) con su equivalencia; la comparación con la nota mínima usa el valor exacto.
+ * Gradebook reading (spec front E §5, §6, §8, §9): the teacher's grid, the student's «Mis notas» (one course and the list of their
+ * courses) and the official grade for other modules. One read = structure + one query of the assignment source + gradebook cells +
+ * closing snapshots, and the in-memory calculation with {@link CourseBook}. Values are shown on the institution's scale, rounded to 2
+ * decimals (half up) with their equivalence; the comparison against the passing grade uses the exact value.
  */
 @Service
 public class GradebookReader implements CourseGradebook {
@@ -59,22 +59,22 @@ public class GradebookReader implements CourseGradebook {
     static final int PAGE_SIZE = 50;
 
     /**
-     * Una nota para mostrar. {@code ratio}: 0..1 exacto, nulo = sin nota (nunca 0); {@code value}: en la escala, a 2 decimales;
-     * {@code label}: equivalencia cualitativa; {@code passed}: alcanza la nota mínima (nulo sin nota).
+     * A grade to display. {@code ratio}: exact 0..1, null = no grade (never 0); {@code value}: on the scale, to 2 decimals;
+     * {@code label}: qualitative equivalence; {@code passed}: reaches the passing grade (null without a grade).
      */
     public record Grade(BigDecimal ratio, BigDecimal value, String label, Boolean passed, boolean definitive, int pending) { }
 
     public record Totals(Grade official, Grade preview) { }
 
-    /** {@code weightsSum}: suma de los porcentajes de sus hijos (solo {@code PERCENT}). */
+    /** {@code weightsSum}: sum of the percentages of its children ({@code PERCENT} only). */
     public record GridCategory(UUID id, UUID parentId, int depth, String kind, String name, String method, BigDecimal weight, BigDecimal weightsSum,
                                String status) { }
 
     /**
-     * {@code ref}: la tarea o la fila del ítem; es la clave de las celdas de cada fila. {@code addedAfterClose}: tarea que llegó por su
-     * fecha a un bloque ya cerrado; la foto manda y no cuenta en él hasta reabrirlo y volver a cerrarlo (Ruling 24). {@code kind}: el tipo
-     * de la actividad (nulo en ítems del libro); {@code marksVisible}: {@code false} si los estudiantes aún no ven sus notas (la columna queda
-     * fuera de la vista oficial).
+     * {@code ref}: the assignment or the item's row; it is the key of the cells of each row. {@code addedAfterClose}: an assignment that arrived by its
+     * date into an already closed block; the snapshot rules and it does not count in it until it is reopened and closed again (Ruling 24). {@code kind}: the type
+     * of the activity (null for gradebook items); {@code marksVisible}: {@code false} if the students do not yet see their marks (the column stays
+     * out of the official view).
      */
     public record GridColumn(UUID ref, UUID itemId, UUID activityItemId, String source, String name, UUID categoryId, BigDecimal maxPoints,
                              List<String> labels, BigDecimal weight, boolean published, Boolean live, boolean virtual, boolean addedAfterClose,
@@ -82,13 +82,13 @@ public class GradebookReader implements CourseGradebook {
 
     public record GridWarning(UUID categoryId, String reason, BigDecimal sum) { }
 
-    /** {@code closed}: el valor es el de la foto del bloque cerrado; {@code maxAtClose}: el máximo que tenía al cerrarse. */
+    /** {@code closed}: the value is the one from the closed block's snapshot; {@code maxAtClose}: the maximum it had when it was closed. */
     public record CellView(String state, BigDecimal points, String label, String exemptReason, boolean closed, BigDecimal maxAtClose,
                            boolean changedAfterClose, Long version) { }
 
     /**
-     * {@code enrolment}: ACTIVE, SUSPENDED o EXPIRED (se listan todos los estados, Ruling 17); {@code categories}: totales de cada
-     * categoría salvo la raíz (que son {@code official} y {@code preview}).
+     * {@code enrolment}: ACTIVE, SUSPENDED or EXPIRED (all states are listed, Ruling 17); {@code categories}: totals of each
+     * category except the root (which are {@code official} and {@code preview}).
      */
     public record GridRow(UUID userId, String name, String enrolment, Map<UUID, CellView> cells, Map<UUID, Totals> categories, Grade official, Grade preview,
                           int ungradedSubmissions) { }
@@ -96,11 +96,11 @@ public class GradebookReader implements CourseGradebook {
     public record GridView(int scale, BigDecimal passing, List<GridCategory> categories, List<GridColumn> columns, List<GridWarning> warnings,
                            List<GridRow> rows, int page, int size, int totalRows) { }
 
-    /** {@code kind}: el tipo de la actividad (nulo en ítems del libro). */
+    /** {@code kind}: the type of the activity (null for gradebook items). */
     public record MyItem(UUID ref, String source, String name, BigDecimal maxPoints, List<String> labels, BigDecimal weight, BigDecimal effectiveWeight,
                          String state, BigDecimal points, String label, String exemptReason, String feedback, boolean closed, ItemKind kind) { }
 
-    /** {@code effectiveWeight}: lo que vale de verdad en su padre tras repartir lo que aún no cuenta («Trimestre 1 vale 33,33 %»). */
+    /** {@code effectiveWeight}: what it is really worth in its parent after distributing what does not count yet («Trimestre 1 is worth 33.33 %»). */
     public record MyCategory(UUID id, String kind, String name, String method, BigDecimal weight, BigDecimal effectiveWeight, boolean closed,
                              Grade total, List<MyCategory> categories, List<MyItem> items) { }
 
@@ -112,12 +112,12 @@ public class GradebookReader implements CourseGradebook {
 
     private record Student(UUID id, String name, String key, UserAccount account) { }
 
-    /** Todas las filas que ve quien exporta, con el libro y el esquema con que se calcularon (para {@link GradebookCsv}). */
+    /** All the rows the exporter sees, with the book and the scheme they were calculated with (for {@link GradebookCsv}). */
     record Sheet(CourseView course, CourseBook book, GradingScheme scheme, List<SheetRow> rows) { }
 
     record SheetRow(UserAccount account, String name, Person person) { }
 
-    /** Datos de un grupo de personas para un libro: celdas de las tareas, del libro y fotos. */
+    /** Data of a group of people for a book: assignment cells, book cells and snapshots. */
     private record Loaded(Map<UUID, Map<UUID, ActivityCell>> activity, Map<UUID, Map<UUID, BookCell>> book, Map<UUID, Map<UUID, Snapshot>> snapshots) {
         Person person(CourseBook b, UUID userId) {
             return b.compute(activity.getOrDefault(userId, Map.of()), book.getOrDefault(userId, Map.of()), snapshots.getOrDefault(userId, Map.of()));
@@ -147,16 +147,16 @@ public class GradebookReader implements CourseGradebook {
         this.settings = settings;
     }
 
-    // ---- cuadrícula del docente
+    // ---- teacher's grid
 
     /**
      * Function: grid
      *
-     * Cuadrícula de 50 en 50 ({@code page} desde 0), ordenada por nombre: los estudiantes del curso en cualquier estado de matrícula
-     * (vigente, suspendida o vencida; Ruling 17). {@code assignment:grade} ve los que le dejan sus paralelos (regla de {@code
-     * canSeePerson}); {@code grades:viewall} ve a todos sin calificar; el resto, 403. {@code group}: ausente, {@code none} o un paralelo (otra
-     * cosa ⇒ 422); {@code q}: busca en nombre, usuario o correo sin distinguir mayúsculas ni acentos. Como la estructura, la primera lectura
-     * puede crear la raíz por defecto del libro (Ruling 8 revisado).
+     * Grid of 50 at a time ({@code page} from 0), ordered by name: the course's students in any enrolment state
+     * (current, suspended or expired; Ruling 17). {@code assignment:grade} sees those their parallel groups allow (rule of {@code
+     * canSeePerson}); {@code grades:viewall} sees everyone ungraded; anyone else, 403. {@code group}: absent, {@code none} or a parallel group (anything
+     * else ⇒ 422); {@code q}: searches name, username or email, case- and accent-insensitive. Like the structure, the first read
+     * may create the book's default root (Ruling 8 revised).
      */
     @Transactional
     public GridView grid(UUID courseId, String group, String q, Integer page) {
@@ -195,9 +195,9 @@ public class GradebookReader implements CourseGradebook {
     }
 
     /**
-     * Todas las filas de la cuadrícula (la misma regla: cualquier estado de matrícula, paralelos de quien mira, {@code group}), por
-     * nombre, sin búsqueda ni páginas, para exportar. Los mismos permisos que {@link #grid}; como ella, puede crear la raíz por defecto
-     * (Ruling 8 revisado).
+     * All the grid's rows (the same rule: any enrolment state, the viewer's parallel groups, {@code group}), by
+     * name, without search or pages, for export. The same permissions as {@link #grid}; like it, it may create the default root
+     * (Ruling 8 revised).
      */
     @Transactional
     public Sheet sheet(UUID courseId, String group) {
@@ -215,12 +215,12 @@ public class GradebookReader implements CourseGradebook {
         return new Sheet(course, book, settings.effectiveScheme(courseId), rows);
     }
 
-    /** Los estudiantes que son filas para quien mira: todos con {@code grades:viewall} o sin restricción de paralelos; si no, los suyos. */
+    /** The students that are rows for the viewer: all with {@code grades:viewall} or without parallel-group restriction; otherwise, their own. */
     private Collection<UUID> visibleRows(UUID me, boolean viewAll, UUID courseId, Set<UUID> students) {
         return !viewAll && groups.isRestricted(me, courseId) ? groups.visibleStudents(me, courseId, students) : students;
     }
 
-    /** De estos estudiantes, los del paralelo pedido ({@code null} = todos, {@code NO_GROUP} = sin paralelo). */
+    /** Of these students, those in the requested parallel group ({@code null} = all, {@code NO_GROUP} = without a parallel group). */
     private List<UUID> inGroup(UUID courseId, Collection<UUID> students, UUID group) {
         List<UUID> all = List.copyOf(students);
         if (group == null || all.isEmpty()) return all;
@@ -265,7 +265,7 @@ public class GradebookReader implements CourseGradebook {
     /**
      * Function: mine
      *
-     * Notas del estudiante en el curso (cualquier estado de matrícula; 403 si no es estudiante): solo lo publicado, con cómo se compone.
+     * The student's grades in the course (any enrolment state; 403 if not a student): only what is published, with how it is composed.
      */
     @Transactional(readOnly = true)
     public MyGrades mine(UUID courseId) {
@@ -288,7 +288,7 @@ public class GradebookReader implements CourseGradebook {
         List<MyItem> items = new ArrayList<>();
         for (Column col : book.columnsOf(c)) {
             CellOut cell = person.cells().get(col.ref());
-            // dentro de un bloque cerrado, las columnas que veían los estudiantes al cerrar (Ruling 29); si no, las que ven ahora
+            // inside a closed block, the columns the students saw when it was closed (Ruling 29); otherwise, the ones they see now
             boolean visible = cell.forStudentsAtClose() != null ? cell.forStudentsAtClose() : col.forStudents();
             if (!visible) continue;
             Res ir = person.official().items().get(col.ref());
@@ -303,9 +303,9 @@ public class GradebookReader implements CourseGradebook {
     /**
      * Function: myCourses
      *
-     * Los cursos en los que es estudiante (cualquier estado de matrícula, no ocultos para él), por nombre, con su nota oficial en la escala
-     * de cada curso. Un número fijo de consultas sea cuál sea el número de cursos: cursos, ocultos, estructuras, tareas, celdas, fotos y
-     * esquemas se leen para todos a la vez y cada libro se calcula en memoria.
+     * The courses where they are a student (any enrolment state, not hidden for them), by name, with their official grade on each course's
+     * scale. A fixed number of queries whatever the number of courses: courses, hidden ones, structures, assignments, cells, snapshots and
+     * schemes are read for all of them at once and each book is calculated in memory.
      */
     @Transactional(readOnly = true)
     public List<MyCourseGrade> myCourses() {
@@ -339,7 +339,7 @@ public class GradebookReader implements CourseGradebook {
         return out;
     }
 
-    // ---- puerto para otros módulos
+    // ---- port for other modules
 
     @Override
     @Transactional(readOnly = true)
@@ -387,11 +387,11 @@ public class GradebookReader implements CourseGradebook {
     @Transactional(readOnly = true)
     public BigDecimal passingPercent(UUID courseId) {
         GradingScheme scheme = settings.effectiveScheme(courseId);
-        // acotada: con escala 10 o 100 la división es exacta, pero una escala futura no exacta no puede lanzar ArithmeticException
+        // bounded: with a scale of 10 or 100 the division is exact, but a future non-exact scale must not throw ArithmeticException
         return scheme.passing().multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(scheme.scale()), MathContext.DECIMAL64);
     }
 
-    // ---- comunes
+    // ---- common
 
     private Loaded load(CourseBook book, UUID courseId, List<UUID> users, Instant now) {
         if (users.isEmpty()) return new Loaded(Map.of(), Map.of(), Map.of());
@@ -402,8 +402,8 @@ public class GradebookReader implements CourseGradebook {
     /**
      * Function: grade
      *
-     * La nota en la escala: a 2 decimales (mitad hacia arriba) para mostrar; la nota mínima y la equivalencia se deciden con el valor
-     * exacto, para que la etiqueta nunca contradiga a {@code passed} cerca de un límite.
+     * The grade on the scale: to 2 decimals (half up) for display; the passing grade and the equivalence are decided with the exact
+     * value, so that the label never contradicts {@code passed} near a limit.
      */
     static Grade grade(Res r, GradingScheme scheme) {
         if (r == null) return null;
@@ -416,8 +416,8 @@ public class GradebookReader implements CourseGradebook {
     /**
      * Function: band
      *
-     * La última banda cuyo {@code from} no pasa del valor exacto (topado a la escala: los puntos extra caen en la más alta). Las bandas
-     * cubren la escala sin huecos (Ruling 6), así que un valor entre el {@code to} de una y el {@code from} de la siguiente es de la primera.
+     * The last band whose {@code from} does not exceed the exact value (capped at the scale: extra points fall into the highest one). The bands
+     * cover the scale without gaps (Ruling 6), so a value between the {@code to} of one and the {@code from} of the next belongs to the first.
      */
     private static String band(GradingScheme scheme, BigDecimal exact) {
         BigDecimal v = exact.min(BigDecimal.valueOf(scheme.scale()));

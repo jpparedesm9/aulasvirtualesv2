@@ -8,20 +8,20 @@ import java.util.UUID;
 /**
  * Interface: Periods
  *
- * API pública del catálogo sobre los periodos académicos. Implementa {@code PeriodService}. No comprueba permisos: quien llama lo hace.
+ * Public catalog API over academic periods. Implements {@code PeriodService}. It does not check permissions: the caller does.
  */
 public interface Periods {
     Optional<PeriodRef> find(UUID id);
     /**
      * Function: require
      *
-     * Como {@link #find} pero falla.
+     * Like {@link #find} but fails.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si no existe en la institución actual.
+     *    DomainException with {@code NOT_FOUND} if it does not exist in the current institution.
      */
     PeriodRef require(UUID id);
-    /** Nombre de cada periodo existente entre {@code ids}; los que no existen no aparecen. */
+    /** Name of each existing period among {@code ids}; those that do not exist do not appear. */
     Map<UUID, String> names(Collection<UUID> ids);
 }

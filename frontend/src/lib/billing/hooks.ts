@@ -10,8 +10,8 @@ export { billingOverviewKey };
 /**
  * Function: useBillingOverview
  *
- * Plan, uso, pagos y catálogo de la institución (`tenant/billing`); se considera fresco 10 s. `initialData` permite partir de lo que ya
- * cargó el servidor.
+ * Plan, usage, payments and catalog of the institution (`tenant/billing`); considered fresh for 10 s. `initialData` allows starting from what the
+ * server already loaded.
  */
 export function useBillingOverview(initialData?: BillingOverview) {
   return useQuery<BillingOverview>({ queryKey: billingOverviewKey, queryFn: billingApi.overview, initialData, staleTime: 10_000 });
@@ -20,8 +20,8 @@ export function useBillingOverview(initialData?: BillingOverview) {
 /**
  * Function: useChangePreview
  *
- * Previsualización del cambio a `target` (nulo = no se consulta). Siempre fresca: el crédito depende del momento. Sin reintentos: si
- * falla, el diálogo sigue con un texto neutro en lugar de esperar.
+ * Preview of the change to `target` (null = not queried). Always fresh: the credit depends on the moment. No retries: if it
+ * fails, the dialog continues with a neutral text instead of waiting.
  */
 export function useChangePreview(target: { planCode: string; period: SubscriptionPeriod } | null) {
   return useQuery<ChangePreview>({
@@ -34,7 +34,7 @@ export function useChangePreview(target: { planCode: string; period: Subscriptio
 /**
  * Constant: invalidate
  *
- * El plan cambia el derecho que expone `/me`: toda mutación refresca también la sesión.
+ * The plan changes the entitlement that `/me` exposes: every mutation also refreshes the session.
  */
 const invalidate = [billingOverviewKey, ['me'] as const];
 

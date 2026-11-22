@@ -4,21 +4,21 @@ import type { ClaimBody, IntentBody, IntentCreated, IntentStatusView } from './t
 /**
  * Constant: anonymous
  *
- * Llamadas públicas sin sesión: un 401 es un error de la pantalla, no una sesión caducada (no se refresca ni se lleva a /login).
+ * Public calls without a session: a 401 is a screen error, not an expired session (no refresh and no redirect to /login).
  */
 const anonymous = { retry: false, redirectOn401: false } as const;
 
 /**
  * Constant: pagoPluxApi
  *
- * Cliente de la API de PagoPlux: `createIntent` crea el pedido, `claim` asigna el `id_transaccion` y `status` consulta el estado.
+ * PagoPlux API client: `createIntent` creates the order, `claim` assigns the `id_transaccion` and `status` queries the status.
  */
 export const pagoPluxApi = {
   /**
    * Function: createIntent
    *
-   * `PLAN`/`PACK` (y la renovación de membresía con sesión) van por la API de la institución; el alta pública de membresía, sin sesión,
-   * por la pública (el backend solo la admite para `MEMBERSHIP`).
+   * `PLAN`/`PACK` (and the membership renewal with a session) go through the institution's API; the public membership sign-up, without a session,
+   * through the public one (the backend only admits it for `MEMBERSHIP`).
    */
   createIntent: (body: IntentBody, { signedIn }: { signedIn: boolean }) =>
     body.purpose !== 'MEMBERSHIP' || signedIn
@@ -27,7 +27,7 @@ export const pagoPluxApi = {
   /**
    * Function: claim
    *
-   * Asigna el `id_transaccion` al pedido. No liquida: solo el aviso autenticado de PagoPlux lo hace.
+   * Assigns the `id_transaccion` to the order. It does not settle: only PagoPlux's authenticated notice does.
    */
   claim: (body: ClaimBody) => apiFetch<IntentStatusView>('public/pagoplux/claim', { method: 'POST', body, ...anonymous }),
   status: (intentId: string) => apiFetch<IntentStatusView>(`public/pagoplux/intents/${encodeURIComponent(intentId)}`, anonymous),

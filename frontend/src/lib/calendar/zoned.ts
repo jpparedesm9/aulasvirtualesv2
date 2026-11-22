@@ -1,24 +1,24 @@
 /**
  * File: calendar/zoned.ts
  *
- * Conversión entre horas de pared y instantes UTC en una zona IANA, sin librerías.
+ * Conversion between wall-clock times and UTC instants in an IANA zone, without libraries.
  */
 
 /**
  * Function: zonedLocalToIso
  *
- * Instante UTC de una hora de pared («2026-11-03T10:00») en una zona IANA, sin librerías: se parte de la hora como si fuera UTC, se mide el
- *  desfase real de la zona en ese instante y se corrige; dos pasadas cubren los cambios de horario (en la hora ambigua se elige el segundo desfase, el de después del cambio: las 02:30 de Madrid
- *  del día en que se retrasa la hora dan 01:30Z, CET).
+ * UTC instant of a wall-clock time («2026-11-03T10:00») in an IANA zone, without libraries: the time is taken as if it were UTC, the zone's
+ *  real offset at that instant is measured and corrected; two passes cover daylight-saving changes (in the ambiguous hour the second offset is chosen, the one after the change: 02:30 in Madrid
+ *  on the day the clock goes back gives 01:30Z, CET).
  *
  * Parameters:
  *
- *    local - Hora de pared `yyyy-mm-ddThh:mm`.
- *    zone  - Zona IANA.
+ *    local - Wall-clock time `yyyy-mm-ddThh:mm`.
+ *    zone  - IANA zone.
  *
  * Returns:
  *
- *    El instante en ISO-8601 UTC, o `null` si el texto no es una fecha y hora reales.
+ *    The instant in ISO-8601 UTC, or `null` if the text is not a real date and time.
  */
 export function zonedLocalToIso(local: string, zone: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(local);
@@ -34,7 +34,7 @@ export function zonedLocalToIso(local: string, zone: string): string | null {
 /**
  * Function: offsetMs
  *
- * Desfase (ms) de la zona respecto a UTC en el instante dado, leyendo las componentes de la hora local con Intl.
+ * Offset (ms) of the zone from UTC at the given instant, reading the local-time components with Intl.
  */
 function offsetMs(zone: string, at: number): number {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(at));
@@ -46,7 +46,7 @@ function offsetMs(zone: string, at: number): number {
 /**
  * Function: isoToZonedLocal
  *
- * Hora de pared («2026-11-03T10:00») de un instante en una zona IANA; el valor de un campo `datetime-local`.
+ * Wall-clock time («2026-11-03T10:00») of an instant in an IANA zone; the value of a `datetime-local` field.
  */
 export function isoToZonedLocal(iso: string, zone: string): string {
   const at = new Date(iso).getTime();
@@ -58,7 +58,7 @@ export function isoToZonedLocal(iso: string, zone: string): string {
 /**
  * Function: zoneOffsetLabel
  *
- * Etiqueta corta del desfase de la zona en ese instante («GMT-5»).
+ * Short label of the zone's offset at that instant («GMT-5»).
  */
 export function zoneOffsetLabel(zone: string, at: Date, locale: string): string {
   return new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: 'shortOffset' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? zone;

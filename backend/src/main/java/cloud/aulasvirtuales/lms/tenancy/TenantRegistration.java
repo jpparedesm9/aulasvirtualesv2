@@ -8,18 +8,18 @@ import jakarta.validation.constraints.Size;
 /**
  * Class: TenantRegistration
  *
- * Solicitud de registro de una institución (alta pública). El {@code toString} oculta la contraseña y el cupón.
+ * Registration request for an institution (public sign-up). {@code toString} hides the password and the coupon.
  *
  * Parameters:
  *
- *    institutionName  - Nombre de la institución.
- *    slug             - Identificador para el subdominio; lo valida {@code SlugPolicy}.
- *    customDomain     - Dominio propio opcional; queda PENDING hasta verificarlo por DNS.
- *    adminEmail       - Correo del primer administrador.
- *    adminPassword    - Contraseña del primer administrador.
- *    adminDisplayName - Nombre visible del administrador.
- *    locale           - Idioma ({@code es} o {@code en}); nulo equivale a {@code es}.
- *    couponCode       - Cupón de invitación opcional (ADR-0102).
+ *    institutionName  - Institution name.
+ *    slug             - Identifier for the subdomain; validated by {@code SlugPolicy}.
+ *    customDomain     - Optional custom domain; stays PENDING until verified through DNS.
+ *    adminEmail       - Email of the first administrator.
+ *    adminPassword    - Password of the first administrator.
+ *    adminDisplayName - Administrator's display name.
+ *    locale           - Language ({@code es} or {@code en}); null is equivalent to {@code es}.
+ *    couponCode       - Optional invitation coupon (ADR-0102).
  */
 public record TenantRegistration(
         @NotBlank(message = "{validation.required}") @Size(max = 200) String institutionName,
@@ -42,13 +42,13 @@ public record TenantRegistration(
      *
      * Returns:
      *
-     *    El idioma indicado o {@code es} si es nulo.
+     *    The given language or {@code es} if it is null.
      */
     public String localeOrDefault() { return locale == null ? "es" : locale; }
     /**
      * Function: TenantRegistration
      *
-     * Registro sin cupón (los campos obligatorios en orden).
+     * Registration without a coupon (the required fields in order).
      */
     public TenantRegistration(String institutionName, String slug, String customDomain, String adminEmail, String adminPassword, String adminDisplayName, String locale) {
         this(institutionName, slug, customDomain, adminEmail, adminPassword, adminDisplayName, locale, null);

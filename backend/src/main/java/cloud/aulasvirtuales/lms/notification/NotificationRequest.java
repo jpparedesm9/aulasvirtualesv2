@@ -7,21 +7,21 @@ import java.util.UUID;
 /**
  * Class: NotificationRequest
  *
- * Petición de aviso a un conjunto de destinatarios.
+ * Request for a notice to a set of recipients.
  *
  * Parameters:
  *
- *    type       - Código de un tipo registrado.
- *    recipients - Destinatarios (puede estar vacío).
- *    actorId    - Quien provoca el aviso, o {@code null}; no recibe su propio aviso.
- *    courseId   - Curso al que pertenece, o {@code null}; habilita la preferencia por curso.
- *    params     - A lo sumo 5 textos de hasta 200 caracteres, posicionales ({@code {0}}, {@code {1}}…) en los textos del tipo.
- *    link       - Ruta interna ({@code /...}) o {@code null}.
+ *    type       - Code of a registered type.
+ *    recipients - Recipients (may be empty).
+ *    actorId    - Whoever triggers the notice, or {@code null}; does not receive their own notice.
+ *    courseId   - Course it belongs to, or {@code null}; enables the per-course preference.
+ *    params     - At most 5 texts of up to 200 characters, positional ({@code {0}}, {@code {1}}…) in the type's texts.
+ *    link       - Internal path ({@code /...}) or {@code null}.
  *
  * Throws:
  *
- *    IllegalArgumentException si falta el tipo o los destinatarios, si hay demasiados parámetros o alguno es nulo o largo, o si el
- *    enlace no es una ruta interna válida.
+ *    IllegalArgumentException if the type or recipients are missing, if there are too many parameters or any is null or long, or if the
+ *    link is not a valid internal path.
  */
 public record NotificationRequest(String type, Collection<UUID> recipients, UUID actorId, UUID courseId, List<String> params, String link) {
 
@@ -29,7 +29,7 @@ public record NotificationRequest(String type, Collection<UUID> recipients, UUID
     /**
      * Constant: MAX_PARAM_LENGTH
      *
-     * Longitud máxima, en caracteres, de cada parámetro.
+     * Maximum length, in characters, of each parameter.
      */
     public static final int MAX_PARAM_LENGTH = 200;
     static final int MAX_LINK_LENGTH = 512;
@@ -51,8 +51,8 @@ public record NotificationRequest(String type, Collection<UUID> recipients, UUID
     /**
      * Function: clampParam
      *
-     * Ajusta un texto de origen externo (p. ej. un nombre) para usarlo como parámetro: {@code null} pasa a vacío y se
-     * recorta a {@value #MAX_PARAM_LENGTH} caracteres sin partir un par suplente por la mitad.
+     * Adjusts a text of external origin (e.g. a name) to use it as a parameter: {@code null} becomes empty and it is
+     * trimmed to {@value #MAX_PARAM_LENGTH} characters without splitting a surrogate pair in half.
      */
     public static String clampParam(String value) {
         if (value == null) return "";
@@ -65,8 +65,8 @@ public record NotificationRequest(String type, Collection<UUID> recipients, UUID
     /**
      * Function: requireInternalPath
      *
-     * Ruta interna: empieza por una sola {@code /} (nunca un esquema ni {@code //}), sin {@code \} (algunos navegadores tratan
-     * {@code /\} como {@code //}) ni caracteres de control, y como máximo {@value #MAX_LINK_LENGTH} caracteres.
+     * Internal path: starts with a single {@code /} (never a scheme or {@code //}), without {@code \} (some browsers treat
+     * {@code /\} as {@code //}) or control characters, and at most {@value #MAX_LINK_LENGTH} characters.
      */
     private static void requireInternalPath(String link) {
         boolean valid = link.length() <= MAX_LINK_LENGTH && link.startsWith("/") && !link.startsWith("//")

@@ -35,14 +35,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: MembershipJoinService
  *
- * Alta de miembros (spec B §4.2): pública (crea la cuenta PENDING) o con sesión. Solo con la venta abierta (oferta activada y plan
- * Comunidad vigente); límites contados en BD: 200 altas por institución y hora y, en el alta pública, 10 por IP (huella salada) y hora
- * para que una sola IP no agote el cupo de la institución (F1); además del límite por minuto del filtro. Con precio > 0 el plan de
- * PayPal se obtiene ANTES de crear nada (si PayPal falla no queda cuenta); con precio 0 se envía el enlace de confirmación (24 h).
+ * Member sign-up (spec B §4.2): public (creates the PENDING account) or with a session. Only with the sale open (offer activated and
+ * Community plan in force); limits counted in the DB: 200 sign-ups per institution per hour and, on the public sign-up, 10 per IP (salted
+ * fingerprint) per hour so that a single IP does not exhaust the institution's quota (F1); in addition to the filter's per-minute limit.
+ * With price > 0 the PayPal plan is obtained BEFORE creating anything (if PayPal fails no account is left); with price 0 the confirmation
+ * link is sent (24 h).
  *
- * Con PagoPlux (spec 2026-11-18 §4.6 MEMBERSHIP y §7) el alta de pago crea la fila PENDING {@code PAGOPLUX} sin ninguna llamada
- * remota y devuelve la ruta relativa a {@code /pagar} ({@link #payUrl}); la activa el webhook al liquidar el cobro. El repaso cierra esa
- * PENDING a las 48 h ({@code PAGOPLUX_PENDING_MAX_AGE}) y el alta nunca la cierra antes: solo la retoma {@link #PAGOPLUX_RESUME_MAX_AGE}.
+ * With PagoPlux (spec 2026-11-18 §4.6 MEMBERSHIP and §7) the paid sign-up creates the PENDING {@code PAGOPLUX} row without any remote call
+ * and returns the path relative to {@code /pagar} ({@link #payUrl}); the webhook activates it when it settles the charge. The sweep closes
+ * that PENDING after 48 h ({@code PAGOPLUX_PENDING_MAX_AGE}) and the sign-up never closes it earlier: it only resumes it within
+ * {@link #PAGOPLUX_RESUME_MAX_AGE}.
  */
 @Service
 public class MembershipJoinService {
@@ -53,30 +55,31 @@ public class MembershipJoinService {
     /**
      * Constant: RESUME_MAX_AGE
      *
-     * Una PENDING más antigua no se retoma (F3): el repaso la cierra a las 24 h y borra su cuenta, así que un enlace entregado ahora podría
-     * cobrar a alguien sin cuenta. Se cierra por la misma vía que el repaso y empieza un alta nueva.
+     * An older PENDING is not resumed (F3): the sweep closes it at 24 h and deletes its account, so a link delivered now could charge
+     * someone without an account. It is closed through the same path as the sweep and a new sign-up begins.
      */
     static final Duration RESUME_MAX_AGE = Duration.ofHours(20);
     /**
      * Constant: PAGOPLUX_RESUME_MAX_AGE
      *
-     * Ventana en la que se retoma una PENDING de PagoPlux (misma cuenta y contraseña): dentro de las 24 h en que la cotización anónima
-     * acepta la fila ({@link MemberSubscriptionService#PENDING_MAX_AGE}), con una hora de margen para pagar. Pasada, el alta responde 409
-     * MEMBERSHIP_EXISTS y NO la cierra: un cobro ya iniciado en el Paybox aún puede liquidarla y solo el repaso la retira a las 48 h.
+     * Window in which a PagoPlux PENDING is resumed (same account and password): within the 24 h during which the anonymous quote accepts
+     * the row ({@link MemberSubscriptionService#PENDING_MAX_AGE}), with an hour of margin to pay. Once past, the sign-up answers 409
+     * MEMBERSHIP_EXISTS and does NOT close it: a charge already started in the Paybox can still settle it and only the sweep retires it at
+     * 48 h.
      */
     static final Duration PAGOPLUX_RESUME_MAX_AGE = Duration.ofHours(23);
     /**
      * Constant: PUBLIC_RETURN_PATH
      *
-     * Retorno del alta pública tras {@code /pagar} (la página de retorno consulta el estado con {@code sub}).
+     * Return of the public sign-up after {@code /pagar} (the return page queries the status with {@code sub}).
      */
     static final String PUBLIC_RETURN_PATH = "/unirse/retorno?sub=";
     /**
      * Constant: PAYPAL_SWITCH_MIN_AGE
      *
-     * Edad mínima de una PENDING de PayPal para cambiarla por PagoPlux (Ruling 14): más joven, la pestaña de aprobación de PayPal puede
-     * seguir abierta y aprobarla después de cerrarla aquí (cobro del primer ciclo sobre una fila cerrada y una cuenta borrada); se
-     * responde el conflicto de «alta en curso» de cada vía.
+     * Minimum age of a PayPal PENDING to switch it to PagoPlux (Ruling 14): younger, PayPal's approval tab may still be open and approve it
+     * after it is closed here (first-cycle charge on a closed row and a deleted account); the «sign-up in progress» conflict of each path
+     * is answered.
      */
     static final Duration PAYPAL_SWITCH_MIN_AGE = Duration.ofMinutes(15);
     static final int MAX_PUBLIC_COURSES = 50;
@@ -85,17 +88,17 @@ public class MembershipJoinService {
     /**
      * Class: PublicView
      *
-     * {@code pagoPluxEnabled}: PagoPlux activo en la plataforma ({@link PagoPluxStatus#enabled()}); {@code paypalConfigured}: PayPal
-     * configurado ({@code PayPalGateway.configured()}, el mismo valor que la oferta). Con ambos, la página de alta ofrece solo los medios que hay.
-     * {@code pagoPluxTaxIncluded}: el precio cobrado con PagoPlux lleva el IVA incluido ({@link PagoPluxStatus#taxIncluded()}); la página
-     * de pago lo anuncia.
+     * {@code pagoPluxEnabled}: PagoPlux active on the platform ({@link PagoPluxStatus#enabled()}); {@code paypalConfigured}: PayPal
+     * configured ({@code PayPalGateway.configured()}, the same value as the offer). With both, the sign-up page offers only the methods
+     * that exist. {@code pagoPluxTaxIncluded}: the price charged with PagoPlux includes VAT ({@link PagoPluxStatus#taxIncluded()}); the
+     * payment page announces it.
      */
     public record PublicView(boolean enabled, int priceCents, String title, String benefits, List<PublicCourse> courses, boolean pagoPluxEnabled,
                              boolean paypalConfigured, boolean pagoPluxTaxIncluded) { }
     /**
      * Class: JoinResult
      *
-     * {@code approvalUrl}: enlace de PayPal; {@code payUrl}: ruta relativa a {@code /pagar} de PagoPlux; nulos los dos en un alta gratuita.
+     * {@code approvalUrl}: PayPal link; {@code payUrl}: path relative to PagoPlux's {@code /pagar}; both null on a free sign-up.
      */
     public record JoinResult(UUID subscriptionId, String approvalUrl, boolean confirmationSent, String payUrl) {
         static JoinResult paypal(UUID id, String approvalUrl) { return new JoinResult(id, approvalUrl, false, null); }
@@ -105,8 +108,8 @@ public class MembershipJoinService {
     /**
      * Class: Mine
      *
-     * «Mi membresía»: la suscripción que cuenta, su sucesora aprobada (nula si no mantuvo la cancelada) y si puede mantenerla ahora.
-     * {@code keepPriceCents} es el precio de la oferta de hoy con el que se mantendría; nulo si no puede.
+     * «My membership»: the subscription that counts, its approved successor (null if they did not keep the cancelled one) and whether they
+     * can keep it now. {@code keepPriceCents} is today's offer price at which it would be kept; null if they cannot.
      */
     public record Mine(MemberSub current, MemberSub successor, boolean keepAvailable, Integer keepPriceCents) { }
 
@@ -134,8 +137,9 @@ public class MembershipJoinService {
     /**
      * Function: pagoPluxFor
      *
-     * ¿Se cobra con PagoPlux? Un medio explícito ({@code PAYPAL}/{@code PAGOPLUX}) siempre se respeta. Sin él: PayPal si está configurado;
-     * si no, PagoPlux si está activo (plataforma solo con PagoPlux, Ruling 13); si no, PayPal (y su error de siempre si hace falta).
+     * Is it charged with PagoPlux? An explicit method ({@code PAYPAL}/{@code PAGOPLUX}) is always respected. Without one: PayPal if it is
+     * configured; otherwise, PagoPlux if it is active (platform with PagoPlux only, Ruling 13); otherwise, PayPal (and its usual error if
+     * needed).
      */
     public boolean pagoPluxFor(String provider) {
         if (provider != null) return "PAGOPLUX".equals(provider);
@@ -145,8 +149,8 @@ public class MembershipJoinService {
     /**
      * Function: publicView
      *
-     * Lo que ve el visitante: con la venta cerrada solo {@code enabled=false} (sin cursos). Institución del contexto. Los cursos de un periodo
-     * cerrado no se anuncian: la sincronización de membresía no matricula en ellos a un miembro nuevo.
+     * What the visitor sees: with the sale closed only {@code enabled=false} (no courses). The context's institution. The courses of a
+     * closed period are not advertised: the membership sync does not enroll a new member in them.
      */
     public PublicView publicView(UUID tenantId, boolean withCourses) {
         MembershipOfferStore.Offer o = offerStore.get(tenantId);
@@ -161,9 +165,9 @@ public class MembershipJoinService {
     /**
      * Function: joinNew
      *
-     * Alta pública: crea la cuenta PENDING y su suscripción PENDING en una transacción (bajo el candado de altas de la institución, que
-     * recuenta el tope por hora); con precio 0 envía el enlace de confirmación tras el commit, con precio > 0 crea después, fuera de toda
-     * transacción, la suscripción de PayPal. Una institución sin plazas responde como la venta cerrada (no se revelan sus cifras).
+     * Public sign-up: creates the PENDING account and its PENDING subscription in one transaction (under the institution's sign-up lock,
+     * which recounts the hourly cap); with price 0 it sends the confirmation link after the commit, with price > 0 it then creates, outside
+     * any transaction, the PayPal subscription. An institution without seats answers like a closed sale (its figures are not revealed).
      */
     public JoinResult joinNew(UUID tenantId, String displayName, String email, String password, String locale, String clientIp) {
         return joinNew(tenantId, displayName, email, password, locale, clientIp, false);
@@ -172,10 +176,10 @@ public class MembershipJoinService {
     /**
      * Function: joinNewPrepaid
      *
-     * Alta pública pagada con PagoPlux: como {@link #joinNew(UUID, String, String, String, String, String)} (mismo candado, topes por IP
-     * e institución y contraseña preparada fuera de la transacción) pero la fila es PENDING {@code PAGOPLUX}, sin plan ni suscripción
-     * de PayPal ni correo, y la respuesta lleva {@code payUrl} con retorno a {@value #PUBLIC_RETURN_PATH} seguido del id. 503
-     * PAGOPLUX_NOT_CONFIGURED sin PagoPlux. Con la oferta gratuita, el alta gratuita de siempre (el medio de pago no cuenta).
+     * Public sign-up paid with PagoPlux: like {@link #joinNew(UUID, String, String, String, String, String)} (same lock, caps per IP and
+     * institution and password prepared outside the transaction) but the row is PENDING {@code PAGOPLUX}, without a plan or a PayPal
+     * subscription or email, and the response carries {@code payUrl} with a return to {@value #PUBLIC_RETURN_PATH} followed by the id. 503
+     * PAGOPLUX_NOT_CONFIGURED without PagoPlux. With the free offer, the usual free sign-up (the payment method does not matter).
      */
     public JoinResult joinNewPrepaid(UUID tenantId, String displayName, String email, String password, String locale, String clientIp) {
         return joinNew(tenantId, displayName, email, password, locale, clientIp, true);
@@ -192,34 +196,35 @@ public class MembershipJoinService {
         if (existing.isPresent()) {
             Optional<JoinResult> resumed = resume(tenantId, existing.get(), password, prepaid);
             if (resumed.isPresent()) return resumed.get();
-            // PENDING vieja cerrada (F3): alta nueva solo si su cuenta se borró (si PayPal la había aprobado, ya es miembro)
+            // old PENDING closed (F3): new sign-up only if its account was deleted (if PayPal had approved it, they are already a member)
             if (TenantContext.runAs(tenantId, () -> accounts.findByLogin(mail)).isPresent()) throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);
         }
-        throttle(tenantId, ipHash);   // antes de PayPal: el recuento atómico se repite dentro de la transacción del alta
+        throttle(tenantId, ipHash);   // before PayPal: the atomic count is repeated inside the sign-up transaction
         MembershipOfferService.PayPalPlan plan = free || prepaid ? null : offers.ensurePayPalPlan(tenantId);
         int price = free ? 0 : prepaid ? offer.priceCents() : plan.priceCents();
         MemberSource source = free ? MemberSource.FREE : prepaid ? MemberSource.PAGOPLUX : MemberSource.PAYPAL;
-        // El hash (Argon2, caro a propósito) antes de abrir la transacción del alta: no retiene una conexión del pool mientras se calcula.
+        // The hash (Argon2, expensive on purpose) before opening the sign-up transaction: it does not hold a pool connection while it is
+        // computed.
         PreparedPassword prepared = TenantContext.runAs(tenantId, () -> accounts.preparePassword(password));
         NewUser newUser = new NewUser(UsernameSuggester.fromEmail(mail), mail, displayName.trim(), null, locale == null ? "es" : locale);
         MemberSub pending;
         try {
             pending = TenantContext.runAs(tenantId, () -> tx.execute(st -> {
-                UserAccount u = accounts.createPending(newUser, prepared);   // la plaza, fuera del candado de altas
+                UserAccount u = accounts.createPending(newUser, prepared);   // the seat, outside the sign-up lock
                 subs.lockJoins(tenantId);
                 throttle(tenantId, ipHash);
                 MemberSub s = MemberSub.pending(tenantId, u.id(), price, source);
-                subs.insert(s, true, ipHash);   // esta alta creó la cuenta: su cierre puede borrarla (F4)
+                subs.insert(s, true, ipHash);   // this sign-up created the account: closing it may delete it (F4)
                 if (free) confirmations.sendConfirmation(u.id(), CONFIRM_TTL);
                 return s;
             }));
         } catch (DomainException e) {
-            if (e.code() == ErrorCode.CONFLICT) throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);   // carrera con otra alta del mismo correo
-            if (e.code() == ErrorCode.PLAN_LIMIT_REACHED) throw new DomainException(ErrorCode.MEMBERSHIP_CLOSED);   // sin plazas: sin cifras al visitante
+            if (e.code() == ErrorCode.CONFLICT) throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);   // race with another sign-up with the same email
+            if (e.code() == ErrorCode.PLAN_LIMIT_REACHED) throw new DomainException(ErrorCode.MEMBERSHIP_CLOSED);   // no seats: no figures to the visitor
             throw e;
         }
         if (free) return JoinResult.free(pending.id(), true);
-        if (prepaid) return JoinResult.pagoPlux(pending.id(), PUBLIC_RETURN_PATH + pending.id());   // el pago la activa: nada más que crear
+        if (prepaid) return JoinResult.pagoPlux(pending.id(), PUBLIC_RETURN_PATH + pending.id());   // the payment activates it: nothing else to create
         PayPalGateway.RemoteSubscription created = lifecycle.attachPayPal(pending, plan.id(), hostname(tenantId));
         return JoinResult.paypal(pending.id(), created.approveUrl());
     }
@@ -227,16 +232,17 @@ public class MembershipJoinService {
     /**
      * Function: resume
      *
-     * Correo ya registrado (R8): solo una cuenta PENDING con su alta PENDING abierta y la MISMA contraseña retoma el alta (mismo enlace
-     * de PayPal o reenvío del correo); todo lo demás es 409 MEMBERSHIP_EXISTS. Una PENDING de más de {@link #RESUME_MAX_AGE} se cierra
-     * con {@code abandonPending} (la vía del repaso: PayPal leído fuera de toda transacción, cierre bajo el bloqueo de la fila y borrado
-     * de la cuenta solo si la creó el alta) y devuelve vacío para que el llamador empiece un alta nueva (F3).
+     * Email already registered (R8): only a PENDING account with its PENDING sign-up open and the SAME password resumes the sign-up (same
+     * PayPal link or resend of the email); everything else is 409 MEMBERSHIP_EXISTS. A PENDING older than {@link #RESUME_MAX_AGE} is closed
+     * with {@code abandonPending} (the sweep's path: PayPal read outside any transaction, closure under the row lock and deletion of the
+     * account only if the sign-up created it) and returns empty so the caller starts a new sign-up (F3).
      *
-     * Una PENDING de PagoPlux nunca se cierra aquí (Ruling 3): un cobro iniciado en el Paybox puede estar en camino y solo el repaso
-     * la retira, a las 48 h. Se retoma (mismo {@code payUrl}) mientras tenga menos de {@link #PAGOPLUX_RESUME_MAX_AGE}, pida el alta el
-     * medio que pida; más vieja, 409 MEMBERSHIP_EXISTS. Al revés, quien empezó con PayPal y vuelve eligiendo PagoPlux ({@code prepaid})
-     * retira la PENDING de PayPal por la misma vía del repaso (si PayPal ya la aprobó, se concilia y la cuenta queda: 409) y empieza de nuevo,
-     * pero solo si esa PENDING tiene al menos {@link #PAYPAL_SWITCH_MIN_AGE}; más joven, 409 MEMBERSHIP_EXISTS (Ruling 14).
+     * A PagoPlux PENDING is never closed here (Ruling 3): a charge started in the Paybox may be on its way and only the sweep retires it,
+     * at 48 h. It is resumed (same {@code payUrl}) while it is younger than {@link #PAGOPLUX_RESUME_MAX_AGE}, whichever method the sign-up
+     * asks for; older, 409 MEMBERSHIP_EXISTS. Conversely, whoever started with PayPal and comes back choosing PagoPlux ({@code prepaid})
+     * has the PayPal PENDING retired through the same sweep path (if PayPal already approved it, it is reconciled and the account stays:
+     * 409) and starts again, but only if that PENDING is at least {@link #PAYPAL_SWITCH_MIN_AGE} old; younger, 409 MEMBERSHIP_EXISTS
+     * (Ruling 14).
      */
     private Optional<JoinResult> resume(UUID tenantId, UserAccount u, String password, boolean prepaid) {
         Optional<MemberSub> open = subs.openOf(tenantId, u.id()).filter(s -> s.status() == SubscriptionStatus.PENDING);
@@ -266,7 +272,8 @@ public class MembershipJoinService {
     /**
      * Function: joinSignedIn
      *
-     * Alta de una persona con sesión (sin crear cuenta). Con una PENDING de PayPal sin aprobar devuelve su enlace; con otra abierta, 409.
+     * Sign-up of a person with a session (without creating an account). With an unapproved PayPal PENDING it returns its link; with another
+     * open one, 409.
      */
     public JoinResult joinSignedIn(UUID tenantId, UUID userId) {
         MembershipOfferStore.Offer offer = offers.requireOpen(tenantId);
@@ -287,7 +294,7 @@ public class MembershipJoinService {
                 subs.insert(pending);
             });
         } catch (DataIntegrityViolationException e) {
-            throw new DomainException(ErrorCode.BILLING_STATE);   // otra pestaña la creó a la vez
+            throw new DomainException(ErrorCode.BILLING_STATE);   // another tab created it at the same time
         }
         PayPalGateway.RemoteSubscription created = lifecycle.attachPayPal(pending, plan.id(), hostname(tenantId));
         return JoinResult.paypal(pending.id(), created.approveUrl());
@@ -296,10 +303,10 @@ public class MembershipJoinService {
     /**
      * Function: joinSignedInPrepaid
      *
-     * Alta con sesión pagada con PagoPlux: la PENDING {@code PAGOPLUX} del usuario (la suya si ya la tiene; si tenía una PENDING de PayPal
-     * sin aprobar y de al menos {@link #PAYPAL_SWITCH_MIN_AGE}, se retira como un checkout abandonado; más joven, 409 BILLING_STATE) con
-     * {@code payUrl} de vuelta a {@value MemberSubscriptionService#KEEP_RETURN_PATH}.
-     * Otra abierta, 409 BILLING_STATE (como el alta de PayPal). Oferta gratuita: el alta gratuita de siempre. 503 sin PagoPlux.
+     * Sign-up with a session paid with PagoPlux: the user's {@code PAGOPLUX} PENDING (their own if they already have one; if they had an
+     * unapproved PayPal PENDING at least {@link #PAYPAL_SWITCH_MIN_AGE} old, it is retired like an abandoned checkout; younger, 409
+     * BILLING_STATE) with {@code payUrl} returning to {@value MemberSubscriptionService#KEEP_RETURN_PATH}. Another open one, 409
+     * BILLING_STATE (like the PayPal sign-up). Free offer: the usual free sign-up. 503 without PagoPlux.
      */
     public JoinResult joinSignedInPrepaid(UUID tenantId, UUID userId) {
         MembershipOfferStore.Offer offer = offers.requireOpen(tenantId);
@@ -310,7 +317,7 @@ public class MembershipJoinService {
             MemberSub s = open.get();
             if (s.source() == MemberSource.PAGOPLUX) return JoinResult.pagoPlux(s.id(), MemberSubscriptionService.KEEP_RETURN_PATH);
             boolean young = s.createdAt().isAfter(Instant.now().minus(PAYPAL_SWITCH_MIN_AGE));
-            if (s.source() == MemberSource.PAYPAL && young) throw new DomainException(ErrorCode.BILLING_STATE);   // Ruling 14: alta de PayPal en curso
+            if (s.source() == MemberSource.PAYPAL && young) throw new DomainException(ErrorCode.BILLING_STATE);   // Ruling 14: PayPal sign-up in progress
             if (s.source() == MemberSource.PAYPAL && !lifecycle.abandonPending(s).status().open()) open = subs.openOf(tenantId, userId);
         }
         if (open.isPresent()) throw new DomainException(ErrorCode.BILLING_STATE);
@@ -320,10 +327,10 @@ public class MembershipJoinService {
             tx.executeWithoutResult(st -> {
                 subs.lockJoins(tenantId);
                 throttle(tenantId);
-                subs.insert(pending);   // la cuenta ya existía: cerrar esta PENDING nunca la borra
+                subs.insert(pending);   // the account already existed: closing this PENDING never deletes it
             });
         } catch (DataIntegrityViolationException e) {
-            throw new DomainException(ErrorCode.BILLING_STATE);   // otra pestaña la creó a la vez
+            throw new DomainException(ErrorCode.BILLING_STATE);   // another tab created it at the same time
         }
         return JoinResult.pagoPlux(pending.id(), MemberSubscriptionService.KEEP_RETURN_PATH);
     }
@@ -331,8 +338,8 @@ public class MembershipJoinService {
     /**
      * Function: renew
      *
-     * «Renovar» en «Mi membresía» (prepago con PagoPlux): exige PagoPlux (503) y la venta abierta y de pago (409 MEMBERSHIP_CLOSED); la
-     * fila la elige {@link MemberSubscriptionService#renewPrepaid}. El {@code payUrl} vuelve a «Mi membresía».
+     * «Renew» in «My membership» (PagoPlux prepaid): requires PagoPlux (503) and the sale open and paid (409 MEMBERSHIP_CLOSED); the row is
+     * chosen by {@link MemberSubscriptionService#renewPrepaid}. The {@code payUrl} returns to «My membership».
      */
     public JoinResult renew(UUID tenantId, UUID userId) {
         requirePagoPlux();
@@ -343,15 +350,16 @@ public class MembershipJoinService {
     /**
      * Function: afterReturn
      *
-     * Retorno tras pagar: el estado de la suscripción de ESTA institución (404 si es de otra). Una de PayPal se concilia antes (idempotente);
-     * una de PagoPlux se devuelve tal cual, sin llamada remota: la activa el webhook y la página de retorno vuelve a consultar.
+     * Return after paying: the status of THIS institution's subscription (404 if it belongs to another). A PayPal one is reconciled first
+     * (idempotent); a PagoPlux one is returned as is, without a remote call: the webhook activates it and the return page queries again.
      */
     public SubscriptionStatus afterReturn(UUID tenantId, UUID subscriptionId) { return afterReturnRow(tenantId, subscriptionId).status(); }
 
     /**
      * Function: afterReturnRow
      *
-     * Como {@link #afterReturn}, la fila entera (el retorno público expone además su fuente). Mismo 404 para una inexistente o de otra institución.
+     * Like {@link #afterReturn}, the whole row (the public return also exposes its source). Same 404 for a nonexistent one or one from
+     * another institution.
      */
     public MemberSub afterReturnRow(UUID tenantId, UUID subscriptionId) {
         MemberSub s = subs.byId(subscriptionId).filter(x -> x.tenantId().equals(tenantId)).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -362,8 +370,8 @@ public class MembershipJoinService {
     /**
      * Function: confirm
      *
-     * Confirmación del correo de un alta gratuita. El enlace solo vale para una cuenta PENDING (lo comprueba {@code consumeConfirmation})
-     * con una suscripción PENDING FREE abierta (lo comprueba {@code confirmFree}); cualquier otro caso es 401 y deshace el consumo.
+     * Email confirmation of a free sign-up. The link is only valid for a PENDING account (checked by {@code consumeConfirmation}) with an
+     * open PENDING FREE subscription (checked by {@code confirmFree}); any other case is 401 and rolls back the consumption.
      */
     public MemberSub confirm(UUID tenantId, String token) {
         return lifecycle.confirmFree(tenantId, () -> confirmations.consumeConfirmation(token));
@@ -372,9 +380,9 @@ public class MembershipJoinService {
     /**
      * Function: mine
      *
-     * «Mi membresía»: la suscripción que hoy cuenta (la abierta más antigua que no haya terminado; si no, la abierta más antigua; sin
-     * abiertas, la más reciente, vencida o no), su sucesora aprobada si mantuvo la cancelada, y si puede mantenerla ahora (con el precio
-     * de la oferta de hoy, nulo si no puede).
+     * «My membership»: the subscription that counts today (the oldest open one that has not ended; otherwise, the oldest open one; with no
+     * open ones, the most recent, expired or not), its approved successor if they kept the cancelled one, and whether they can keep it now
+     * (with the price of today's offer, null if they cannot).
      */
     public Optional<Mine> mine(UUID tenantId, UUID userId) {
         List<MemberSub> open = subs.openAllOf(tenantId, userId);
@@ -385,7 +393,8 @@ public class MembershipJoinService {
         MembershipOfferStore.Offer offer = offerStore.get(tenantId);
         boolean keep = keepOffered(tenantId, offer) && MemberSubscriptionService.keepable(open, now).isPresent();
         MemberSub successor = lifecycle.approvedSuccessorOf(current.get()).orElse(null);
-        // prepago con lo pagado ya terminado: el acceso acabó (inForce) aunque el repaso aún no la venció; se muestra vencida para «Renovar»
+        // prepaid with what was paid already ended: access ended (inForce) even though the sweep has not yet expired it; it is shown as
+        // expired for «Renew»
         MemberSub shown = lapsedPrepaid(current.get(), now)
                 ? current.get().with(SubscriptionStatus.EXPIRED, current.get().currentPeriodStart(), current.get().currentPeriodEnd(), current.get().cancelAtPeriodEnd())
                 : current.get();
@@ -395,13 +404,14 @@ public class MembershipJoinService {
     /**
      * Function: keep
      *
-     * «Mantener mi suscripción» (spec §4.3): crea la sucesora de la cancelada vigente (PENDING, {@code succeeds_id}, precio de la oferta
-     * de hoy, sin crear cuenta ni consumir cupo) y su suscripción de PayPal con el primer cobro el día en que termina lo ya pagado;
-     * devuelve el enlace de aprobación. Una sucesora PENDING anterior se retira antes (como un checkout abandonado). 409 BILLING_STATE
-     * si no hay una cancelada con periodo por delante, ya hay una que se renueva, o la oferta está cerrada o es gratuita.
+     * «Keep my subscription» (spec §4.3): creates the successor of the current cancelled one (PENDING, {@code succeeds_id}, today's offer
+     * price, without creating an account or consuming quota) and its PayPal subscription with the first charge on the day what was already
+     * paid ends; returns the approval link. An earlier PENDING successor is retired first (like an abandoned checkout). 409 BILLING_STATE
+     * if there is no cancelled one with a period ahead, there is already one that renews, or the offer is closed or free.
      *
-     * Una sola sucesora: se inserta bajo el bloqueo de la cancelada, que se vuelve a comprobar ahí junto con que no tenga ya otra
-     * abierta (el índice único admite varias marcadas, no lo garantiza él). PayPal, fuera de toda transacción y después.
+     * A single successor: it is inserted under the cancelled one's lock, which is checked again there together with it not already having
+     * another open one (the unique index admits several marked ones, it does not guarantee it). PayPal, outside any transaction and
+     * afterwards.
      */
     public String keep(UUID tenantId, UUID userId) {
         if (!keepOffered(tenantId, offerStore.get(tenantId))) throw new DomainException(ErrorCode.BILLING_STATE);
@@ -410,20 +420,20 @@ public class MembershipJoinService {
             if (o.succeedsId() != null && o.status() == SubscriptionStatus.PENDING) lifecycle.abandonPending(o);
         }
         MemberSub candidate = MemberSubscriptionService.keepable(subs.openAllOf(tenantId, userId), Instant.now())
-                .orElseThrow(() -> new DomainException(ErrorCode.BILLING_STATE));   // la retirada ya estaba aprobada: ya se renueva
+                .orElseThrow(() -> new DomainException(ErrorCode.BILLING_STATE));   // the retired one was already approved: it already renews
         throttle(tenantId);
         MembershipOfferService.PayPalPlan plan = offers.ensurePayPalPlan(tenantId);
         MemberSub successor = MemberSub.pending(tenantId, userId, plan.priceCents(), MemberSource.PAYPAL).succeeding(candidate.id());
         MemberSub cancelled;
         try {
             cancelled = TenantContext.runAs(tenantId, () -> tx.execute(st -> {
-                subs.lockJoins(tenantId);   // antes del bloqueo de la fila (nunca al revés)
+                subs.lockJoins(tenantId);   // before the row lock (never the other way around)
                 throttle(tenantId);
                 subs.lock(candidate.id());
                 MemberSub fresh = MemberSubscriptionService.keepable(subs.openAllOf(tenantId, userId), Instant.now())
                         .filter(c -> c.id().equals(candidate.id())).orElseThrow(() -> new DomainException(ErrorCode.BILLING_STATE));
-                if (subs.successorOf(fresh.id()).isPresent()) throw new DomainException(ErrorCode.BILLING_STATE);   // otra pestaña la creó
-                subs.insert(successor, false);   // la cuenta ya existía: cerrar la sucesora nunca la borra
+                if (subs.successorOf(fresh.id()).isPresent()) throw new DomainException(ErrorCode.BILLING_STATE);   // another tab created it
+                subs.insert(successor, false);   // the account already existed: closing the successor never deletes it
                 return fresh;
             }));
         } catch (DataIntegrityViolationException e) {
@@ -432,21 +442,21 @@ public class MembershipJoinService {
         return lifecycle.attachSuccessor(successor, plan.id(), cancelled.currentPeriodEnd(), hostname(tenantId)).approveUrl();
     }
 
-    /** ¿Ofrece hoy la institución algo que mantener? Venta abierta y de pago. */
+    /** Does the institution offer something to keep today? Sale open and paid. */
     private boolean keepOffered(UUID tenantId, MembershipOfferStore.Offer offer) { return offer.priceCents() > 0 && offers.open(tenantId); }
 
-    /** ¿Terminó ya? (con la baja pedida y el periodo pasado: el repaso aún no la venció). */
+    /** Has it already ended? (with the cancellation requested and the period past: the sweep has not yet expired it). */
     private static boolean ended(MemberSub s, Instant now) {
         return (MemberSubscriptionService.cancelRequested(s) || lapsedPrepaid(s, now)) && s.currentPeriodEnd() != null && !s.currentPeriodEnd().isAfter(now);
     }
 
-    /** ¿Prepago de PagoPlux ACTIVE cuyo periodo pagado ya terminó? (sin gracia: lo pagado acaba ahí; el repaso la vencerá). */
+    /** ACTIVE PagoPlux prepaid whose paid period has already ended? (no grace: what was paid ends there; the sweep will expire it). */
     private static boolean lapsedPrepaid(MemberSub s, Instant now) {
         return s.source() == MemberSource.PAGOPLUX && s.status() == SubscriptionStatus.ACTIVE && s.currentPeriodEnd() != null
                 && !s.currentPeriodEnd().isAfter(now);
     }
 
-    /** 503 PAGOPLUX_NOT_CONFIGURED si PagoPlux no está activo en la plataforma. */
+    /** 503 PAGOPLUX_NOT_CONFIGURED if PagoPlux is not active on the platform. */
     private void requirePagoPlux() {
         if (!pagoPlux.enabled()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
     }
@@ -454,26 +464,26 @@ public class MembershipJoinService {
     /**
      * Function: payUrl
      *
-     * Ruta relativa de pago con PagoPlux: {@code /pagar?purpose=MEMBERSHIP&ref=} más el id de la suscripción y {@code &return=} más la ruta de retorno codificada. Relativa a propósito: el
-     * frontend solo acepta rutas internas permitidas en {@code return}.
+     * Relative PagoPlux payment path: {@code /pagar?purpose=MEMBERSHIP&ref=} plus the subscription id and {@code &return=} plus the encoded
+     * return path. Relative on purpose: the frontend only accepts allowed internal paths in {@code return}.
      */
     static String payUrl(UUID subscriptionId, String back) {
         return "/pagar?purpose=MEMBERSHIP&ref=" + subscriptionId + "&return=" + URLEncoder.encode(back, StandardCharsets.UTF_8);
     }
 
-    /** Enlace de aprobación de una PENDING de PayPal que sigue sin aprobar, o {@code null}. */
+    /** Approval link of a PayPal PENDING that is still unapproved, or {@code null}. */
     private String pendingApproval(MemberSub s) {
         if (s.source() != MemberSource.PAYPAL || s.paypalSubscriptionId() == null) return null;
         PayPalGateway.RemoteSubscription r = paypal.getSubscription(s.paypalSubscriptionId());
         return PayPalStatus.of(r.status()) == PayPalStatus.APPROVAL_PENDING ? r.approveUrl() : null;
     }
 
-    /** Tope por institución (todas las altas, con sesión incluidas). */
+    /** Cap per institution (all sign-ups, signed-in ones included). */
     private void throttle(UUID tenantId) {
         if (subs.createdLastHour(tenantId) >= JOINS_PER_TENANT_PER_HOUR) throw rateLimited();
     }
 
-    /** Alta pública: tope por IP (por su huella) y después el de la institución. */
+    /** Public sign-up: cap per IP (by its fingerprint) and then the institution's. */
     private void throttle(UUID tenantId, String ipHash) {
         if (subs.createdLastHourFromIp(tenantId, ipHash) >= JOINS_PER_IP_PER_HOUR) throw rateLimited();
         throttle(tenantId);
@@ -486,7 +496,7 @@ public class MembershipJoinService {
     /**
      * Function: ipHash
      *
-     * Huella salada de la IP del cliente: SHA-256 (hex) de {@code tenantId + ':' + ip}. La IP en claro nunca se guarda.
+     * Salted fingerprint of the client's IP: SHA-256 (hex) of {@code tenantId + ':' + ip}. The plain IP is never stored.
      */
     static String ipHash(UUID tenantId, String clientIp) {
         try {

@@ -7,7 +7,7 @@ import java.util.Locale;
 /**
  * Class: UsernameSuggester
  *
- * Nombre de usuario generado a partir de un correo, para las cuentas que nacen sin que la persona lo elija.
+ * Username generated from an email, for accounts that are born without the person choosing one.
  */
 public final class UsernameSuggester {
 
@@ -18,15 +18,15 @@ public final class UsernameSuggester {
     /**
      * Function: fromEmail
      *
-     * Usuario derivado del correo ({@code [a-z0-9._-]}, 3–40) más un sufijo aleatorio: nunca choca en la práctica y no revela nada.
+     * Username derived from the email ({@code [a-z0-9._-]}, 3–40) plus a random suffix: it never collides in practice and reveals nothing.
      *
      * Parameters:
      *
-     *    email - Correo del que se toma la parte local; si queda de menos de 3 caracteres se usa {@code socio}.
+     *    email - Email from which the local part is taken; if it ends up with fewer than 3 characters {@code socio} is used.
      *
      * Returns:
      *
-     *    El usuario, con la forma {@code local-xxxxxx} (sufijo de 6 dígitos hexadecimales).
+     *    The username, shaped like {@code local-xxxxxx} (6-digit hexadecimal suffix).
      */
     public static String fromEmail(String email) {
         int at = email.indexOf('@');

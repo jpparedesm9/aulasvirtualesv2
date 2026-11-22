@@ -6,11 +6,11 @@ import { beginNavigation } from './pending';
 /**
  * Function: useReportLinkPending
  *
- * Registra la navegación pendiente de un enlace en las señales globales (`useLinkStatus` exige estar DENTRO del <Link>).
+ * Registers the pending navigation of a link in the global signals (`useLinkStatus` must be called INSIDE the <Link>).
  *
  * Returns:
  *
- *    `true` mientras el enlace navega.
+ *    `true` while the link is navigating.
  */
 export function useReportLinkPending(): boolean {
   const { pending } = useLinkStatus();
@@ -21,7 +21,7 @@ export function useReportLinkPending(): boolean {
 /**
  * Function: LinkPendingReporter
  *
- * Hijo invisible para cualquier `<NextLink>`: alimenta la barra y el esqueleto de NavigationFeedback (ver ADR-0029).
+ * Invisible child for any `<NextLink>`: feeds the NavigationFeedback bar and skeleton (see ADR-0029).
  */
 export function LinkPendingReporter() {
   useReportLinkPending();

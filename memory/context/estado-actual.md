@@ -8,6 +8,16 @@ tags: [contexto, estado, documentacion, natural-docs, pagoplux, pasarela-local, 
 
 # Estado actual
 
+## Comentarios del código en inglés y hallazgos corregidos (2026-11-22)
+
+**Estándar permanente:** todo comentario de código va en inglés ([[0140-comentarios-de-codigo-con-natural-docs]], `CLAUDE.md`). Los ~416 archivos de la primera pasada se tradujeron enteros; cada agente comprobó que el código sin comentarios es idéntico a `HEAD`. Quedan en español los comentarios del resto del repositorio (~1500 archivos) y de las pruebas: se traducen al tocarlos.
+
+**Corregido (commit `fix: validate account format…`):** `UserAccountService.create` valida formato de usuario y correo; `IdentityTenantInitializer` siempre deriva un usuario de 3 a 64 caracteres; `WithdrawalSettings.minCents` no revienta con un ajuste ilegible; `UsageMeterImpl` registra solo la clase de la excepción; `platformAccessHref` interpreta la URL en lugar de comparar el prefijo `http://localhost`. Pruebas nuevas en `UserAccountServiceTest`, `WithdrawalSettingsTest` y `platform-access.test.ts`; dos datos de prueba con usuarios de 1–2 caracteres se corrigieron.
+
+**Decididos sin cambiar (falsos positivos o diseño):** `TrackService.commit` no puede dar NPE (`finished()` es `finishedAt != null`); `/payments/` es un directorio estático excluido adrede del proxy. **Abiertos, requieren decisión del usuario:** latido de progreso del cliente (120 s) frente al tope del servidor (30 s); `ProgressService.uncomplete` borra `watched_seconds`; contadores de `RateLimitFilter` por réplica; `CancelOrigin` y `FieldProblem` duplicados en el frontend.
+
+**Aviso:** `frontend/src/lib/scorm/protocol.ts` y `scorm-worker/player/protocol.ts` deben ser idénticos byte a byte (lo exige `protocol.test.ts`); cualquier cambio de comentarios en uno va al otro. La primera pasada los dejó distintos sin que nadie lo notara hasta correr la suite completa de Vitest.
+
 ## Comentarios del código con Natural Docs — primera pasada hecha (2026-11-22, rama `claude/code-documentation-natural-docs-a5215b`, sin fusionar)
 
 **Pedido del usuario:** seguir los lineamientos de naturaldocs.org y comentar el código más importante. Decisión y convención: [[0140-comentarios-de-codigo-con-natural-docs]] y `docs/convencion-comentarios-natural-docs.md`.

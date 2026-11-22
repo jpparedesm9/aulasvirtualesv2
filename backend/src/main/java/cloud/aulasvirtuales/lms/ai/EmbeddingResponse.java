@@ -5,6 +5,6 @@ import java.util.List;
 /**
  * Class: EmbeddingResponse
  *
- * Vectores en el orden de los textos. {@code fromCache} = cuántos salieron de la caché.
+ * Vectors in the order of the texts. {@code fromCache} = how many came from the cache.
  */
 public record EmbeddingResponse(List<float[]> vectors, String modelId, int dimensions, int fromCache) { }

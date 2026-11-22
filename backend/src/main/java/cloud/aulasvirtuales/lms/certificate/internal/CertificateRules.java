@@ -8,35 +8,35 @@ import java.math.RoundingMode;
 /**
  * Class: CertificateRules
  *
- * Decisión pura por participante (spec frente C §4.1–§4.3, frente E §10), sin base de datos. Los dos tipos son independientes: quien
- * aprueba cumple también la participación. Criterios comunes: todos los ítems obligatorios completados (una tarea exonerada en el libro
- * cuenta como completada) y la asistencia mínima (sin mínimo o sin sesiones celebradas, se cumple). Para la aprobación, una tarea
- * obligatoria sin entrega con la fecha de cierre vencida cuenta como resuelta (vale 0 en la nota, ADR-0112); para la participación sigue
- * pendiente: quien no entregó no la completó. La nota es la oficial del calificador (la de «Mis notas», sobre todas las tareas del curso
- * y lo publicado, ADR-0115) y además tiene que ser definitiva.
+ * Pure per-participant decision (spec front C §4.1–§4.3, front E §10), with no database. The two types are independent: whoever
+ * passes also meets participation. Common criteria: all required items completed (an assignment exempted in the gradebook
+ * counts as completed) and minimum attendance (with no minimum or no sessions held, it is met). For approval, a required
+ * assignment with no submission and a due date that has passed counts as resolved (worth 0 in the grade, ADR-0112); for participation it stays
+ * pending: whoever did not submit did not complete it. The grade is the grader's official one («Mis notas», over all the course's assignments
+ * and what is published, ADR-0115) and it must also be definitive.
  */
 final class CertificateRules {
 
     /**
      * Class: Grade
      *
-     * La nota oficial del curso para el certificado. {@code ratio}: 0..1 exacto (puede pasar de 1 con puntos extra), nulo = «sin nota»
-     * (nada cuenta), nunca un 0; {@code definitive}: no queda nada pendiente; {@code pending}: celdas pendientes (incluye las entregas sin
-     * calificar); {@code ungraded}: entregas sin calificar que cuentan.
+      * The course's official grade for the certificate. {@code ratio}: exact 0..1 (can exceed 1 with extra points), null = "no grade"
+      * (nothing counts), never a 0; {@code definitive}: nothing is pending; {@code pending}: pending cells (includes ungraded
+      * submissions); {@code ungraded}: ungraded submissions that count.
      */
     record Grade(BigDecimal ratio, boolean definitive, int pending, int ungraded) {
 
         static Grade of(OfficialGrade g) { return new Grade(g.ratio(), g.definitive(), g.pending(), g.ungradedSubmissions()); }
 
-        /** Pendientes que no son entregas por calificar (tareas sin entregar, celdas manuales vacías). */
+        /** Pending items that are not submissions awaiting grading (assignments not submitted, empty manual cells). */
         int awaitingSubmission() { return Math.max(0, pending - ungraded); }
 
-        /** Porcentaje entero truncado, solo para mostrar; nulo sin nota. */
+        /** Whole percentage, truncated, for display only; null with no grade. */
         Integer percent() {
             return ratio == null ? null : ratio.multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.DOWN).intValueExact();
         }
 
-        /** {@code ratio * 100 >= minPercent}, sin redondeo; false sin nota. */
+        /** {@code ratio * 100 >= minPercent}, without rounding; false with no grade. */
         boolean reaches(int minPercent) {
             return ratio != null && ratio.multiply(BigDecimal.valueOf(100)).compareTo(BigDecimal.valueOf(minPercent)) >= 0;
         }
@@ -45,9 +45,9 @@ final class CertificateRules {
     /**
      * Class: Inputs
      *
-     * Lo que se sabe del participante. {@code requiredDone}: obligatorios completados (o exonerados); {@code missedClosed}: de los que no
-     * completó, cuántos son tareas sin entrega con la fecha de cierre vencida; {@code grade}: la nota oficial, nula si el curso no tiene
-     * la aprobación activa.
+      * What is known about the participant. {@code requiredDone}: required items completed (or exempted); {@code missedClosed}: of those not
+      * completed, how many are assignments with no submission and a due date that has passed; {@code grade}: the official grade, null if the course does not have
+      * approval enabled.
      */
     record Inputs(int requiredDone, int requiredTotal, int missedClosed, Attendance attendance, Grade grade, boolean endorsed) { }
 
@@ -56,8 +56,8 @@ final class CertificateRules {
     /**
      * Function: participation
      *
-     * Estado de la participación: NOT_ENABLED si el curso no la activa; IN_PROGRESS si faltan obligatorios o asistencia; si no, lo decide
-     * el visto bueno (AWAITING_ENDORSEMENT o QUALIFIED).
+      * Participation state: NOT_ENABLED if the course does not enable it; IN_PROGRESS if required items or attendance are missing; otherwise the
+      * endorsement decides (AWAITING_ENDORSEMENT or QUALIFIED).
      */
     static Outcome participation(CertificateConfig c, Inputs in) {
         if (!c.participation()) return Outcome.NOT_ENABLED;
@@ -68,8 +68,8 @@ final class CertificateRules {
     /**
      * Function: approval
      *
-     * Calificando si hay entregas sin calificar; en curso mientras la nota no es definitiva o si, definitiva, no hay nota («sin nota»:
-     * nada cuenta, p. ej. todo exonerado; nunca se toma como un 0 % ni como «no alcanza»).
+      * Grading if there are ungraded submissions; in progress while the grade is not definitive or if, definitive, there is no grade ("no grade":
+      * nothing counts, e.g. everything exempted; never taken as 0 % nor as "does not reach").
      */
     static Outcome approval(CertificateConfig c, Inputs in) {
         if (!c.approval()) return Outcome.NOT_ENABLED;
@@ -82,7 +82,7 @@ final class CertificateRules {
         return endorsement(c, in);
     }
 
-    /** {@code done}: obligatorios que cuentan como hechos para este tipo. */
+        /** {@code done}: required items that count as done for this type. */
     private static boolean common(CertificateConfig c, Inputs in, int done) {
         return done == in.requiredTotal() && in.attendance().reaches(c.minAttendancePercent());
     }

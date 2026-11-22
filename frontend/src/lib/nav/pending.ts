@@ -4,15 +4,15 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 /**
  * File: pending.ts
  *
- * Señales globales de «navegación pendiente» que alimentan la barra superior y el esqueleto (NavigationFeedback, ADR-0029).
+ * Global "pending navigation" signals that feed the top bar and the skeleton (NavigationFeedback, ADR-0029).
  */
 
 /**
  * Constant: NAV_DELAYS
  *
- * Umbrales de feedback de navegación (ms). Por debajo de ~0,1 s se siente instantáneo y hasta ~1 s no hace falta aviso (Nielsen):
- * la página nueva se renderiza directa. El ítem del menú reacciona a los 150 ms (CSS), la barra superior a los 400 ms (como la de
- * Turbo, 500 ms) y el esqueleto sobre la página anterior solo si pasa 1 s.
+ * Navigation feedback thresholds (ms). Below ~0.1 s it feels instantaneous and up to ~1 s no notice is needed (Nielsen):
+ * the new page is rendered directly. The menu item reacts at 150 ms (CSS), the top bar at 400 ms (like Turbo's,
+ * 500 ms) and the skeleton over the previous page only if 1 s passes.
  */
 export const NAV_DELAYS = { item: 150, bar: 400, skeleton: 1000 } as const;
 
@@ -23,11 +23,11 @@ const emit = () => listeners.forEach((l) => l());
 /**
  * Function: beginNavigation
  *
- * Registra una navegación en curso; devuelve la función que la libera (idempotente).
+ * Registers a navigation in progress; returns the function that releases it (idempotent).
  *
  * Returns:
  *
- *    Función que libera la navegación (llamarla dos veces no descuenta dos veces).
+ *    Function that releases the navigation (calling it twice does not decrement twice).
  */
 export function beginNavigation(): () => void {
   inFlight++;
@@ -44,16 +44,16 @@ export function beginNavigation(): () => void {
 /**
  * Constant: LEAVE_TIMEOUT_MS
  *
- * Tope de una navegación completa pendiente: pasado este tiempo se da por cancelada (Esc, descarga, destino que no carga).
+ * Cap of a pending full navigation: after this time it is considered cancelled (Esc, download, destination that does not load).
  */
 const LEAVE_TIMEOUT_MS = 10_000;
 
 /**
  * Function: leavePage
  *
- * Navegación completa en curso (otro host, formulario, proveedor de acceso): cuenta como pendiente hasta que la página se descarga.
- * Se suelta sola si el navegador devuelve esta misma página desde su caché de atrás/adelante (`pageshow` con `persisted`), para que
- * no vuelva tapada, y a los 10 s por si la persona canceló la navegación.
+ * Full navigation in progress (another host, form, sign-in provider): counts as pending until the page unloads.
+ * It releases itself if the browser returns this same page from its back/forward cache (`pageshow` with `persisted`), so that it
+ * does not come back covered, and after 10 s in case the person cancelled the navigation.
  */
 export function leavePage(): void {
   const release = beginNavigation();
@@ -68,7 +68,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 /**
  * Function: usePendingNavigation
  *
- * ¿Hay alguna navegación entre enlaces en curso? (Next solo expone el estado por enlace: `useLinkStatus`.)
+ * Is any navigation between links in progress? (Next only exposes the state per link: `useLinkStatus`.)
  */
 export function usePendingNavigation(): boolean {
   return useSyncExternalStore(subscribe, () => inFlight > 0, () => false);
@@ -77,12 +77,12 @@ export function usePendingNavigation(): boolean {
 /**
  * Function: useDelayedFlag
  *
- * Verdadero solo cuando `active` lleva `delayMs` seguido en verdadero; vuelve a falso en cuanto deja de estarlo.
+ * True only when `active` has been true for `delayMs` in a row; goes back to false as soon as it stops being so.
  *
  * Parameters:
  *
- *    active  - Condición a retrasar.
- *    delayMs - Espera en milisegundos (típicamente un valor de <NAV_DELAYS>).
+ *    active  - Condition to delay.
+ *    delayMs - Wait in milliseconds (typically a value of <NAV_DELAYS>).
  */
 export function useDelayedFlag(active: boolean, delayMs: number): boolean {
   const [elapsed, setElapsed] = useState(false);

@@ -3,19 +3,19 @@ import type { Beat } from './types';
 /**
  * Constant: MAX_STEP_SECONDS
  *
- * Un salto mayor que esto entre dos `timeupdate` es un seek, no reproducción: no suma.
+ * A jump larger than this between two `timeupdate` events is a seek, not playback: it does not add.
  */
 const MAX_STEP_SECONDS = 2.5;
 
 /**
  * Class: ProgressTracker
  *
- * Mide segundos realmente reproducidos a partir de `timeupdate`. Envía al acumular `flushAt` s y al parar (pausa, fin,
- * salto o pestaña oculta). Nunca lanza: `send` es responsabilidad de quien lo pasa.
+ * Measures seconds actually played from `timeupdate`. It sends on accumulating `flushAt` s and on stopping (pause, end,
+ * seek or hidden tab). It never throws: `send` is the responsibility of whoever passes it.
  *
- * Cada envío (<Beat>) lleva los segundos acumulados (`deltaSeconds`, como máximo 120 por envío; el resto fraccionario se conserva), la
- * posición actual y, si se conoce, la duración. Sin ningún `tick` no se envía nada, para no pisar la posición guardada del estudiante con
- * un 0; y tampoco si no hay segundos nuevos y la posición no cambió desde el último envío.
+ * Each send (<Beat>) carries the accumulated seconds (`deltaSeconds`, at most 120 per send; the fractional remainder is kept), the
+ * current position and, if known, the duration. Without any `tick` nothing is sent, so as not to overwrite the student's saved position with
+ * a 0; and neither if there are no new seconds and the position has not changed since the last send.
  */
 export class ProgressTracker {
   private last: number | null = null;
@@ -28,20 +28,20 @@ export class ProgressTracker {
   /**
    * Function: constructor
    *
-   * 30 s por envío (antes 15): la mitad de peticiones al backend con la misma precisión; el servidor acepta hasta 30 s por latido.
+   * 30 s per send (previously 15): half the requests to the backend with the same accuracy; the server accepts up to 30 s per heartbeat.
    *
    * Parameters:
    *
-   *    send    - Recibe cada latido; sus fallos son responsabilidad de quien lo pasa.
-   *    flushAt - Segundos acumulados que disparan un envío (30 por defecto).
+   *    send    - Receives each heartbeat; its failures are the responsibility of whoever passes it.
+   *    flushAt - Accumulated seconds that trigger a send (30 by default).
    */
   constructor(private readonly send: (b: Beat) => void, private readonly flushAt = 30) {}
 
   /**
    * Function: tick
    *
-   * Registra un `timeupdate`: suma la diferencia con el anterior solo si es positiva y no mayor que <MAX_STEP_SECONDS>, y envía al llegar
-   * a `flushAt`.
+   * Records a `timeupdate`: adds the difference from the previous one only if it is positive and not greater than <MAX_STEP_SECONDS>, and sends on reaching
+   * `flushAt`.
    */
   tick(time: number, duration?: number): void {
     if (typeof duration === 'number' && Number.isFinite(duration) && duration > 0) this.duration = Math.round(duration);
@@ -58,7 +58,7 @@ export class ProgressTracker {
   /**
    * Function: stop
    *
-   * Pausa, fin, salto o pestaña oculta: fija la posición (si se da `time`) y envía lo pendiente.
+   * Pause, end, seek or hidden tab: sets the position (if `time` is given) and sends whatever is pending.
    */
   stop(time?: number): void {
     if (time !== undefined && Number.isFinite(time)) this.position = Math.max(0, Math.floor(time));
@@ -68,11 +68,11 @@ export class ProgressTracker {
 
   private flush(): void {
     const delta = Math.min(120, Math.round(this.pending));
-    // Sin ningún `tick` no hay reproducción que informar: enviar position 0 pisaría la posición guardada del estudiante.
+    // Without any `tick` there is no playback to report: sending position 0 would overwrite the student's saved position.
     if (!this.ticked) return;
     if (delta <= 0 && this.position === this.lastSentPosition) return;
     this.send({ deltaSeconds: delta, position: this.position, duration: this.duration });
-    this.pending -= delta; // conserva el resto fraccionario
+    this.pending -= delta; // keep the fractional remainder
     this.lastSentPosition = this.position;
   }
 }

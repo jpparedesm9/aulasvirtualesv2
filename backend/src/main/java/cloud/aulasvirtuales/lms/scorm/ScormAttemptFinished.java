@@ -6,7 +6,7 @@ import java.util.UUID;
 /**
  * Class: ScormAttemptFinished
  *
- * Evento: un intento de una actividad SCORM quedó terminado: todos los módulos con seguimiento están completados o aprobados. Se publica en la
- * transacción del guardado que lo terminó (nunca en la vista previa del personal). {@code at}: la hora de ese guardado.
+ * Event: an attempt at a SCORM activity was finished: all the tracked modules are completed or passed. It is published in the
+ * transaction of the save that finished it (never in staff preview). {@code at}: the time of that save.
  */
 public record ScormAttemptFinished(UUID courseId, UUID itemId, UUID userId, UUID attemptId, Instant at) { }

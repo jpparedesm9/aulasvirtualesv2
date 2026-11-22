@@ -6,8 +6,8 @@ import java.time.Instant;
 /**
  * Class: ProgressPolicy
  *
- * Reglas puras del progreso (spec 2026-10-13-progreso-del-estudiante, «Reglas del servidor»): cuánto puede sumar un latido, a partir de
- * qué porcentaje se da un vídeo por visto ({@code THRESHOLD}, 90 %) y cómo se calcula el porcentaje.
+ * Pure progress rules (spec 2026-10-13-progreso-del-estudiante, «Reglas del servidor»): how much a heartbeat may add, from which
+ * percentage a video counts as watched ({@code THRESHOLD}, 90 %) and how the percentage is computed.
  */
 final class ProgressPolicy {
 
@@ -22,9 +22,9 @@ final class ProgressPolicy {
     /**
      * Function: effectiveDelta
      *
-     * Segundos que un latido puede sumar: nunca negativos, nunca más de 30 ni más que 2x el tiempo real transcurrido + 2 s (el
-     * reproductor admite hasta 2x de velocidad, así que a 2x se miden 2 s de medio por cada segundo real). Sin latido previo solo rige el
-     * tope de 30 s.
+     * Seconds a heartbeat may add: never negative, never more than 30 nor more than 2x the real elapsed time + 2 s (the player
+     * supports up to 2x speed, so at 2x, 2 s of media are measured for every real second). With no previous heartbeat only the 30 s
+     * cap applies.
      */
     static int effectiveDelta(int requested, Instant lastBeat, Instant now) {
         int cap = MAX_BEAT_SECONDS;
@@ -43,7 +43,7 @@ final class ProgressPolicy {
     /**
      * Function: reachesThreshold
      *
-     * Indica si los segundos vistos alcanzan el 90 % de la duración (redondeado hacia arriba); falso si la duración no es positiva.
+     * Tells whether the watched seconds reach 90 % of the duration (rounded up); false if the duration is not positive.
      */
     static boolean reachesThreshold(int watchedSeconds, int durationSeconds) {
         return durationSeconds > 0 && watchedSeconds >= (int) Math.ceil(durationSeconds * THRESHOLD);
@@ -52,7 +52,7 @@ final class ProgressPolicy {
     /**
      * Function: percent
      *
-     * Porcentaje entero redondeado; 0 si el total no es positivo.
+     * Rounded integer percentage; 0 if the total is not positive.
      */
     static int percent(int done, int total) {
         return total <= 0 ? 0 : (int) Math.round(100.0 * done / total);

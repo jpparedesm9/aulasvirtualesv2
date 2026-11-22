@@ -14,20 +14,20 @@ import org.springframework.stereotype.Component;
 /**
  * Class: LostRefundRecovery
  *
- * Reembolsos perdidos de membresías (ADR-0122). Si no llega el {@code PAYMENT.SALE.REFUNDED} de un cobro de membresía, el saldo de la
- * institución no baja y, pasados {@code billing.hold_days}, podría retirar dinero ya devuelto al socio. Una vez al día se pregunta a
- * PayPal el estado de cada cobro de membresía aún COMPLETED pagado en los últimos {@code hold_days} + {@link #MARGIN} días
+ * Lost membership refunds (ADR-0122). If the {@code PAYMENT.SALE.REFUNDED} for a membership charge does not arrive, the institution's
+ * balance does not go down and, after {@code billing.hold_days}, it could withdraw money already returned to the member. Once a day PayPal
+ * is asked for the status of each membership charge still COMPLETED paid in the last {@code hold_days} + {@link #MARGIN} days
  * ({@code GET /v1/payments/sale/{id}}):
  *
- * - {@code refunded}: se aplica el reembolso entero por el mismo camino que el webhook (débito en el libro mayor, nunca más que el
- *   pago; el pago pasa a REFUNDED). Si el webhook llega después no debita más.
- * - {@code partially_refunded}: PayPal no dice cuánto; no se adivina, se registra para revisarlo a mano.
- * - Cualquier otro distinto de {@code completed}: se registra para revisarlo.
+ * - {@code refunded}: the full refund is applied through the same path as the webhook (debit in the ledger, never more than the payment;
+ *   the payment becomes REFUNDED). If the webhook arrives later it does not debit again.
+ * - {@code partially_refunded}: PayPal does not say how much; it is not guessed, it is logged for manual review.
+ * - Anything else other than {@code completed}: it is logged for review.
  *
- * Los planes de la plataforma no se repasan: su reembolso no mueve saldo. Nunca dentro de una transacción; en una sola réplica
- * ({@link SessionTryLock}); tras {@link #MAX_CONSECUTIVE_OUTAGES} caídas seguidas de PayPal la pasada se detiene.
+ * Platform plans are not swept: their refund does not move any balance. Never inside a transaction; on a single replica
+ * ({@link SessionTryLock}); after {@link #MAX_CONSECUTIVE_OUTAGES} consecutive PayPal outages the pass stops.
  *
- * Supuesto por comprobar en sandbox: una venta de suscripción reembolsada responde {@code state = refunded} con el mismo id de venta.
+ * Assumption to verify in the sandbox: a refunded subscription sale answers {@code state = refunded} with the same sale id.
  */
 @Component
 public class LostRefundRecovery {
@@ -35,7 +35,7 @@ public class LostRefundRecovery {
     /**
      * Constant: MARGIN
      *
-     * Días de más sobre {@code hold_days}: cubre un retraso del repaso y un cambio del ajuste.
+     * Extra days over {@code hold_days}: covers a sweep delay and a change of the setting.
      */
     static final int MARGIN = 7;
     static final int MAX_PER_PASS = 2000;
@@ -57,8 +57,8 @@ public class LostRefundRecovery {
     /**
      * Function: tick
      *
-     * Pasada diaria programada ({@code app.billing.lost-refunds-delay}, 24 h por omisión) bajo el candado de sesión
-     * {@code billing:lost-refunds}: una sola réplica a la vez. Un fallo se registra y no se propaga.
+     * Scheduled daily pass ({@code app.billing.lost-refunds-delay}, 24 h by default) under the session lock {@code billing:lost-refunds}:
+     * one replica at a time. A failure is logged and not propagated.
      */
     @Scheduled(fixedDelayString = "${app.billing.lost-refunds-delay:PT24H}", initialDelayString = "${app.billing.lost-refunds-initial-delay:PT30M}")
     void tick() {
@@ -72,11 +72,11 @@ public class LostRefundRecovery {
     /**
      * Function: sweep
      *
-     * Una pasada sin candado (las pruebas la llaman directamente). Devuelve cuántos reembolsos se recuperaron. Nunca lanza por PayPal.
+     * A pass without the lock (tests call it directly). Returns how many refunds were recovered. Never throws because of PayPal.
      *
      * Returns:
      *
-     *    Cuántos reembolsos totales se recuperaron.
+     *    How many full refunds were recovered.
      */
     public int sweep() {
         Instant since = Instant.now().minus(Duration.ofDays(settings.holdDays() + (long) MARGIN));

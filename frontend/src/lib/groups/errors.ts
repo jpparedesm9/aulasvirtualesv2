@@ -5,7 +5,7 @@ type T = (key: string) => string;
 /**
  * Function: groupErrorMessage
  *
- * Traduce los errores de paralelos (claves de `groups.errors.*`); el resto cae en el mensaje del servidor o en `fallback`.
+ * Translates the group (paralelo) errors (keys of `groups.errors.*`); the rest falls back to the server's message or to `fallback`.
  */
 export function groupErrorMessage(e: unknown, t: T, fallback: string): string {
   if (!isApiError(e)) return fallback;

@@ -10,17 +10,17 @@ import java.util.Map;
 /**
  * Class: GradeCalculator
  *
- * Función pura de cálculo del libro de notas (spec frente E §5), sin Spring ni base de datos.
+ * Pure calculation function of the gradebook (spec front E §5), with no Spring or database.
  *
  * About:
  *
- *    - Cuentan las celdas calificadas y las cerradas sin entrega (valen 0); no cuentan las pendientes ni las exoneradas.
- *    - {@code SUM}: suma de puntos / suma de máximos de las celdas que cuentan (solo ítems).
- *    - {@code PERCENT}: media ponderada de los hijos con nota; los porcentajes de los que no tienen nada que cuente se reparten entre
- *      los demás. Un hijo con peso 0 no cuenta y tampoco bloquea que la nota sea definitiva.
- *    - Definitiva = sin celdas pendientes en lo que cuenta.
+ *    - Graded cells and cells closed without submission (worth 0) count; pending and exempted ones do not.
+ *    - {@code SUM}: sum of points / sum of maximums of the cells that count (items only).
+ *    - {@code PERCENT}: weighted average of the children with a grade; the percentages of those with nothing that counts are shared among
+ *      the others. A child with weight 0 does not count and does not block the grade from being definitive either.
+ *    - Definitive = no pending cells among what counts.
  *
- * Sin redondeo intermedio: las divisiones usan {@link MathContext#DECIMAL128}.
+ * No intermediate rounding: divisions use {@link MathContext#DECIMAL128}.
  */
 public final class GradeCalculator {
     private static final MathContext MC = MathContext.DECIMAL128;
@@ -31,20 +31,20 @@ public final class GradeCalculator {
     /**
      * Function: compute
      *
-     * Calcula el árbol completo.
+     * Computes the whole tree.
      *
      * Parameters:
      *
-     *    root - Raíz del libro; debe ser una categoría (un ítem suelto no es un libro).
+     *    root - Root of the gradebook; it must be a category (a lone item is not a gradebook).
      *
      * Returns:
      *
-     *    El resultado de cada nodo, incluido su peso efectivo.
+     *    The result of each node, including its effective weight.
      *
      * Throws:
      *
-     *    IllegalArgumentException si la raíz es un ítem, hay ids repetidos, un hijo de {@code SUM} no es ítem o lleva peso, o un hijo de
-     *    {@code PERCENT} no lleva peso.
+     *    IllegalArgumentException if the root is an item, there are repeated ids, a child of {@code SUM} is not an item or carries a weight,
+     *    or a child of {@code PERCENT} carries no weight.
      */
     public static Result compute(Node root) {
         if (root.isItem()) throw new IllegalArgumentException("the root must be a category: " + root.id());
@@ -73,7 +73,7 @@ public final class GradeCalculator {
         int pending = 0;
         for (Node child : n.children()) {
             if (!child.isItem()) throw new IllegalArgumentException("a SUM category only contains items: " + child.id());
-            // el peso de un ítem bajo una suma es su máximo: un porcentaje aquí sería un error de quien arma el árbol, no algo que ignorar
+            // an item's weight under a sum is its maximum: a percentage here would be an error by whoever builds the tree, not something to ignore
             if (child.weight() != null) throw new IllegalArgumentException("a child of a SUM category has no weight: " + child.id());
             NodeResult cr = eval(child, out);
             pending += cr.pending();
@@ -97,7 +97,7 @@ public final class GradeCalculator {
         for (Node child : n.children()) {
             if (child.weight() == null) throw new IllegalArgumentException("a child of a PERCENT category needs a weight: " + child.id());
             NodeResult cr = eval(child, out);
-            if (child.weight().signum() == 0) continue; // sin porcentaje: no cuenta ni bloquea
+            if (child.weight().signum() == 0) continue; // no percentage: it neither counts nor blocks
             pending += cr.pending();
             if (cr.ratio() != null) {
                 weighted = weighted.add(cr.ratio().multiply(child.weight()));

@@ -5,8 +5,8 @@ import java.util.UUID;
 /**
  * Class: ActivityPostPublished
  *
- * Evento que se publica (en la misma transacción) cuando quien NO modera crea un tema o una respuesta en el espacio de una actividad del
- * foro. {@code onTime} es {@code true} solo si la actividad tiene fecha de entrega y el mensaje se creó en ella o antes (el límite
- * exacto cuenta como a tiempo); sin fecha de entrega es {@code false}.
+ * Event published (in the same transaction) when someone who does NOT moderate creates a topic or a reply in a forum activity's
+ * space. {@code onTime} is {@code true} only if the activity has a due date and the message was created on or before it (the exact
+ * limit counts as on time); with no due date it is {@code false}.
  */
 public record ActivityPostPublished(UUID userId, UUID courseId, UUID spaceId, UUID postId, boolean onTime) { }

@@ -13,9 +13,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: MembershipPaymentsImpl
  *
- * Implementación de {@link MembershipPayments} sobre {@link PaymentStore}: delega las inserciones idempotentes (por {@code paypal_sale_id}
- * o por {@code (provider, external_ref)}), el reembolso de cobros tardíos ({@link LateChargeRefunds}) y las lecturas. Las inserciones se
- * unen a la transacción del llamador; {@code refundLateCharge} nunca lanza.
+ * Implementation of {@link MembershipPayments} on top of {@link PaymentStore}: delegates the idempotent inserts (by {@code paypal_sale_id}
+ * or by {@code (provider, external_ref)}), the refund of late charges ({@link LateChargeRefunds}) and the reads. The inserts join the
+ * caller's transaction; {@code refundLateCharge} never throws.
  */
 @Component
 class MembershipPaymentsImpl implements MembershipPayments {
@@ -58,7 +58,7 @@ class MembershipPaymentsImpl implements MembershipPayments {
         try {
             return payments.byId(paymentId).filter(p -> p.lateCharge() && "COMPLETED".equals(p.status()) && "MEMBERSHIP".equals(p.kind()) && p.paypalSaleId() != null)
                     .map(p -> lateCharges.refund(p.id(), p.paypalSaleId()) == LateChargeRefunds.Outcome.DONE).orElse(false);
-        } catch (RuntimeException e) {   // sin base de datos: el tic lo reintenta
+        } catch (RuntimeException e) {   // no database: the tick retries it
             log.warn("Cobro tardío {}: no se pudo leer para reembolsarlo ({})", paymentId, e.getClass().getSimpleName());
             return false;
         }

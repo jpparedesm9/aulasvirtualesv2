@@ -30,26 +30,26 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: QuizGradeQueries
  *
- * Los cuestionarios como fuente de notas de actividades ({@link ActivityGradeSource}, tipo {@code QUIZ}; spec §9). Cada lote es una
- * sola consulta (cuestionarios × personas × sus intentos reales); el estado y la nota se deciden en Java:
+ * Quizzes as a source of activity grades ({@link ActivityGradeSource}, type {@code QUIZ}; spec §9). Each batch is a
+ * single query (quizzes × people × their real attempts); the state and the grade are decided in Java:
  *
- *   - {@code SUBMITTED}: algún intento enviado espera calificación manual;
- *   - {@code GRADED}: hay intentos calificados y ninguno por calificar; la nota sale de {@link AttemptGrades} con el método y el
- *       {@code max_points} actuales (cambiarlos reescala);
- *   - {@code MISSED}: sin intentos enviados y ya cerrado para la persona (su excepción o el cierre general), sin intento en curso
- *       (la tarea periódica lo enviará); sin cierre nunca es {@code MISSED};
- *   - {@code PENDING}: el resto.
+ *   - {@code SUBMITTED}: some submitted attempt awaits manual grading;
+ *   - {@code GRADED}: there are graded attempts and none left to grade; the grade comes from {@link AttemptGrades} with the current method and
+ *       {@code max_points} (changing them rescales);
+ *   - {@code MISSED}: no submitted attempts and already closed for the person (their exception or the general closing), with no attempt in progress
+ *       (the periodic task will submit it); without a closing it is never {@code MISSED};
+ *   - {@code PENDING}: the rest.
  *
- * Los intentos de vista previa no cuentan nunca. La columna vence ({@code dueAt}/{@code cutoffAt}) en {@code close_at}; sus notas se ven
- * al terminar el intento o desde el cierre general ({@code marksVisible}); sigue abierta ({@code openUntil}) hasta el más tardío entre el
- * cierre general, los cierres de excepción y las horas límite de los intentos en curso de estudiantes matriculados, si alguno es futuro.
+ * Preview attempts never count. The column falls due ({@code dueAt}/{@code cutoffAt}) at {@code close_at}; its grades are seen
+ * when the attempt ends or from the general closing ({@code marksVisible}); it stays open ({@code openUntil}) until the latest of the
+ * general closing, the exception closings and the time limits of in-progress attempts of enrolled students, if any is in the future.
  */
 @Component
 class QuizGradeQueries implements ActivityGradeSource {
 
     /**
-     * Por cuestionario, persona e intento real (o una fila sin intento): lo que decide la celda. {@code graded_at}: la última
-     * calificación del intento (el envío o una calificación manual posterior).
+     * Per quiz, person and real attempt (or a row without an attempt): what decides the cell. {@code graded_at}: the attempt's latest
+     * grading (the submission or a later manual grading).
      */
     private static final String CELL_COLUMNS = """
             SELECT i.course_id, q.item_id, q.close_at, q.grade_method, q.max_points, o.close_at AS override_close, a.number, a.state,
@@ -113,9 +113,9 @@ class QuizGradeQueries implements ActivityGradeSource {
     }
 
     /**
-     * Por cuestionario, el más tardío de los cierres de excepción y las horas límite de intentos en curso todavía futuros de los
-     * estudiantes con matrícula vigente: una excepción o un intento de quien ya no está matriculado no mantiene abierto el cuestionario
-     * (ni frena el cierre de un bloque). Solo se consulta para los cuestionarios que tienen alguno futuro.
+     * Per quiz, the latest of the exception closings and the still-future time limits of in-progress attempts of the students
+     * with a current enrolment: an exception or an attempt by someone no longer enrolled does not keep the quiz open
+     * (nor hold back the closing of a block). It is only queried for the quizzes that have some future one.
      */
     private Map<UUID, Instant> personalCloses(List<UUID> itemIds, Instant now) {
         Map<UUID, Instant> out = new HashMap<>();
@@ -180,7 +180,7 @@ class QuizGradeQueries implements ActivityGradeSource {
         return out;
     }
 
-    /** El cierre general (revisa a todos: su nota acaba de volverse visible) y uno por persona por cada excepción con cierre propio. */
+    /** The general closing (reviews everyone: their grade has just become visible) and one per person for each exception with its own closing. */
     @Override
     @Transactional(readOnly = true)
     public List<Closed> closedBetween(Instant after, Instant upTo) {
@@ -202,23 +202,23 @@ class QuizGradeQueries implements ActivityGradeSource {
                 .list();
     }
 
-    // ------------------------------------------------------------------ reglas
+    // ------------------------------------------------------------------ rules
 
-    /** El más tardío de los cierres y horas límite, si todavía no llegó; si no, nadie lo tiene abierto. */
+    /** The latest of the closings and time limits, if it has not arrived yet; otherwise, nobody has it open. */
     private static Instant openUntil(Instant now, Instant... candidates) {
         return Stream.of(candidates).filter(c -> c != null && c.isAfter(now)).max(Instant::compareTo).orElse(null);
     }
 
     private record Key(UUID userId, UUID itemId) { }
 
-    /** Las filas de cada (persona, cuestionario), en el orden en que llegan. */
+    /** The rows of each (person, quiz), in the order they arrive. */
     private static Map<Key, List<Row>> group(List<Row> rows) {
         Map<Key, List<Row>> out = new LinkedHashMap<>();
         for (Row r : rows) out.computeIfAbsent(new Key(r.userId(), r.itemId()), k -> new ArrayList<>()).add(r);
         return out;
     }
 
-    /** La celda de una persona en un cuestionario a partir de sus filas (una por intento real, o una sin intento). */
+    /** A person's cell in a quiz from their rows (one per real attempt, or one without an attempt). */
     private static ActivityCell cell(List<Row> rows, Instant now) {
         Row first = rows.getFirst();
         boolean inProgress = false;
@@ -233,7 +233,7 @@ class QuizGradeQueries implements ActivityGradeSource {
                     graded.add(new AttemptGrades.Attempt(r.number(), r.rawPoints(), r.rawMax()));
                     if (r.gradedAt() != null && (gradedAt == null || r.gradedAt().isAfter(gradedAt))) gradedAt = r.gradedAt();
                 }
-                default -> toGrade = true;      // NEEDS_GRADING (o SUBMITTED, efímero): enviado y sin calificar
+                default -> toGrade = true;      // NEEDS_GRADING (or SUBMITTED, ephemeral): submitted and not yet graded
             }
         }
         if (toGrade) return new ActivityCell(State.SUBMITTED, null, null, null);

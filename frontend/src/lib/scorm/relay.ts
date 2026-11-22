@@ -3,19 +3,19 @@ import type { ToAula, ToPlayer } from './protocol';
 /**
  * File: scorm/relay.ts
  *
- * El relevo de mensajes entre la página del aula y la contenedora (`/player/<token>`, en el origen de contenido). Del otro lado,
+ * The message relay between the classroom page and the container (`/player/<token>`, on the content origin). On the other side,
  * `scorm-worker/player/bridge.ts`.
  *
- * - Acepta solo mensajes con `event.origin === contentOrigin` **y** `event.source === frame()` (la ventana del iframe de la contenedora),
- *   con la forma del protocolo: cualquier otra ventana (otro iframe, una pestaña que abrió esta, la propia página) o mal formado se ignora.
- * - Envía siempre con `targetOrigin = contentOrigin`: si el iframe navegara a otro origen, el navegador no entrega nada.
- * - `frame()` debe seguir devolviendo la ventana del iframe aunque React ya lo haya quitado: la contenedora manda su último `commit` o
- *   `terminate` en su `pagehide`, durante el retiro, y el mensaje llega después.
+ * - It accepts only messages with `event.origin === contentOrigin` **and** `event.source === frame()` (the container iframe's window),
+ *   with the protocol's shape: any other window (another iframe, a tab that opened this one, the page itself) or malformed message is ignored.
+ * - It always sends with `targetOrigin = contentOrigin`: if the iframe navigated to another origin, the browser would deliver nothing.
+ * - `frame()` must keep returning the iframe's window even after React has removed it: the container sends its last `commit` or
+ *   `terminate` on its `pagehide`, during removal, and the message arrives afterwards.
  */
 /**
  * Interface: RelayOptions
  *
- * Ventana que escucha (`win`), cómo obtener la ventana del iframe de la contenedora (`frame`), su origen y el receptor de mensajes.
+ * Window that listens (`win`), how to obtain the container iframe's window (`frame`), its origin and the message receiver.
  */
 export interface RelayOptions {
   win: Window;
@@ -27,7 +27,7 @@ export interface RelayOptions {
 /**
  * Interface: Relay
  *
- * Canal con la contenedora: `send` hacia ella y `dispose` para dejar de escuchar.
+ * Channel with the container: `send` toward it and `dispose` to stop listening.
  */
 export interface Relay {
   send(message: ToPlayer): void;
@@ -40,7 +40,7 @@ const isChanges = (v: unknown): v is Record<string, string> =>
 /**
  * Function: isToAula
  *
- * ¿Es `data` un mensaje de la contenedora bien formado? (`seq` entero ≥ 1: la contenedora suma 1 al guardado antes de enviar).
+ * Is `data` a well-formed message from the container? (`seq` integer ≥ 1: the container adds 1 to the saved one before sending).
  */
 export function isToAula(data: unknown): data is ToAula {
   if (typeof data !== 'object' || data === null) return false;
@@ -58,8 +58,8 @@ export function isToAula(data: unknown): data is ToAula {
 /**
  * Function: createRelay
  *
- * Crea el relevo y empieza a escuchar `message` en `win`. Solo entrega a `onMessage` los mensajes de <isToAula> que vienen del origen y de
- * la ventana esperados; envía siempre con `targetOrigin = contentOrigin`.
+ * Creates the relay and starts listening to `message` on `win`. It only delivers to `onMessage` the <isToAula> messages that come from the expected origin and
+ * window; it always sends with `targetOrigin = contentOrigin`.
  */
 export function createRelay({ win, frame, contentOrigin, onMessage }: RelayOptions): Relay {
   const listener = (event: MessageEvent) => {

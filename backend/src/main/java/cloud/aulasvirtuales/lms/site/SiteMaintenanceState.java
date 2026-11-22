@@ -5,8 +5,8 @@ import java.time.Instant;
 /**
  * Class: SiteMaintenanceState
  *
- * Estado de mantenimiento de una institución en un instante. {@code title} y {@code message} van en el idioma por defecto de la
- * institución y nunca son nulos cuando {@code active} es cierto; {@code endsAt} es el fin de la ventana propia de la institución
- * cuando esa ventana es la que la tiene activa y aún no ha vencido (para {@code Retry-After}; nulo durante una retención de plataforma) y {@code showEndsAt} indica si puede mostrarse al público.
+ * Maintenance state of an institution at an instant. {@code title} and {@code message} are in the institution's default
+ * language and are never null when {@code active} is true; {@code endsAt} is the end of the institution's own window
+ * when that window is the one keeping it active and has not yet expired (for {@code Retry-After}; null during a platform hold) and {@code showEndsAt} indicates whether it may be shown to the public.
  */
 public record SiteMaintenanceState(boolean active, String title, String message, Instant endsAt, boolean showEndsAt) { }

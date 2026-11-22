@@ -3,17 +3,17 @@ import type { PaymentPurpose } from '@/lib/pagoplux/types';
 /**
  * File: billing/checkout-memory.ts
  *
- * Memoria del checkout en este navegador (spec §5.2 y §5.5). Solo dos cosas, nunca datos personales ni de la tarjeta:
- * - el último medio usado (`localStorage`, solo la palabra `PAGOPLUX` o `PAYPAL`), para preseleccionarlo;
- * - el propósito y la referencia de la compra que salió hacia PayPal (`sessionStorage`, solo esta pestaña), para ofrecer «Volver al
- *   checkout» si se cancela allí.
- * Un navegador que bloquea el almacenamiento (modo privado, política) simplemente no recuerda nada: ninguna excepción sale de aquí.
+ * Checkout memory in this browser (spec §5.2 and §5.5). Only two things, never personal or card data:
+ * - the last method used (`localStorage`, only the word `PAGOPLUX` or `PAYPAL`), to preselect it;
+ * - the purpose and reference of the purchase that went out to PayPal (`sessionStorage`, this tab only), to offer «Volver al
+ *   checkout» if it is cancelled there.
+ * A browser that blocks storage (private mode, policy) simply remembers nothing: no exception leaves here.
  */
 
 /**
  * Type: CheckoutProviderMemory
  *
- * Medio de pago que se recuerda en `localStorage` (solo la palabra, nunca datos personales).
+ * Payment method remembered in `localStorage` (only the word, never personal data).
  */
 export type CheckoutProviderMemory = 'PAGOPLUX' | 'PAYPAL';
 
@@ -23,14 +23,14 @@ const PURPOSES: readonly PaymentPurpose[] = ['PLAN', 'PACK', 'MEMBERSHIP'];
 /**
  * Constant: REF
  *
- * Misma forma que admite `/pagar` en su parámetro `ref`.
+ * Same form that `/pagar` admits in its `ref` parameter.
  */
 const REF = /^[A-Za-z0-9_.:-]{1,200}$/;
 
 /**
  * Function: lastProvider
  *
- * Último medio usado en este navegador, o `null` si no hay o el almacenamiento está bloqueado.
+ * Last method used in this browser, or `null` if there is none or storage is blocked.
  */
 export function lastProvider(): CheckoutProviderMemory | null {
   try {
@@ -52,8 +52,8 @@ export function rememberCheckout(c: { purpose: PaymentPurpose; ref: string }): v
 /**
  * Function: lastCheckout
  *
- * La compra que salió hacia PayPal desde esta pestaña, o `null` si no hay (o lo guardado no tiene la forma esperada: propósito conocido y
- * referencia con la forma de <REF>).
+ * The purchase that went out to PayPal from this tab, or `null` if there is none (or what was stored does not have the expected form: known purpose and
+ * reference with the form of <REF>).
  */
 export function lastCheckout(): { purpose: PaymentPurpose; ref: string } | null {
   try {

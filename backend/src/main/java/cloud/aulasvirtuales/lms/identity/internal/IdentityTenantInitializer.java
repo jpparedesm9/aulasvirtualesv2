@@ -11,9 +11,10 @@ import org.springframework.stereotype.Component;
 /**
  * Class: IdentityTenantInitializer
  *
- * Paso del aprovisionamiento (orden 10, el primero) que valida la contraseña del administrador con las reglas por defecto y crea su
- * cuenta en la institución nueva. Su usuario es la parte local del correo (solo {@code [a-z0-9._-]}) o {@code admin} si queda vacía. Deja
- * el id del administrador en el contexto para los inicializadores posteriores.
+ * Provisioning step (order 10, the first) that validates the administrator's password with the default rules and creates their
+ * account at the new institution. Their username is the local part of the email (only {@code [a-z0-9._-]}, cut to 64 characters), or
+ * {@code admin} if that leaves fewer than 3 characters, the minimum of the account format. It leaves the administrator's id in the
+ * context for the subsequent initializers.
  */
 @Component
 public class IdentityTenantInitializer implements TenantInitializer {

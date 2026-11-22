@@ -16,17 +16,17 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: CheckQueue
  *
- * Cola de personas a re-evaluar ({@code certificate_check}) y hasta dónde llegó el barrido de cierres ({@code certificate_sweep}), con
- * RLS forzada. Solo encola un acto sobre la persona (spec frente C §4.6): {@link CertificateTriggers} y el barrido de
- * {@link CertificateJobs}; ninguna ruta del personal.
+ * Queue of people to re-evaluate ({@code certificate_check}) and how far the closing sweep got ({@code certificate_sweep}), with
+ * forced RLS. Only an act on the person enqueues (spec front C §4.6): {@link CertificateTriggers} and the sweep of
+ * {@link CertificateJobs}; no staff route does.
  */
 @Component
 class CheckQueue {
 
-    /** Una persona pendiente de re-evaluar en un curso. */
+    /** A person pending re-evaluation in a course. */
     record Check(UUID courseId, UUID userId) { }
 
-    /** La fila bloqueada: intentos fallidos y cuándo se encoló (el último acto de la persona). */
+    /** The locked row: failed attempts and when it was enqueued (the person's latest act). */
     record Pending(int attempts, Instant enqueuedAt) { }
 
     private final JdbcClient jdbc;
@@ -34,16 +34,16 @@ class CheckQueue {
     CheckQueue(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
 
     /**
-     * Encola a estas personas del curso solo si el curso tiene algún tipo de certificado activo; devuelve cuántas filas escribió. Corre
-     * en la transacción de quien llama, que tiene que existir (sin anotación a propósito: así un fallo no marca para deshacer la
-     * transacción del acto, ver {@link CertificateTriggers}). Si la persona ya estaba en la cola renueva su fila ({@code enqueued_at},
-     * intentos a cero) en vez de no hacer nada: esa escritura espera a que el trabajo suelte la fila si la está procesando, de modo que
-     * un acto que llega mientras se evalúa a la persona nunca se pierde (el trabajo borra la fila y este alta la vuelve a crear). La
-     * renovación también quita la espera de un reintento ({@code retry_at}): el acto nuevo se revisa en la próxima vuelta.
+     * Enqueues these people of the course only if the course has some active certificate type; returns how many rows it wrote. Runs
+     * in the caller's transaction, which must exist (deliberately no annotation: that way a failure does not mark the act's
+     * transaction for rollback, see {@link CertificateTriggers}). If the person was already in the queue it renews their row
+     * ({@code enqueued_at}, attempts back to zero) instead of doing nothing: that write waits for the job to release the row if it is
+     * processing it, so an act that arrives while the person is being evaluated is never lost (the job deletes the row and this insert
+     * recreates it). The renewal also clears the wait of a retry ({@code retry_at}): the new act is reviewed on the next round.
      */
     int enqueue(UUID courseId, Collection<UUID> userIds) {
         if (userIds.isEmpty()) return 0;
-        // sin repetidos (ON CONFLICT DO UPDATE no admite dos veces la misma fila) y en un orden fijo, para que dos altas no se crucen
+        // no duplicates (ON CONFLICT DO UPDATE does not accept the same row twice) and in a fixed order, so two inserts do not cross paths
         UUID[] users = new TreeSet<>(userIds).toArray(UUID[]::new);
         return jdbc.sql("""
                 INSERT INTO certificate_check (tenant_id, course_id, user_id)
@@ -56,8 +56,8 @@ class CheckQueue {
     }
 
     /**
-     * Las {@code max} filas más antiguas que ya tocan a {@code now} (sin reintento pendiente o con su espera cumplida), sin bloquearlas
-     * (cada una se bloquea al procesarla, ver {@link #lock}).
+     * The {@code max} oldest rows that are due at {@code now} (no pending retry or with its wait elapsed), without locking them
+     * (each one is locked when processed, see {@link #lock}).
      */
     @Transactional(readOnly = true)
     List<Check> due(Instant now, int max) {
@@ -70,8 +70,8 @@ class CheckQueue {
     }
 
     /**
-     * Bloquea la fila hasta el final de la transacción y devuelve sus intentos fallidos y cuándo se encoló; vacío si ya no existe o la
-     * tiene otra transacción (otro trabajo, o un acto que la está renovando: se verá en la próxima vuelta).
+     * Locks the row until the end of the transaction and returns its failed attempts and when it was enqueued; empty if it no longer
+     * exists or another transaction holds it (another job, or an act that is renewing it: it will be seen on the next round).
      */
     @Transactional
     Optional<Pending> lock(UUID courseId, UUID userId) {
@@ -88,14 +88,14 @@ class CheckQueue {
                 .param("course", courseId).param("user", userId).update();
     }
 
-    /** Un intento fallido más; la fila sigue en la cola, pero no se vuelve a intentar antes de {@code retryAt}. */
+    /** One more failed attempt; the row stays in the queue, but it is not tried again before {@code retryAt}. */
     @Transactional
     void failed(UUID courseId, UUID userId, Instant retryAt) {
         jdbc.sql("UPDATE certificate_check SET attempts = attempts + 1, retry_at = :retry WHERE course_id = :course AND user_id = :user")
                 .param("retry", Timestamp.from(retryAt)).param("course", courseId).param("user", userId).update();
     }
 
-    /** Hasta dónde se barrieron los cierres de actividades, bloqueando la fila; vacío si nunca se barrió. */
+    /** How far the activity closes were swept, locking the row; empty if it was never swept. */
     @Transactional
     Optional<Instant> closedUntil() {
         return jdbc.sql("SELECT closed_until FROM certificate_sweep FOR UPDATE").query(Timestamp.class).optional().map(Timestamp::toInstant);

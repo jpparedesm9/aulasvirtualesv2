@@ -15,9 +15,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: MaterialAccess
  *
- * Autorización por curso (spec §8): editar = {@code course:update} en el nodo del curso; ver = editar, o {@code course:view} en el nodo
- * con el curso no oculto para el usuario. Un curso oculto responde 404 a quien no puede verlo, como el catálogo. La regla de lectura
- * vive en un solo veredicto ({@code verdictOf}) que traducen {@link #requireView} y {@link #canView}.
+ * Per-course authorization (spec §8): edit = {@code course:update} on the course node; view = edit, or {@code course:view} on the node
+ * with the course not hidden for the user. A hidden course answers 404 to whoever cannot see it, like the catalog. The read rule
+ * lives in a single verdict ({@code verdictOf}) that {@link #requireView} and {@link #canView} translate.
  */
 @Component
 public class MaterialAccess {
@@ -33,7 +33,7 @@ public class MaterialAccess {
     /**
      * Function: requireEdit
      *
-     * Exige poder editar el curso: 404 si no existe y 403 si no puede. No mira el periodo.
+     * Requires being able to edit the course: 404 if it does not exist and 403 if not allowed. It does not look at the period.
      */
     public CourseView requireEdit(UUID courseId) {
         CourseView c = courses.require(courseId);
@@ -44,8 +44,8 @@ public class MaterialAccess {
     /**
      * Function: requireWrite
      *
-     * Puerta de escritura del material: {@link #requireEdit} (404/403 como siempre) y después 409 {@code COURSE_READ_ONLY} si el periodo
-     * del curso está cerrado. {@code requireEdit} y {@code canEdit} no miran el periodo porque también deciden lecturas (borradores).
+     * Material write gate: {@link #requireEdit} (404/403 as usual) and then 409 {@code COURSE_READ_ONLY} if the course's period
+     * is closed. {@code requireEdit} and {@code canEdit} do not look at the period because they also decide reads (drafts).
      */
     public CourseView requireWrite(UUID courseId) {
         CourseView c = requireEdit(courseId);
@@ -56,13 +56,13 @@ public class MaterialAccess {
     /**
      * Function: requireWritable
      *
-     * Puerta de escritura sin usuario (publicaciones del sistema): 404 si no existe, 409 si es de solo lectura.
+     * Write gate without a user (system publications): 404 if it does not exist, 409 if read-only.
      */
     public void requireWritable(UUID courseId) {
         courses.require(courseId).requireWritable();
     }
 
-    /** Los cursos de solo lectura entre {@code courseIds}: las tareas automáticas los saltan. */
+    /** The read-only courses among {@code courseIds}: automatic tasks skip them. */
     public Set<UUID> readOnlyAmong(Collection<UUID> courseIds) {
         return courses.readOnlyAmong(courseIds);
     }
@@ -70,7 +70,7 @@ public class MaterialAccess {
     /**
      * Function: requireView
      *
-     * Exige poder ver el curso: 404 si no existe o está oculto para el usuario, 403 si no tiene {@code course:view}. Quien edita siempre ve.
+     * Requires being able to view the course: 404 if it does not exist or is hidden for the user, 403 if the user lacks {@code course:view}. Whoever edits always views.
      */
     public CourseView requireView(UUID courseId) {
         CourseView c = courses.require(courseId);
@@ -92,8 +92,8 @@ public class MaterialAccess {
     /**
      * Function: canView
      *
-     * Indica si el usuario puede ver el curso. Sin excepciones: así un curso inexistente no marca como solo-rollback la transacción de
-     * quien llama.
+     * Tells whether the user can view the course. Without exceptions: this way a nonexistent course does not mark the caller's
+     * transaction as rollback-only.
      */
     public boolean canView(UUID courseId) {
         return courses.find(courseId).map(c -> switch (verdictOf(c)) {
@@ -102,7 +102,7 @@ public class MaterialAccess {
         }).orElse(false);
     }
 
-    /** Veredicto de lectura de un curso existente; única fuente de la regla que traducen {@link #requireView} y {@link #canView}. */
+    /** Read verdict for an existing course; single source of the rule that {@link #requireView} and {@link #canView} translate. */
     private enum Verdict { EDIT, VIEW, HIDDEN, DENIED }
 
     private Verdict verdictOf(CourseView c) {

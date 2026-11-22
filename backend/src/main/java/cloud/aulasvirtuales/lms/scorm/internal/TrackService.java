@@ -42,22 +42,22 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: TrackService
  *
- * El guardado de un módulo por {@code commit} (spec §6), en una transacción, con estos pasos en orden:
+ * Saving a module via {@code commit} (spec §6), in one transaction, with these steps in order:
  *
- * - Bloquea el intento ({@code FOR UPDATE}, serializa los guardados); de otra persona o de otro ítem, 404; el ítem tiene que seguir
- *   vivo (publicado y visible para los estudiantes, como al lanzar): si se ocultó o se borró, 404.
- * - Terminado y abierto después en revisión ({@code finished_at < last_launch_at}): 409 {@code SCORM_ATTEMPT_FINISHED}.
- * - Fuera de la ventana: 409 {@code SCORM_NOT_OPEN}; curso de solo lectura: 409 {@code COURSE_READ_ONLY}.
- * - Un módulo que no es un {@code SCO} del paquete del intento, o un paquete de otra actividad: 404.
- * - Un {@code seq} menor o igual al guardado: 409 {@code SCORM_STALE_COMMIT} con {@code {seq, cmi}} del servidor (el CMI de
- *   lanzamiento, listo para recargar el módulo).
- * - Sin los elementos que gestiona la plataforma ({@link LmsElements#accepted}), se fusiona en el {@code cmi} y se miden los topes:
- *   {@code suspend_data} de 64 KiB en UTF-8 y el {@code cmi} de 256 KiB en JSON compacto (422 {@code VALIDATION}).
- * - Se normaliza; la sesión es la que trae este guardado en {@code session_time} (si es legible; si no, la pendiente guardada) y
- *   con {@code terminate} pasa al total. {@code session_time} no se guarda en el {@code cmi} (es de solo escritura): así una
- *   sesión ya sumada nunca se vuelve a contar.
- * - {@code ScormGradeChanged} si la nota cambió y, si el intento queda terminado, {@link ScormAttemptFinished} y, con
- *   {@code ALL_SCOS}, el ítem hecho.
+ * - Locks the attempt ({@code FOR UPDATE}, serializes saves); another person's or another item's, 404; the item must still be
+ *   alive (published and visible to students, as when launching): if it was hidden or deleted, 404.
+ * - Finished and opened afterwards for review ({@code finished_at < last_launch_at}): 409 {@code SCORM_ATTEMPT_FINISHED}.
+ * - Outside the window: 409 {@code SCORM_NOT_OPEN}; read-only course: 409 {@code COURSE_READ_ONLY}.
+ * - A module that is not an {@code SCO} of the attempt's package, or a package of another activity: 404.
+ * - A {@code seq} less than or equal to the saved one: 409 {@code SCORM_STALE_COMMIT} with the server's {@code {seq, cmi}} (the launch
+ *   CMI, ready to reload the module).
+ * - Without the elements the platform manages ({@link LmsElements#accepted}), it is merged into the {@code cmi} and the caps are measured:
+ *   {@code suspend_data} of 64 KiB in UTF-8 and the {@code cmi} of 256 KiB in compact JSON (422 {@code VALIDATION}).
+ * - It is normalized; the session is the one this save brings in {@code session_time} (if readable; otherwise, the saved pending one) and
+ *   with {@code terminate} it goes into the total. {@code session_time} is not stored in the {@code cmi} (it is write-only): this way an
+ *   already-added session is never counted again.
+ * - {@code ScormGradeChanged} if the grade changed and, if the attempt ends up finished, {@link ScormAttemptFinished} and, with
+ *   {@code ALL_SCOS}, the item done.
  */
 @Service
 public class TrackService {
@@ -65,13 +65,13 @@ public class TrackService {
     /**
      * Constant: MAX_CMI_BYTES
      *
-     * Tope del {@code cmi} fusionado, en bytes de su JSON compacto (la base tiene un respaldo más holgado).
+     * Cap of the merged {@code cmi}, in bytes of its compact JSON (the database has a more generous backstop).
      */
     static final int MAX_CMI_BYTES = 262_144;
     /**
      * Constant: MAX_SUSPEND_DATA_BYTES
      *
-     * Tope de {@code cmi.suspend_data}, en bytes UTF-8.
+     * Cap of {@code cmi.suspend_data}, in UTF-8 bytes.
      */
     static final int MAX_SUSPEND_DATA_BYTES = 65_536;
     static final String SUSPEND_DATA = "cmi.suspend_data";
@@ -79,11 +79,11 @@ public class TrackService {
     /**
      * Class: CommitResult
      *
-     * Lo que responde un guardado: su {@code seq}, si el intento está terminado y la nota de la actividad (si hay).
+     * What a save responds with: its {@code seq}, whether the attempt is finished and the activity's grade (if any).
      */
     public record CommitResult(int seq, boolean attemptFinished, @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal grade) { }
 
-    /** El cuerpo ya validado. */
+    /** The already-validated body. */
     private record Commit(int seq, Map<String, String> changes, boolean terminate) { }
 
     private final ScormAccess access;
@@ -119,25 +119,25 @@ public class TrackService {
     /**
      * Function: commit
      *
-     * Guarda el seguimiento de un módulo del intento de la persona autenticada, siguiendo los pasos descritos en la clase. Toda la
-     * operación ocurre en una transacción que bloquea la fila del intento.
+     * Saves a module's tracking for the authenticated person's attempt, following the steps described in the class. The whole
+     * operation happens in one transaction that locks the attempt's row.
      *
      * Parameters:
      *
-     *    courseId  - Curso de la actividad.
-     *    itemId    - Actividad SCORM.
-     *    attemptId - Intento de quien guarda.
-     *    scoId     - Módulo ({@code SCO}) que reporta.
-     *    body      - Cuerpo con {@code seq}, los cambios del {@code cmi} y si el módulo terminó la sesión.
+     *    courseId  - Course of the activity.
+     *    itemId    - SCORM activity.
+     *    attemptId - Attempt of whoever saves.
+     *    scoId     - Module ({@code SCO}) that reports.
+     *    body      - Body with the {@code seq}, the {@code cmi} changes and whether the module ended the session.
      *
      * Returns:
      *
-     *    El {@code seq} aceptado, si el intento quedó terminado y la nota vigente de la actividad (si hay).
+     *    The accepted {@code seq}, whether the attempt ended up finished and the activity's current grade (if any).
      *
      * Throws:
      *
-     *    DomainException 404 si el intento, la actividad o el módulo no corresponden; 409 SCORM_ATTEMPT_FINISHED, SCORM_NOT_OPEN,
-     *    COURSE_READ_ONLY o SCORM_STALE_COMMIT; 422 VALIDATION si se superan los topes.
+     *    DomainException 404 if the attempt, activity or module do not match; 409 SCORM_ATTEMPT_FINISHED, SCORM_NOT_OPEN,
+     *    COURSE_READ_ONLY or SCORM_STALE_COMMIT; 422 VALIDATION if the caps are exceeded.
      */
     public CommitResult commit(UUID courseId, UUID itemId, UUID attemptId, UUID scoId, JsonNode body) {
         Commit in = parse(body);
@@ -167,8 +167,8 @@ public class TrackService {
             Map<String, String> accepted = LmsElements.accepted(p.version(), in.changes());
             Map<String, String> merged = new LinkedHashMap<>(track.map(TrackRow::cmi).orElse(Map.of()));
             merged.putAll(accepted);
-            // session_time es de solo escritura y vale para la sesión en curso: se toma de ESTE guardado y no se guarda en el cmi (si se
-            // guardara, el valor de una sesión ya sumada al total se volvería a leer en la siguiente y se contaría dos veces).
+            // session_time is write-only and applies to the current session: it is taken from THIS save and is not stored in the cmi (if it
+            // were stored, the value of a session already added to the total would be read again in the next one and counted twice).
             String sessionKey = sessionKey(p.version());
             long reported = CmiTime.parse(p.version(), accepted.get(sessionKey));
             merged.remove(sessionKey);
@@ -202,12 +202,12 @@ public class TrackService {
         });
     }
 
-    /** El elemento del tiempo de la sesión en curso según la versión. */
+    /** The current session's time element according to the version. */
     static String sessionKey(ScormVersion v) {
         return v == ScormVersion.V12 ? "cmi.core.session_time" : "cmi.session_time";
     }
 
-    /** El {@code cmi} en JSON compacto si cabe; si no, 422 con {@code suspend_data} y/o {@code cmi} {@code tooLarge}. */
+    /** The {@code cmi} in compact JSON if it fits; otherwise, 422 with {@code suspend_data} and/or {@code cmi} {@code tooLarge}. */
     private String measured(Map<String, String> merged) {
         ScormInput in = new ScormInput(null);
         String suspend = merged.get(SUSPEND_DATA);
@@ -219,8 +219,8 @@ public class TrackService {
     }
 
     /**
-     * {@code {seq, changes, terminate?}}: {@code seq} entero ≥ 1; {@code changes} un objeto de textos (un {@code null} se ignora);
-     * {@code terminate} booleano. Los textos se sanean para {@code jsonb}: sin {@code U+0000} y sin sustitutos sueltos (pasan a
+     * {@code {seq, changes, terminate?}}: {@code seq} an integer ≥ 1; {@code changes} an object of texts (a {@code null} is ignored);
+     * {@code terminate} a boolean. The texts are sanitized for {@code jsonb}: no {@code U+0000} and no lone surrogates (they become
      * {@code U+FFFD}).
      */
     private static Commit parse(JsonNode body) {
@@ -248,7 +248,7 @@ public class TrackService {
         return new Commit(seq, out, Boolean.TRUE.equals(terminate));
     }
 
-    /** Sin {@code U+0000} (que {@code jsonb} no admite) y con cada sustituto suelto como {@code U+FFFD}. */
+    /** Without {@code U+0000} (which {@code jsonb} does not accept) and with each lone surrogate as {@code U+FFFD}. */
     static String clean(String s) {
         StringBuilder out = null;
         for (int i = 0; i < s.length(); i++) {

@@ -7,18 +7,18 @@ import java.util.UUID;
 /**
  * Class: TenantInfo
  *
- * Vista inmutable de una institución.
+ * Immutable view of an institution.
  *
  * Parameters:
  *
- *    id                - Identificador.
- *    slug              - Identificador del subdominio.
- *    name              - Nombre visible.
- *    status            - Estado: PENDING, ACTIVE o SUSPENDED.
- *    defaultLocale     - Idioma por defecto.
- *    supportedLocales  - Idiomas admitidos.
- *    settings          - Ajustes por secciones (política de contraseñas, bloqueo, calificaciones...).
- *    primaryHostname   - Host principal; si no hay dominio primario marcado, el subdominio del slug bajo el dominio base.
+ *    id                - Identifier.
+ *    slug              - Subdomain identifier.
+ *    name              - Display name.
+ *    status            - Status: PENDING, ACTIVE or SUSPENDED.
+ *    defaultLocale     - Default language.
+ *    supportedLocales  - Supported languages.
+ *    settings          - Settings by section (password policy, lockout, grading...).
+ *    primaryHostname   - Primary host; if no primary domain is marked, the slug's subdomain under the base domain.
  */
 public record TenantInfo(UUID id, String slug, String name, TenantStatus status, String defaultLocale,
                          List<String> supportedLocales, Map<String, Object> settings, String primaryHostname) {

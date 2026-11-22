@@ -13,9 +13,9 @@ import java.util.regex.Pattern;
 /**
  * Class: SettingRegistry
  *
- * Registro de claves conocidas: tipo (secreto o no) y validador (devuelve el motivo del rechazo, o null si es válido). Una clave que no
- * está aquí no se puede leer, guardar ni borrar. Los validadores de formato evitan inyección en cabeceras o rutas (p. ej. el id de cuenta
- * de Cloudflare y las direcciones de correo) y acotan cuotas a un máximo de cordura.
+ * Registry of known keys: type (secret or not) and validator (returns the rejection reason, or null if valid). A key that is not
+ * here cannot be read, stored or deleted. The format validators prevent injection in headers or paths (e.g. the Cloudflare account id
+ * and the email addresses) and bound quotas to a sanity maximum.
  */
 final class SettingRegistry {
 
@@ -25,7 +25,7 @@ final class SettingRegistry {
     private static final Pattern REGION = Pattern.compile("^[a-z0-9-]{1,32}$");
     private static final Pattern CREDENTIAL = Pattern.compile("^\\S{8,256}$");
     private static final Pattern LIBRARY_ID = Pattern.compile("^[0-9]{1,12}$");
-    /** Host DNS sin esquema, puerto ni ruta y con al menos un punto y que no sea una IPv4 literal (p. ej. vz-1234abcd-567.b-cdn.net). */
+    /** DNS host without scheme, port or path, with at least one dot and not a literal IPv4 (e.g. vz-1234abcd-567.b-cdn.net). */
     private static final Pattern HOSTNAME = Pattern.compile("^(?=.{1,253}$)(?!\\d{1,3}(?:\\.\\d{1,3}){3}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$");
 
     private static final Pattern VS_PROJECT_ID = Pattern.compile("^prj_[0-9A-HJKMNP-TV-Z]{26}$");
@@ -38,16 +38,16 @@ final class SettingRegistry {
     private static final Pattern AWS_REGION = Pattern.compile("^[a-z]{2}-[a-z]+-\\d$");
     private static final Pattern AWS_KEY = Pattern.compile("^\\S{16,128}$");
     private static final Pattern API_KEY = Pattern.compile("^\\S{16,256}$");
-    /** Id de cuenta de Cloudflare: va en la ruta de la API, así que solo se admite su forma real (32 hex). */
+    /** Cloudflare account id: it goes in the API path, so only its real shape (32 hex) is admitted. */
     private static final Pattern CLOUDFLARE_ACCOUNT = Pattern.compile("^[0-9a-fA-F]{32}$");
 
-    /** Dirección simple (local@dominio.tld): sin nombre, ángulos, espacios ni saltos de línea, para evitar inyección de cabeceras. */
     private static final Pattern UUID_FORM = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
-    /** Bucket R2 de la bandeja de grabaciones: minúsculas, dígitos y guiones (sin puntos, que complican el TLS virtual-host). */
+    /** R2 bucket for the recordings tray: lowercase, digits and hyphens (no dots, which complicate virtual-host TLS). */
     private static final Pattern RTK_BUCKET = Pattern.compile("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$");
-    /** Token o clave que viaja en una cabecera o en JSON: no vacío y sin espacios ni control. */
+    /** Token or key that travels in a header or in JSON: non-empty and with no spaces or control characters. */
     private static final Pattern RTK_SECRET = Pattern.compile("^\\S{1,512}$");
     private static final Pattern RTK_PRESET = Pattern.compile("^[A-Za-z0-9_.-]{1,64}$");
+    /** Simple address (local@domain.tld): no name, angle brackets, spaces or line breaks, to prevent header injection. */
     private static final Pattern EMAIL = Pattern.compile("^(?=.{1,254}$)[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.[A-Za-z]{2,}$");
     private static final Set<String> MAIL_PROVIDERS = Set.of("log", "brevo", "cloudflare");
     private static final int MAX_DISPLAY_NAME = 100;
@@ -56,18 +56,18 @@ final class SettingRegistry {
     private static final Pattern PAYPAL_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
     private static final Pattern WEBHOOK_ID = Pattern.compile("^[A-Z0-9]{10,32}$");
 
-    /** Usuario del Basic Auth del webhook de PagoPlux: ASCII imprimible sin espacios y sin «:» (separa usuario y clave en la cabecera). */
+    /** Basic Auth user of the PagoPlux webhook: printable ASCII without spaces and without «:» (it separates user and password in the header). */
     private static final Pattern PAGOPLUX_CLIENT_ID = Pattern.compile("^[\\x21-\\x7E&&[^:]]{1,128}$");
-    /** Clave del Basic Auth del webhook de PagoPlux: ASCII imprimible sin espacios (el juego de caracteres de Basic es ambiguo fuera de él). */
+    /** Basic Auth password of the PagoPlux webhook: printable ASCII without spaces (Basic's character set is ambiguous outside it). */
     private static final Pattern PAGOPLUX_CLIENT_SECRET = Pattern.compile("^[\\x21-\\x7E]{8,256}$");
     private static final Set<String> PAGOPLUX_TAX_MODES = Set.of("BASE0", "BASE12");
     private static final int MAX_ESTABLISHMENT_NAME = 80;
 
-    /** Client id de Google (…apps.googleusercontent.com) o de Microsoft (GUID): un token sin espacios. */
+    /** Google client id (...apps.googleusercontent.com) or Microsoft's (GUID): a token without spaces. */
     private static final Pattern OIDC_CLIENT_ID = Pattern.compile("^\\S{8,256}$");
     private static final Pattern OIDC_CLIENT_SECRET = Pattern.compile("^\\S{8,512}$");
 
-    private static final long MAX_BYTES = 1L << 50;   // 1 PiB: límite de cordura para cuotas
+    private static final long MAX_BYTES = 1L << 50;   // 1 PiB: sanity limit for quotas
 
     private static final Map<String, Definition> DEFINITIONS = Map.ofEntries(
             def(SettingKeys.STORAGE_ENDPOINT, false, SettingRegistry::endpoint),
@@ -195,7 +195,7 @@ final class SettingRegistry {
         return null;
     }
 
-    /** Nombre visible del remitente: hasta 100 caracteres y sin caracteres de control (evita inyección de cabeceras). */
+    /** Sender display name: up to 100 characters and no control characters (prevents header injection). */
     private static String displayName(String v) { return displayName(v, MAX_DISPLAY_NAME); }
 
     private static String displayName(String v, int max) {
@@ -205,9 +205,9 @@ final class SettingRegistry {
     }
 
     /**
-     * Nombre del establecimiento de PagoPlux: las reglas de {@link #displayName(String, int)} y, además, al menos una letra o un dígito. Al
-     * Paybox viaja saneado (sin {@code & = { } < >}): uno hecho solo de esos signos ({@code &&&}) no dejaría nada que mostrar. El saneado y
-     * su tope son del módulo de PagoPlux, que este no puede usar; aquí se pide lo mínimo para que no se quede vacío.
+     * PagoPlux establishment name: the rules of {@link #displayName(String, int)} and, in addition, at least one letter or digit. It
+     * travels sanitized to Paybox (without {@code & = { } < >}): one made only of those signs ({@code &&&}) would leave nothing to show. The sanitizing and
+     * its cap belong to the PagoPlux module, which this one cannot use; here the minimum is required so that it does not end up empty.
      */
     private static String establishmentName(String v) {
         String error = displayName(v, MAX_ESTABLISHMENT_NAME);
@@ -215,7 +215,7 @@ final class SettingRegistry {
         return v.codePoints().anyMatch(Character::isLetterOrDigit) ? null : "debe tener al menos una letra o un dígito";
     }
 
-    /** Entero dentro de [min, max]. */
+    /** Integer within [min, max]. */
     private static Function<String, String> range(long min, long max) {
         return v -> {
             try {
@@ -227,7 +227,7 @@ final class SettingRegistry {
         };
     }
 
-    /** Base de una API: https (http solo en loopback), sin credenciales ni parámetros; la ruta sí se admite (p. ej. /v1/openai). */
+    /** Base of an API: https (http only on loopback), without credentials or parameters; the path is admitted (e.g. /v1/openai). */
     private static String apiBaseUrl(String v) {
         URI u = parse(v);
         if (u == null || u.getHost() == null) return "URL no válida";
@@ -239,7 +239,7 @@ final class SettingRegistry {
         return null;
     }
 
-    /** https:// o mailto: (botón «Contactar ventas» de la landing). */
+    /** https:// or mailto: («Contactar ventas» button of the landing page). */
     private static String contactUrl(String v) {
         if (v.startsWith("mailto:")) return EMAIL.matcher(v.substring(7)).matches() ? null : "dirección de correo no válida";
         try {

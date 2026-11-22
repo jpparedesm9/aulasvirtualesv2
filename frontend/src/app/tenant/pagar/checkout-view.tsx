@@ -23,33 +23,33 @@ import { PaymentResult } from './payment-result';
 /**
  * Interface: CheckoutViewProps
  *
- * Datos que <PagarPage> entrega a la vista del checkout. `pollMs`, `pollTimeoutMs` y `openTimeoutMs` se pasan tal cual a
- * <usePagoPluxCheckout> (las pruebas los acortan).
+ * Data that <PagarPage> hands to the checkout view. `pollMs`, `pollTimeoutMs` and `openTimeoutMs` are passed as-is to
+ * <usePagoPluxCheckout> (tests shorten them).
  */
 export interface CheckoutViewProps {
   purpose: PaymentPurpose;
-  /** `ref` del propósito (`<plan>:<periodo>`, código del paquete o id de la suscripción de membresía). */
+  /** Purpose `ref` (`<plan>:<period>`, package code or membership subscription id). */
   purposeRef: string;
-  /** Ruta interna de regreso; se vuelve a pasar por `safeReturn`. */
+  /** Internal return path; it goes through `safeReturn` again. */
   returnTo: string;
-  /** Nonce de la CSP del documento (proxy → `tenantRequest()`). */
+  /** CSP nonce of the document (proxy → `tenantRequest()`). */
   nonce: string;
   signedIn: boolean;
   locale: string;
-  /** Nombre de la institución, para el texto del consentimiento al guardar los datos. */
+  /** Institution name, for the consent text when saving the data. */
   tenantName: string;
   summary: CheckoutSummary;
-  /** Medios configurados con su disponibilidad (la membresía: solo PagoPlux). */
+  /** Configured methods with their availability (membership: PagoPlux only). */
   methods: CheckoutMethod[];
-  /** Perfiles guardados del ámbito; `null` sin ámbito o si no se pudieron leer (checkout sin perfiles). */
+  /** Saved profiles of the scope; `null` without a scope or if they could not be read (checkout without profiles). */
   profiles: ProfileListing | null;
   scope: ProfileScope | null;
   prefill?: Partial<ProfileData>;
-  /** Pedido del parámetro `intent` de la URL (UUID validado en la página): se reanuda su consulta en lugar de mostrar el formulario. */
+  /** Order from the `intent` URL parameter (UUID validated in the page): its lookup is resumed instead of showing the form. */
   resumeIntent?: string;
-  /** Solo `PLAN`: fuente del plan de pago vigente; con PayPal se explica el cambio (crédito y primer cobro). `null`/ausente: sin plan de pago. */
+  /** `PLAN` only: source of the current payment plan; with PayPal the change is explained (credit and first charge). `null`/absent: no payment plan. */
   currentPlanSource?: SubscriptionSource | null;
-  /** Solo `MEMBERSHIP` sin sesión: PayPal está configurado (se elige en `/unirse`): la pista para quien no tiene cédula ni RUC enlaza allí. */
+  /** `MEMBERSHIP` without a session only: PayPal is configured (chosen at `/unirse`): the hint for people with no cédula or RUC links there. */
   membershipPayPal?: boolean;
   pollMs?: number;
   pollTimeoutMs?: number;
@@ -59,28 +59,28 @@ export interface CheckoutViewProps {
 /**
  * Constant: NAVIGATION_HOLD_MS
  *
- * Tras `location.assign` el navegador aún tarda en salir: el botón sigue ocupado ese rato para que un segundo clic no repita el checkout.
+ * After `location.assign` the browser still takes a moment to leave: the button stays busy for that time so a second click does not repeat the checkout.
  */
 const NAVIGATION_HOLD_MS = 5000;
 /**
  * Constant: JOIN_PATH
  *
- * Alta pública: quien no tiene cédula ni RUC vuelve aquí a elegir PayPal. Con sesión (renovación o alta con sesión) el medio ya quedó
- * fijado en la suscripción y no hay pista.
+ * Public sign-up: whoever has no cédula or RUC comes back here to choose PayPal. With a session (renewal or sign-up with a session) the method
+ * is already fixed on the subscription and there is no hint.
  */
 const JOIN_PATH = '/unirse';
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /**
  * Function: noSubscription
  *
- * El medio recordado no cambia mientras la página está abierta: no hay a qué suscribirse.
+ * The remembered method does not change while the page is open: there is nothing to subscribe to.
  */
 const noSubscription = () => () => {};
 
 /**
  * Function: planOf
  *
- * `<plan>:<periodo>` → código y periodo (el backend valida ambos).
+ * `<plan>:<period>` → code and period (the backend validates both).
  */
 function planOf(ref: string): { planCode: string; period: SubscriptionPeriod } {
   const i = ref.lastIndexOf(':');
@@ -90,13 +90,13 @@ function planOf(ref: string): { planCode: string; period: SubscriptionPeriod } {
 /**
  * Function: CheckoutView
  *
- * Checkout único (spec §5.2): resumen, medio de pago, datos de facturación y un solo botón. Con PagoPlux un clic valida, guarda el perfil
- * si se pidió, crea el pedido y abre el Paybox (el hook); con PayPal llama al checkout de siempre y navega a su `approveUrl`. Los datos
- * del pagador solo viven en memoria (y, con consentimiento, cifrados en el servidor); la URL lleva solo el id del pedido. Éxito, revisión
- * o caducidad los decide el servidor, nunca el callback del Paybox.
+ * Single checkout (spec §5.2): summary, payment method, billing data and a single button. With PagoPlux one click validates, saves the profile
+ * if requested, creates the order and opens the Paybox (the hook); with PayPal it calls the usual checkout and navigates to its `approveUrl`. The
+ * payer's data lives only in memory (and, with consent, encrypted on the server); the URL carries only the order id. Success, review
+ * or expiry are decided by the server, never by the Paybox callback.
  *
- * El medio elegido es el que la persona marcó o, si no, el último usado en este navegador (<lastProvider>) cuando sigue disponible, y si no
- * el primero disponible. Con PayPal, la URL de aprobación solo se acepta si es `https://`.
+ * The chosen method is the one the person selected or, failing that, the last one used in this browser (<lastProvider>) when it is still available, and otherwise
+ * the first available one. With PayPal, the approval URL is only accepted if it is `https://`.
  *
  * Parameters:
  *
@@ -111,12 +111,12 @@ export function CheckoutView(props: CheckoutViewProps) {
     purpose, ref: purposeRef, nonce, signedIn, resumeIntent, pollMs: props.pollMs, pollTimeoutMs: props.pollTimeoutMs, openTimeoutMs: props.openTimeoutMs,
   });
   const available = methods.filter((m) => m.available);
-  // el último medio usado en este navegador, si está disponible para esta compra; si no, el primero disponible (PagoPlux por delante).
-  // Se lee tras hidratar: el servidor no conoce el almacenamiento del navegador.
+  // the last method used in this browser, if available for this purchase; otherwise the first available one (PagoPlux first).
+  // It is read after hydration: the server does not know the browser's storage.
   const remembered = useSyncExternalStore(noSubscription, lastProvider, () => null);
   const [chosen, setProvider] = useState<CheckoutProvider | null>(null);
   const provider = chosen ?? (available.some((m) => m.provider === remembered) ? remembered : available[0]?.provider ?? null);
-  /** Guardando el perfil (antes de crear el pedido) o saliendo hacia PayPal; `busyRef` cubre además la creación del pedido. */
+  /** Saving the profile (before creating the order) or leaving for PayPal; `busyRef` also covers the order creation. */
   const [busy, setBusy] = useState<'saving' | 'paypal' | null>(null);
   const busyRef = useRef(false);
   const alive = useRef(true);
@@ -136,8 +136,8 @@ export function CheckoutView(props: CheckoutViewProps) {
     return () => { alive.current = false; };
   }, []);
 
-  // Al cambiar de fase se desmonta lo que tenía el foco (el formulario, «Empezar de nuevo»): el foco pasa al resultado o al formulario, en
-  // lugar de perderse en <body>. Si sigue en un elemento vivo (p. ej. el modal del Paybox) no se toca.
+  // When the phase changes, whatever had focus is unmounted (the form, «Empezar de nuevo»): focus moves to the result or the form, instead of
+  // being lost on <body>. If it is still on a live element (e.g. the Paybox modal) it is left alone.
   useEffect(() => {
     if (showForm) {
       const target = focusAfter.current;
@@ -161,7 +161,7 @@ export function CheckoutView(props: CheckoutViewProps) {
     setBusy('paypal');
     try {
       const res = plan ? await billingApi.checkout(plan.planCode, plan.period) : await billingApi.packCheckout(purposeRef);
-      // la aprobación solo puede ir a una URL https (PayPal); cualquier otra cosa es una respuesta inesperada
+      // approval can only go to an https URL (PayPal); anything else is an unexpected response
       if (!/^https:\/\//i.test(res.approveUrl)) throw new Error('approveUrl');
       rememberCheckout({ purpose, ref: purposeRef });
       rememberProvider('PAYPAL');
@@ -182,15 +182,15 @@ export function CheckoutView(props: CheckoutViewProps) {
     if (alive.current) setBusy(null);
     if (!prepared) return;
     setProfileNotice(prepared.notice);
-    // recordar el medio solo tiene sentido si había dónde elegir
+    // remembering the method only makes sense if there was somewhere to choose
     if (purpose !== 'MEMBERSHIP' && available.length > 1) rememberProvider('PAGOPLUX');
     await submit(prepared.payer);
   };
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // doble clic o Enter repetido mientras se guarda el perfil, se crea el pedido o se abre la ventana del Paybox: un solo perfil, un solo
-    // pedido y un solo clic en #pay
+    // double click or repeated Enter while the profile is being saved, the order is created or the Paybox window opens: a single profile, a single
+    // order and a single click on #pay
     if (busyRef.current || !provider || payboxOpening) return;
     busyRef.current = true;
     setProfileNotice(null);
@@ -203,7 +203,7 @@ export function CheckoutView(props: CheckoutViewProps) {
     }
   };
 
-  /** Otro medio: el error de un intento con PayPal ya no habla de lo que hay en pantalla. */
+  /** Another method: the error from a PayPal attempt no longer speaks about what is on screen. */
   const chooseProvider = (next: CheckoutProvider) => {
     setPayPalError(null);
     setProvider(next);
@@ -230,7 +230,7 @@ export function CheckoutView(props: CheckoutViewProps) {
   function changeText(): string | null {
     if (!plan || provider !== 'PAYPAL' || !currentPlanSource) return null;
     if (preview.isPending) return t('change.loading');
-    // sin previsualización no se promete crédito ni fecha: PayPal muestra el cobro antes de aprobarlo
+    // without a preview no credit or date is promised: PayPal shows the charge before approving it
     if (preview.isError || !preview.data) return null;
     const p = preview.data;
     if (p.upgrade) return p.creditCents > 0 ? t('change.upgradeBody', { credit: formatUsd(p.creditCents, locale), date: date(p.firstChargeAt) }) : t('change.upgradeBodyNow');
@@ -270,10 +270,10 @@ export function CheckoutView(props: CheckoutViewProps) {
             </div>
           </form>
         ) : showForm ? (
-          // ningún medio disponible para esta compra: el resumen, el motivo y «Volver», sin formulario ni botón de pago
+          // no method available for this purchase: the summary, the reason and «Volver», with no form or pay button
           <MethodPicker methods={methods} value={null} onChange={setProvider} />
         ) : (
-          // destino del foco cuando el formulario desaparece: lo que la página dice ahora del pago
+          // focus target when the form disappears: what the page now says about the payment
           <div ref={resultRef} tabIndex={-1} className="grid gap-8 outline-none">
             <PaymentResult phase={phase} purpose={purpose} back={back} title={summary.title} errorAlert={errorAlert} onRestart={startAgain} />
           </div>

@@ -18,17 +18,17 @@ import org.springframework.stereotype.Component;
 /**
  * Class: SaleRecoveryImpl
  *
- * {@link SaleRecovery} con {@code GET /v1/billing/subscriptions/{id}/transactions}. Solo se recuperan las transacciones
- * {@code COMPLETED} en USD con importe y hora legibles; el resto que aquí no consta se registra para revisarlo a mano. Sin la hora del
- * cobro no se recupera nada: el webhook trata una venta sin fecha como legítima, pero en un relleno eso podría conservar (y no
- * reembolsar) un cobro tardío. Una venta ya registrada (por el webhook o por un repaso anterior) se salta sin llamar a nada más.
+ * {@link SaleRecovery} with {@code GET /v1/billing/subscriptions/{id}/transactions}. Only {@code COMPLETED} transactions in USD with a
+ * readable amount and time are recovered; the rest that is not recorded here is logged for manual review. Without the charge time nothing
+ * is recovered: the webhook treats a sale without a date as legitimate, but in a backfill that could keep (and not refund) a late charge. A
+ * sale already recorded (by the webhook or by an earlier sweep) is skipped without calling anything else.
  *
- * Corte por caídas: tras {@link #OUTAGE_LIMIT} caídas seguidas de PayPal ({@link PayPalGateway#outage}) las llamadas fallan al momento
- * durante {@link #OUTAGE_PAUSE}, sin ir a PayPal: el repaso salta esas filas (no las vence) y no sostiene el candado de sesión esperando
- * plazos. Un éxito lo reinicia.
+ * Outage cut-off: after {@link #OUTAGE_LIMIT} consecutive PayPal outages ({@link PayPalGateway#outage}) calls fail immediately for
+ * {@link #OUTAGE_PAUSE}, without going to PayPal: the sweep skips those rows (it does not expire them) and does not hold the session lock
+ * waiting for timeouts. A success resets it.
  *
- * Supuestos por comprobar en sandbox: el {@code id} de la transacción es el id de la venta v1 que trae el webhook (si no, la venta
- * recuperada y su webhook tardío se registrarían dos veces) y PayPal admite una ventana de {@link #WINDOW}.
+ * Assumptions to verify in the sandbox: the transaction {@code id} is the v1 sale id that the webhook carries (otherwise the recovered sale
+ * and its late webhook would be recorded twice) and PayPal admits a window of {@link #WINDOW}.
  */
 @Component
 class SaleRecoveryImpl implements SaleRecovery {
@@ -36,7 +36,7 @@ class SaleRecoveryImpl implements SaleRecovery {
     /**
      * Constant: WINDOW
      *
-     * Ventana de búsqueda: más que un mes (PayPal reintenta el webhook unos días; el repaso pasa cada 6 h).
+     * Search window: more than a month (PayPal retries the webhook for a few days; the sweep runs every 6 h).
      */
     static final Duration WINDOW = Duration.ofDays(35);
     static final int OUTAGE_LIMIT = 5;
@@ -56,27 +56,27 @@ class SaleRecoveryImpl implements SaleRecovery {
     /**
      * Function: recover
      *
-     * Consulta las transacciones de la suscripción en los últimos 35 días ({@link #WINDOW}) y reproduce, por el camino del webhook, las
-     * {@code COMPLETED} en USD que aquí no constan. Con el corte por caídas abierto lanza {@code PAYPAL_ERROR} sin ir a PayPal. Una
-     * suscripción nula o en blanco devuelve 0.
+     * Queries the subscription's transactions in the last 35 days ({@link #WINDOW}) and replays, through the webhook path, the
+     * {@code COMPLETED} ones in USD that are not recorded here. With the outage cut-off open it throws {@code PAYPAL_ERROR} without going
+     * to PayPal. A null or blank subscription returns 0.
      *
      * Parameters:
      *
-     *    paypalSubscriptionId - Id de la suscripción en PayPal.
+     *    paypalSubscriptionId - Subscription id in PayPal.
      *
      * Returns:
      *
-     *    Cuántas ventas se reprodujeron.
+     *    How many sales were replayed.
      *
      * Throws:
      *
-     *    DomainException - Si PayPal falla o el corte por caídas está abierto.
+     *    DomainException - If PayPal fails or the outage cut-off is open.
      */
     @Override
     public int recover(String paypalSubscriptionId) {
         if (paypalSubscriptionId == null || paypalSubscriptionId.isBlank()) return 0;
         Instant now = Instant.now();
-        if (now.isBefore(pausedUntil)) throw new DomainException(ErrorCode.PAYPAL_ERROR);   // corte abierto: sin ir a PayPal
+        if (now.isBefore(pausedUntil)) throw new DomainException(ErrorCode.PAYPAL_ERROR);   // cut-off open: without going to PayPal
         List<PayPalClient.Transaction> found;
         try {
             found = paypal.listTransactions(config.current(), paypalSubscriptionId, now.minus(WINDOW), now);
@@ -113,7 +113,7 @@ class SaleRecoveryImpl implements SaleRecovery {
     /**
      * Function: resetOutages
      *
-     * Solo para pruebas: cierra el corte por caídas.
+     * For tests only: closes the outage cut-off.
      */
     void resetOutages() {
         outages.set(0);

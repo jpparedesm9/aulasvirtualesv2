@@ -7,9 +7,9 @@ import jakarta.validation.constraints.Size;
 /**
  * Class: PayerData
  *
- * Datos de facturación del pagador tal como los valida {@link PayerRules}. Nunca se persisten desde este módulo, salvo el HMAC de la
- * identificación. Las restricciones son las mismas que las del cuerpo del pedido de pago ({@code PagoPluxDtos.PayerBody}, con los topes de
- * {@link PayerRules}): quien valida estos datos fuera de una petición de pago (los perfiles de facturación) aplica la misma forma.
+ * Payer billing data as validated by {@link PayerRules}. It is never persisted from this module, except the identification's HMAC. The
+ * constraints are the same as those of the payment order body ({@code PagoPluxDtos.PayerBody}, with the caps of {@link PayerRules}):
+ * whoever validates this data outside a payment request (the billing profiles) applies the same form.
  */
 public record PayerData(@NotBlank @Size(max = PayerRules.IDENTIFICATION_MAX) String identification,
                         @NotBlank @Size(max = PayerRules.NAME_MAX) String name,

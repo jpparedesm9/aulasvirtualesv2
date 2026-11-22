@@ -8,23 +8,23 @@ import type { ResolvedTheme, TenantInfo } from './types';
 /**
  * File: server.ts
  *
- * Acceso del servidor al backend con la identidad de institución (host) y el proxy de confianza, más la lectura cacheada del
- * tenant y su tema. Solo servidor.
+ * Server access to the backend with the institution identity (host) and the trusted proxy, plus the cached reading of the
+ * tenant and its theme. Server only.
  */
 
 /**
  * Interface: BackendInit
  *
- * Opciones de <fetchBackend>: las de `RequestInit` más el host de la institución y, opcionalmente, el token de acceso y el idioma.
+ * Options of <fetchBackend>: those of `RequestInit` plus the institution host and, optionally, the access token and the language.
  *
  * Properties:
  *
- *    host           - Host del tenant (normalizado): se envía como X-Forwarded-Host.
- *    accessToken    - Si viene, se envía como `Authorization: Bearer`.
- *    acceptLanguage - Si viene, se envía como `Accept-Language`.
+ *    host           - Tenant host (normalized): sent as X-Forwarded-Host.
+ *    accessToken    - If present, sent as `Authorization: Bearer`.
+ *    acceptLanguage - If present, sent as `Accept-Language`.
  */
 export interface BackendInit extends RequestInit {
-  /** Host del tenant (normalizado): se envía como X-Forwarded-Host. */
+  /** Tenant host (normalized): sent as X-Forwarded-Host. */
   host: string;
   accessToken?: string | null;
   acceptLanguage?: string | null;
@@ -33,20 +33,20 @@ export interface BackendInit extends RequestInit {
 /**
  * Function: fetchBackend
  *
- * Llama al backend con las cabeceras de proxy de confianza. Solo servidor.
+ * Calls the backend with the trusted proxy headers. Server only.
  *
- * Añade `X-Forwarded-Host` (así el backend resuelve la institución), `X-Proxy-Token` (si `BFF_PROXY_TOKEN` no está vacío), las
- * cabeceras del service token de Cloudflare Access (<accessHeaders>) y `Accept: application/json, application/problem+json` si
- * quien llama no fijó `Accept`.
+ * Adds `X-Forwarded-Host` (so the backend resolves the institution), `X-Proxy-Token` (if `BFF_PROXY_TOKEN` is not empty), the
+ * Cloudflare Access service token headers (<accessHeaders>) and `Accept: application/json, application/problem+json` if
+ * the caller did not set `Accept`.
  *
  * Parameters:
  *
- *    path - Ruta del backend con barra inicial (se antepone `API_BASE_URL`).
- *    init - Ver <BackendInit>.
+ *    path - Backend path with a leading slash (`API_BASE_URL` is prepended).
+ *    init - See <BackendInit>.
  *
  * Returns:
  *
- *    La respuesta cruda; no lanza por estados HTTP.
+ *    The raw response; it does not throw on HTTP statuses.
  */
 export async function fetchBackend(path: string, init: BackendInit): Promise<Response> {
   const { host, accessToken, acceptLanguage, headers, ...rest } = init;
@@ -63,15 +63,15 @@ export async function fetchBackend(path: string, init: BackendInit): Promise<Res
 /**
  * Function: getTenant
  *
- * Tenant del host, o null si el backend responde 404 (host desconocido). Caché 60 s por host (etiqueta `tenant:<host>`).
+ * Tenant of the host, or null if the backend answers 404 (unknown host). Cached 60 s per host (tag `tenant:<host>`).
  *
  * Parameters:
  *
- *    host - Host normalizado.
+ *    host - Normalized host.
  *
  * Returns:
  *
- *    <TenantInfo> o `null`. Lanza si el backend responde otro error.
+ *    <TenantInfo> or `null`. Throws if the backend answers another error.
  */
 export async function getTenant(host: string): Promise<TenantInfo | null> {
   const res = await fetchBackend('/api/public/tenant', { host, next: { revalidate: 60, tags: [`tenant:${host}`] } });
@@ -83,18 +83,18 @@ export async function getTenant(host: string): Promise<TenantInfo | null> {
 /**
  * Function: getTheme
  *
- * Tema efectivo del host. Caché 60 s por host; los tokens se validan contra el esquema v2. Si no lo cumplen (p. ej. un tenant previo
- * a V7 que conserva overrides del vocabulario v1 y el backend los fusiona con los tokens v2) se registra el error y se usan los
- * tokens del tema de referencia `aulas`: la app sigue renderizando y el administrador puede entrar a /admin/theme a corregirlo.
- * La etiqueta de caché es `theme:<host>`.
+ * Effective theme of the host. Cached 60 s per host; the tokens are validated against the v2 schema. If they do not comply (e.g. a tenant prior
+ * to V7 that keeps overrides of the v1 vocabulary and the backend merges them with the v2 tokens) the error is logged and the
+ * tokens of the `aulas` reference theme are used: the app keeps rendering and the administrator can go to /admin/theme to fix it.
+ * The cache tag is `theme:<host>`.
  *
  * Parameters:
  *
- *    host - Host normalizado.
+ *    host - Normalized host.
  *
  * Returns:
  *
- *    <ResolvedTheme>; lanza si el backend no responde ok.
+ *    <ResolvedTheme>; throws if the backend does not answer ok.
  */
 export async function getTheme(host: string): Promise<ResolvedTheme> {
   const res = await fetchBackend('/api/public/theme', { host, next: { revalidate: 60, tags: [`theme:${host}`] } });

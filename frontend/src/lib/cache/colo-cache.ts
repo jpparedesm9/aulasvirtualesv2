@@ -1,29 +1,29 @@
 /**
  * File: colo-cache.ts
  *
- * Caché incremental de OpenNext sobre la Cache API del centro de datos, con «copia al instante» (ADR-0130).
+ * OpenNext incremental cache on top of the data center's Cache API, with an "instant copy" (stale-while-revalidate) behaviour (ADR-0130).
  *
- * Next sirve una entrada caducada y la refresca en segundo plano, pero solo si la entrada sigue en la caché. El envoltorio regional
- * de OpenNext la guardaba con `max-age` = su `revalidate` (60 s para tenant, tema y portada): desaparecía justo al caducar y la
- * siguiente visita esperaba al backend. Aquí cada entrada se conserva un día; quién está caducada lo sigue decidiendo Next con el
- * `revalidate` de cada `fetch`. Coste: tras un rato sin visitas, el primer visitante ve el dato de la visita anterior.
+ * Next serves an expired entry and refreshes it in the background, but only if the entry is still in the cache. OpenNext's regional
+ * wrapper stored it with `max-age` = its `revalidate` (60 s for tenant, theme and landing page): it disappeared right when it expired and the
+ * next visit waited for the backend. Here each entry is kept for a day; which one is expired is still decided by Next with the
+ * `revalidate` of each `fetch`. Cost: after a while without visits, the first visitor sees the data from the previous visit.
  *
- * Sin dependencias de `@opennextjs/*` para poder probarlo: `open-next-cache-store.ts` lo conecta con `caches` y el id del build.
+ * Free of `@opennextjs/*` dependencies so it can be tested: `open-next-cache-store.ts` wires it to `caches` and the build id.
  */
 
 /**
  * Constant: STALE_TTL_SECONDS
  *
- * Vida de una entrada en la Cache API: un día (86 400 s). Quién está caducada lo decide Next con el `revalidate` de cada `fetch`.
+ * Lifetime of an entry in the Cache API: one day (86 400 s). Which one is expired is decided by Next with the `revalidate` of each `fetch`.
  */
 export const STALE_TTL_SECONDS = 86_400;
 
 /**
- * Constants: Mantenimiento y tipos de entrada
+ * Constants: Maintenance and entry types
  *
- * - MAINTENANCE_PATH: ruta del backend cuyo estado no admite copia vieja: un mantenimiento programado debe verse a la primera.
- * - MAINTENANCE_FALLBACK_SECONDS: vida de esa entrada (60 s) si no trae `revalidate` válido.
- * - CACHE_TYPES: tipos de entrada que <createColoCache> borra por clave (`cache`, `fetch`, `composable`).
+ * - MAINTENANCE_PATH: backend path whose status does not allow a stale copy: a scheduled maintenance must be seen on the first visit.
+ * - MAINTENANCE_FALLBACK_SECONDS: lifetime of that entry (60 s) if it carries no valid `revalidate`.
+ * - CACHE_TYPES: entry types that <createColoCache> deletes by key (`cache`, `fetch`, `composable`).
  */
 const MAINTENANCE_PATH = '/api/public/site/maintenance';
 const MAINTENANCE_FALLBACK_SECONDS = 60;
@@ -32,22 +32,22 @@ const CACHE_TYPES = ['cache', 'fetch', 'composable'] as const;
 /**
  * Interface: ColoCacheEntry
  *
- * Entrada guardada: el valor de Next y su marca de tiempo de escritura (`lastModified`).
+ * Stored entry: Next's value and its write timestamp (`lastModified`).
  */
 export interface ColoCacheEntry { value: unknown; lastModified: number }
 
 /**
  * Function: ttlSeconds
  *
- * Segundos que la Cache API conserva una entrada: un día, salvo el mantenimiento, que conserva su `revalidate`.
+ * Seconds the Cache API keeps an entry: one day, except for maintenance, which keeps its `revalidate`.
  *
  * Parameters:
  *
- *    value - Valor que Next quiere guardar; se reconoce el mantenimiento por la URL de `value.data.url`.
+ *    value - Value Next wants to store; maintenance is recognized by the URL in `value.data.url`.
  *
  * Returns:
  *
- *    <STALE_TTL_SECONDS>, o el `revalidate` positivo del mantenimiento (60 si no lo trae).
+ *    <STALE_TTL_SECONDS>, or the positive `revalidate` of the maintenance entry (60 if it carries none).
  */
 export function ttlSeconds(value: unknown): number {
   const entry = value as { revalidate?: unknown; data?: { url?: unknown } } | null | undefined;
@@ -59,18 +59,18 @@ export function ttlSeconds(value: unknown): number {
 /**
  * Function: cacheUrl
  *
- * URL de la entrada en la Cache API. Cada segmento va codificado y una clave con un segmento `.` o `..` no tiene URL: el analizador
- * de URL la resolvería a la de otra entrada.
+ * URL of the entry in the Cache API. Each segment is encoded and a key with a `.` or `..` segment has no URL: the URL parser
+ * would resolve it to that of another entry.
  *
  * Parameters:
  *
- *    buildId   - Id del build (aísla las entradas de cada versión).
- *    key       - Clave de Next.
- *    cacheType - Tipo de entrada (`cache` por defecto).
+ *    buildId   - Build id (isolates the entries of each version).
+ *    key       - Next key.
+ *    cacheType - Entry type (`cache` by default).
  *
  * Returns:
  *
- *    La URL sintética en `http://cache.local`, o `null` si la clave no tiene URL segura.
+ *    The synthetic URL on `http://cache.local`, or `null` if the key has no safe URL.
  */
 export function cacheUrl(buildId: string, key: string, cacheType = 'cache'): string | null {
   const segments = `/${buildId}/${key}.${cacheType}`.replace(/\/+/g, '/').split('/');
@@ -81,14 +81,14 @@ export function cacheUrl(buildId: string, key: string, cacheType = 'cache'): str
 /**
  * Function: createColoCache
  *
- * Crea el almacén (`name` `cf-colo-swr`) con `get`, `set` y `delete`. La Cache API se abre una sola vez y de forma perezosa.
- * Un fallo de lectura, escritura o borrado se registra con `console.error` y se trata como fallo de caché (`get` devuelve `null`):
- * nunca rompe la petición. `delete` borra la clave en todos los tipos de <CACHE_TYPES>.
+ * Creates the store (`name` `cf-colo-swr`) with `get`, `set` and `delete`. The Cache API is opened only once and lazily.
+ * A read, write or delete failure is logged with `console.error` and treated as a cache failure (`get` returns `null`):
+ * it never breaks the request. `delete` deletes the key in every type of <CACHE_TYPES>.
  *
  * Parameters:
  *
- *    open    - Abre la Cache API (en Workers, `caches.open(...)`).
- *    buildId - Devuelve el id del build actual.
+ *    open    - Opens the Cache API (in Workers, `caches.open(...)`).
+ *    buildId - Returns the id of the current build.
  */
 export function createColoCache(open: () => Promise<Cache>, buildId: () => string) {
   let instance: Promise<Cache> | undefined;
@@ -113,7 +113,7 @@ export function createColoCache(open: () => Promise<Cache>, buildId: () => strin
       const url = cacheUrl(buildId(), key, cacheType);
       if (url === null) return;
       try {
-        // `Date.now()` en Workers es la hora de la última E/S: suficiente para medir la edad de una entrada.
+        // `Date.now()` in Workers is the time of the last I/O: enough to measure the age of an entry.
         const entry: ColoCacheEntry = { value, lastModified: Date.now() };
         await (await cache()).put(url, new Response(JSON.stringify(entry), { headers: { 'cache-control': `max-age=${ttlSeconds(value)}` } }));
       } catch (err) {

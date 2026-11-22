@@ -23,12 +23,12 @@ import org.springframework.stereotype.Component;
 /**
  * Class: BillingReconciler
  *
- * Repaso de suscripciones (spec §6.5): vence, avisa, limpia pendientes y concilia con PayPal. Un solo nodo a la vez.
+ * Subscription sweep (spec §6.5): expires, warns, cleans up pending ones and reconciles with PayPal. One node at a time.
  *
- * El bloqueo asesor global es de SESIÓN y vive en una conexión propia mientras dura el barrido; el barrido no corre dentro de ninguna
- * transacción: cada paso usa las transacciones cortas de {@link SubscriptionService} (bloqueo por suscripción) y las llamadas a PayPal
- * quedan fuera de ellas. Una transacción envolvente haría que todos esos bloqueos y una conexión se sostuvieran hasta el final del
- * barrido. El fallo de una suscripción se registra (solo la clase) y no aborta el resto.
+ * The global advisory lock is a SESSION lock and lives on its own connection for the duration of the sweep; the sweep does not run inside
+ * any transaction: each step uses the short transactions of {@link SubscriptionService} (per-subscription lock) and the PayPal calls stay
+ * outside them. A wrapping transaction would make all those locks and one connection be held until the end of the sweep. The failure of one
+ * subscription is logged (class only) and does not abort the rest.
  */
 @Component
 public class BillingReconciler {
@@ -56,7 +56,7 @@ public class BillingReconciler {
     /**
      * Function: tick
      *
-     * Repaso completo ({@link #sweep}) cada {@code app.billing.reconcile-delay} (6 h por omisión) bajo el candado de sesión global.
+     * Full sweep ({@link #sweep}) every {@code app.billing.reconcile-delay} (6 h by default) under the global session lock.
      */
     @Scheduled(fixedDelayString = "${app.billing.reconcile-delay:PT6H}", initialDelayString = "${app.billing.reconcile-initial-delay:PT5M}")
     public void tick() { underLock("Repaso de cobros", this::sweep); }
@@ -64,10 +64,10 @@ public class BillingReconciler {
     /**
      * Function: retryCancels
      *
-     * Tic rápido (spec §4.1: primer reintento de una baja pendiente en 15 minutos como máximo): reintenta en PayPal las bajas pedidas y
-     * aún sin confirmar y los reembolsos de los cobros tardíos (de planes y de membresías: todos son pagos de billing). Bajo el mismo
-     * candado de sesión que el repaso: nunca se solapa con él ni con otro nodo. Cada pasada se detiene tras 5 caídas seguidas de PayPal
-     * (un rechazo propio de una fila se salta sin contar).
+     * Fast tick (spec §4.1: first retry of a pending cancellation within 15 minutes at most): retries in PayPal the requested and still
+     * unconfirmed cancellations and the refunds of late charges (of plans and of memberships: they are all billing payments). Under the
+     * same session lock as the sweep: it never overlaps with it or with another node. Each pass stops after 5 consecutive PayPal outages (a
+     * rejection specific to one row is skipped without counting).
      */
     @Scheduled(fixedDelayString = "${app.billing.cancel-retry-delay:PT10M}", initialDelayString = "${app.billing.cancel-retry-initial-delay:PT2M}")
     public void retryCancels() { underLock("Reintento de bajas", this::retryPendingCancels); }
@@ -75,7 +75,7 @@ public class BillingReconciler {
     /**
      * Function: underLock
      *
-     * Ejecuta {@code work} con el candado de sesión global; si otro nodo lo tiene, no hace nada.
+     * Runs {@code work} with the global session lock; if another node holds it, it does nothing.
      */
     private void underLock(String what, Runnable work) {
         Connection lockConnection;
@@ -103,7 +103,8 @@ public class BillingReconciler {
     /**
      * Function: retryPendingCancels
      *
-     * Planes de institución, membresías (y demás suscripciones ajenas) por el SPI y, después, los cobros tardíos sin reembolsar.
+     * Institution plans, memberships (and other third-party subscriptions) through the SPI and, afterwards, the late charges not yet
+     * refunded.
      */
     private void retryPendingCancels() {
         try {
@@ -134,8 +135,8 @@ public class BillingReconciler {
     /**
      * Function: release
      *
-     * Suelta el bloqueo de sesión antes de devolver la conexión al pool; si no se puede garantizar, la conexión se descarta.
-      */
+     * Releases the session lock before returning the connection to the pool; if that cannot be guaranteed, the connection is discarded.
+     */
     private static void release(Connection c, boolean locked) {
         boolean clean = true;
         if (locked) {
@@ -158,10 +159,10 @@ public class BillingReconciler {
     /**
      * Function: sweep
      *
-     * El repaso sin el candado (las pruebas lo llaman directamente: {@link #tick} se omite si otro nodo o el tic programado lo tiene). Orden:
-     * suscripciones que no son de PayPal (vencer o avisar de que vencen pronto), las de PayPal (hasta {@value #MAX_PAYPAL_PER_TICK} por pasada:
-     * relleno de ventas perdidas, abandonar pendientes de más de 24 h, vencer o conciliar) y el barrido de los {@link PayPalSubscriptionHandler}.
-     * El fallo de una fila se registra y no aborta el resto.
+     * The sweep without the lock (tests call it directly: {@link #tick} is skipped if another node or the scheduled tick holds it). Order:
+     * non-PayPal subscriptions (expire or warn that they expire soon), PayPal ones (up to {@value #MAX_PAYPAL_PER_TICK} per pass: backfill
+     * of lost sales, abandon pending ones older than 24 h, expire or reconcile) and the sweep of the {@link PayPalSubscriptionHandler}s.
+     * The failure of one row is logged and does not abort the rest.
      */
     void sweep() {
         Instant now = Instant.now();
@@ -180,7 +181,7 @@ public class BillingReconciler {
                 log.warn("Repaso de cobros: suscripción {} no conciliada ({})", s.id(), e.getClass().getSimpleName());
             }
         }
-        // Membresías y demás suscripciones ajenas (cobros B, R4): bajo el mismo candado de sesión y sin transacción exterior.
+        // Memberships and other third-party subscriptions (B charges, R4): under the same session lock and without an outer transaction.
         for (PayPalSubscriptionHandler h : handlers.orderedStream().toList()) {
             try {
                 h.sweep();
@@ -193,7 +194,7 @@ public class BillingReconciler {
     /**
      * Function: sweepNonPayPal
      *
-     * Cupón, manual y prepago: vence si le toca; si no, avisa una sola vez cuando falta una semana o menos ({@code EXPIRING_LEAD}).
+     * Coupon, manual and prepaid: expires if it is due; otherwise warns only once when a week or less remains ({@code EXPIRING_LEAD}).
      */
     private void sweepNonPayPal(Sub s, Instant now, Duration grace) {
         if (s.currentPeriodEnd() == null) return;
@@ -207,19 +208,20 @@ public class BillingReconciler {
     /**
      * Function: sweepPayPal
      *
-     * Una suscripción de PayPal: corta el cobro si la institución está suspendida y no tenía la baja pedida, rellena las ventas perdidas
-     * (ADR-0121), y luego abandona la PENDING vieja, vence la que le toca o la concilia con PayPal.
+     * A PayPal subscription: cuts off the charge if the institution is suspended and had not requested the cancellation, backfills lost
+     * sales (ADR-0121), and then abandons the old PENDING one, expires the one that is due or reconciles it with PayPal.
      */
     private void sweepPayPal(Sub s, Instant now, Duration grace) {
         if (s.source() != SubscriptionSource.PAYPAL) return;
-        // red de seguridad del oyente de TenantStatusChanged (un evento perdido) y relleno de las ya suspendidas al desplegar: la misma
-        // baja con origen TENANT_SUSPENDED; las que ya la tienen pedida siguen el curso normal
+        // safety net for the TenantStatusChanged listener (a lost event) and backfill of those already suspended on deploy: the same
+        // cancellation with origin TENANT_SUSPENDED; those that already have it requested follow the normal course
         if (s.status().open() && !SubscriptionService.cancelRequested(s) && suspended(s)) {
             service.cancelForSuspension(s.tenantId());
             return;
         }
-        // relleno (ADR-0121): antes de decidir si vence, las ventas que PayPal cobró y cuyo webhook no llegó entran como si hubiera
-        // llegado (alargan o reabren el periodo); si PayPal falla, la fila no se procesa en esta pasada (no se vence a ciegas)
+        // backfill (ADR-0121): before deciding whether it expires, the sales that PayPal charged and whose webhook did not arrive enter as
+        // if it had arrived (they extend or reopen the period); if PayPal fails, the row is not processed in this pass (it is not expired
+        // blindly)
         if (s.status() != SubscriptionStatus.PENDING && sales.recover(s.paypalSubscriptionId()) > 0) {
             s = subs.byId(s.id()).orElse(s);
             if (!s.status().open()) return;
@@ -229,15 +231,15 @@ public class BillingReconciler {
         } else if (SubscriptionService.isDue(s, now, grace)) {
             service.expireIfDue(s, grace);
         } else {
-            service.reconcile(s);   // incluye las marcadas para terminar: reintenta su baja en PayPal o cierra la fila
+            service.reconcile(s);   // includes those marked to end: retries its cancellation in PayPal or closes the row
         }
     }
 
     /**
      * Function: suspended
      *
-     * Estado de la institución por la API pública de tenancy (billing → tenancy; nunca al revés).
-      */
+     * Institution status through the public tenancy API (billing → tenancy; never the other way around).
+     */
     private boolean suspended(Sub s) {
         return tenants.byId(s.tenantId()).map(t -> t.status() == TenantStatus.SUSPENDED).orElse(false);
     }

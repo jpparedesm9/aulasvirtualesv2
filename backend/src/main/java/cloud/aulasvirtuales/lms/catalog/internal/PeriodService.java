@@ -24,10 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: PeriodService
  *
- * Periodos académicos de la institución: crear, editar, cambiar de estado y borrar. Implementa {@link Periods} para los demás módulos.
+ * Academic periods of the institution: create, edit, change status and delete. Implements {@link Periods} for the other modules.
  *
- * El estado del periodo decide si sus cursos son de solo lectura: con el periodo CLOSED, {@code CatalogService} rechaza las escrituras
- * del curso. Crear, editar, cambiar de estado y borrar exige {@code period:manage}.
+ * The period's status decides whether its courses are read-only: with the period CLOSED, {@code CatalogService} rejects the course
+ * writes. Creating, editing, changing status and deleting require {@code period:manage}.
  */
 @Service
 @Transactional
@@ -43,7 +43,7 @@ public class PeriodService implements Periods {
         this.permissions = permissions;
     }
 
-    /** Todos los periodos, del inicio más reciente al más antiguo (sin fecha al final) y por nombre. Exige {@code course:browse}. */
+    /** All periods, from the most recent start to the oldest (undated last) and then by name. Requires {@code course:browse}. */
     @Transactional(readOnly = true)
     public List<AcademicPeriod> list() {
         if (!permissions.has(userId(), Capabilities.COURSE_BROWSE, permissions.systemNodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
@@ -53,7 +53,7 @@ public class PeriodService implements Periods {
                 .toList();
     }
 
-    /** ¿Puede la persona autenticada administrar periodos? (decide si ve el número de cursos). */
+    /** Can the authenticated person manage periods? (decides whether they see the course count). */
     @Transactional(readOnly = true)
     public boolean canManage() { return permissions.has(userId(), Capabilities.PERIOD_MANAGE); }
 
@@ -63,12 +63,12 @@ public class PeriodService implements Periods {
     /**
      * Function: create
      *
-     * Crea un periodo en estado PLANNED. Exige {@code period:manage}.
+     * Creates a period in PLANNED status. Requires {@code period:manage}.
      *
      * Throws:
      *
-     *    DomainException con {@code PERIOD_NAME_TAKEN} si el nombre ya existe (sin distinguir mayúsculas) o {@code VALIDATION} si el fin es
-     *    anterior al inicio.
+     *    DomainException with {@code PERIOD_NAME_TAKEN} if the name already exists (case-insensitive) or {@code VALIDATION} if the end is
+     *    before the start.
      */
     public AcademicPeriod create(String name, String code, LocalDate startsOn, LocalDate endsOn) {
         requireManage();
@@ -81,7 +81,7 @@ public class PeriodService implements Periods {
         return periods.saveAndFlush(p);
     }
 
-    /** Campos nulos = sin cambio; {@code clearDates} borra ambas fechas. */
+    /** Null fields = no change; {@code clearDates} clears both dates. */
     public AcademicPeriod update(UUID id, String name, String code, LocalDate startsOn, LocalDate endsOn, Boolean clearDates) {
         requireManage();
         AcademicPeriod p = get(id);
@@ -107,12 +107,12 @@ public class PeriodService implements Periods {
     /**
      * Function: changeStatus
      *
-     * Cambia el estado (PLANNED, ACTIVE o CLOSED). Cualquier paso entre los tres estados es válido; cerrar el periodo pone sus cursos en
-     * solo lectura y reabrirlo los vuelve a abrir.
+     * Changes the status (PLANNED, ACTIVE or CLOSED). Any transition among the three statuses is valid; closing the period makes its
+     * courses read-only and reopening it opens them again.
      *
      * Throws:
      *
-     *    DomainException con {@code VALIDATION} si el estado no existe.
+     *    DomainException with {@code VALIDATION} if the status does not exist.
      */
     public AcademicPeriod changeStatus(UUID id, String status) {
         requireManage();
@@ -124,11 +124,11 @@ public class PeriodService implements Periods {
     /**
      * Function: delete
      *
-     * Borra el periodo. Exige {@code period:manage}.
+     * Deletes the period. Requires {@code period:manage}.
      *
      * Throws:
      *
-     *    DomainException con {@code PERIOD_IN_USE} si algún curso lo usa.
+     *    DomainException with {@code PERIOD_IN_USE} if any course uses it.
      */
     public void delete(UUID id) {
         requireManage();
@@ -138,7 +138,7 @@ public class PeriodService implements Periods {
         periods.flush();
     }
 
-    // --- API pública (Periods): sin permisos, quien llama los comprueba ---
+    // --- Public API (Periods): no permissions, the caller checks them ---
 
     @Override
     @Transactional(readOnly = true)

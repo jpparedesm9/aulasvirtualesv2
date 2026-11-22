@@ -5,43 +5,43 @@ import java.util.UUID;
 /**
  * Interface: Ledger
  *
- * Libro mayor de la institución para otros módulos (retiros, cobros C). Es de solo añadir: un error se corrige con un ajuste, nunca
- * editando asientos.
+ * The institution's ledger for other modules (withdrawals, C charges). It is append-only: an error is corrected with an adjustment, never
+ * by editing entries.
  */
 public interface Ledger {
     /**
      * Function: balance
      *
-     * Disponible = asientos con {@code available_at <= now()}; pendiente = el resto. Puede ser negativo.
+     * Available = entries with {@code available_at <= now()}; pending = the rest. It can be negative.
      *
      * Parameters:
      *
-     *    tenantId - Institución consultada.
+     *    tenantId - Institution queried.
      *
      * Returns:
      *
-     *    El saldo disponible y el pendiente, en centavos USD.
+     *    The available and the pending balance, in USD cents.
      */
     LedgerBalance balance(UUID tenantId);
 
     /**
      * Function: adjust
      *
-     * Ajuste manual firmado (nota obligatoria), disponible de inmediato. Devuelve el id del asiento. El libro mayor solo se enmienda así.
+     * Signed manual adjustment (note required), available immediately. Returns the entry id. This is the only way the ledger is amended.
      *
      * Parameters:
      *
-     *    tenantId    - Institución cuyo saldo se corrige.
-     *    amountCents - Importe firmado en centavos: positivo acredita, negativo debita.
-     *    note        - Motivo; obligatorio.
+     *    tenantId    - Institution whose balance is corrected.
+     *    amountCents - Signed amount in cents: positive credits, negative debits.
+     *    note        - Reason; required.
      *
      * Returns:
      *
-     *    El id del asiento.
+     *    The entry id.
      *
      * Throws:
      *
-     *    IllegalArgumentException - En la implementación, si la nota falta o está en blanco.
+     *    IllegalArgumentException - In the implementation, if the note is missing or blank.
      */
     UUID adjust(UUID tenantId, long amountCents, String note);
 }

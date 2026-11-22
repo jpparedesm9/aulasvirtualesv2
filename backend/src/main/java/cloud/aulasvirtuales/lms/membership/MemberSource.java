@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.membership;
 /**
  * Enum: MemberSource
  *
- * Origen de una membresía: suscripción de PayPal, membresía gratuita (precio 0), concesión manual (reservada, R13) o pago único con PagoPlux (prepago).
+ * Origin of a membership: PayPal subscription, free membership (price 0), manual grant (reserved, R13) or one-time PagoPlux payment
+ * (prepaid).
  */
 public enum MemberSource { PAYPAL, FREE, MANUAL, PAGOPLUX }

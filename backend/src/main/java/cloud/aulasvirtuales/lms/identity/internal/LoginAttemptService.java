@@ -10,8 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: LoginAttemptService
  *
- * Contador de intentos fallidos de contraseña y bloqueo temporal. Cada operación corre en una transacción nueva (REQUIRES_NEW) con
- * bloqueo de fila: así el fallo queda guardado aunque la petición que lo originó termine en error y dos intentos simultáneos no se pisan.
+ * Counter of failed password attempts and temporary lockout. Each operation runs in a new transaction (REQUIRES_NEW) with
+ * a row lock: so the failure stays stored even if the request that caused it ends in error and two simultaneous attempts do not overwrite each other.
  */
 @Service
 public class LoginAttemptService {
@@ -27,11 +27,11 @@ public class LoginAttemptService {
     /**
      * Function: failure
      *
-     * Registra un fallo con las reglas de bloqueo vigentes de la institución.
+     * Records a failure with the institution's current lockout rules.
      *
      * Parameters:
      *
-     *    userId - Cuenta que falló.
+     *    userId - Account that failed.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void failure(UUID userId) {
@@ -42,11 +42,11 @@ public class LoginAttemptService {
     /**
      * Function: success
      *
-     * Registra un ingreso correcto con contraseña.
+     * Records a successful password sign-in.
      *
      * Parameters:
      *
-     *    userId - Cuenta que entró.
+     *    userId - Account that signed in.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void success(UUID userId) {

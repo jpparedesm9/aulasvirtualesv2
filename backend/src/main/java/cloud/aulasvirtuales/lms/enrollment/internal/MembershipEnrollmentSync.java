@@ -34,14 +34,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: MembershipEnrollmentSync
  *
- * Matrícula por membresía (spec B §4.4, patrón de cohorte): un método MEMBERSHIP por curso; todo miembro vigente queda matriculado como
- * estudiante en cada curso visible y, al dejar de serlo, sus matrículas MEMBERSHIP se SUSPENDEN (el progreso se conserva). No toca
- * matrículas MANUAL/SELF/COHORT.
+ * Enrollment by membership (spec B §4.4, cohort pattern): one MEMBERSHIP method per course; every current member is enrolled as a
+ * student in each visible course and, on ceasing to be a member, their MEMBERSHIP enrollments are SUSPENDED (progress is kept). It does
+ * not touch MANUAL/SELF/COHORT enrollments.
  *
- * Los oyentes corren tras el commit que los provoca; el trabajo se parte en lotes (por curso o por grupo de miembros), cada uno en una
- * transacción NUEVA bajo la institución y breve, para no retener bloqueos sobre toda la institución. Un lote que falla se registra y lo
- * repara {@link #repair} en el repaso periódico; nada se propaga al llamador. Un curso de solo lectura (periodo cerrado) no se toca,
- * ni para matricular ni para suspender: el primer repaso tras reabrir su periodo aplica lo pendiente.
+ * The listeners run after the commit that triggers them; the work is split into batches (per course or per group of members), each in
+ * a NEW, short transaction under the institution, so as not to hold locks over the whole institution. A batch that fails is logged and
+ * {@link #repair} fixes it in the periodic sweep; nothing is propagated to the caller. A read-only course (closed term) is not touched,
+ * neither to enroll nor to suspend: the first sweep after its term reopens applies what is pending.
  */
 @Component
 public class MembershipEnrollmentSync {
@@ -74,7 +74,7 @@ public class MembershipEnrollmentSync {
     /**
      * Function: onMembershipChanged
      *
-     * Lo publica membresías ya tras su commit y sin institución en el contexto: se fija la del evento.
+     * Published by memberships after its commit and without an institution in the context: the event's one is set.
      */
     @EventListener
     public void onMembershipChanged(MembershipChanged e) {
@@ -86,18 +86,18 @@ public class MembershipEnrollmentSync {
 
     @EventListener
     public void onCourseVisibilityChanged(CourseVisibilityChanged e) {
-        if (e.visible()) afterCommit(e.courseId());   // un curso que se oculta conserva sus matrículas (R7)
+        if (e.visible()) afterCommit(e.courseId());   // a course that becomes hidden keeps its enrollments (R7)
     }
 
     /**
      * Function: repair
      *
-     * Red de seguridad (eventos perdidos, cambios de visibilidad de categorías): lo llama {@link EnrollmentJobs} SIN transacción abierta,
-     * bajo la institución; cada curso o grupo de miembros va en su lote.
+     * Safety net (lost events, category visibility changes): called by {@link EnrollmentJobs} WITHOUT an open transaction, under the
+     * institution; each course or group of members goes in its batch.
      *
      * Returns:
      *
-     *    Cuántas matrículas cambió.
+     *    How many enrollments it changed.
      */
     public int repair(UUID tenantId) {
         try {
@@ -111,9 +111,9 @@ public class MembershipEnrollmentSync {
     /**
      * Function: repair
      *
-     * Reparación con una foto de miembros vigentes ya tomada. La foto solo decide qué miembros se recorren: cada lote relee la vigencia de
-     * cada usuario DENTRO de su transacción, tras tomar el bloqueo, así que una foto vieja nunca matricula a quien ya venció ni suspende a
-     * quien ya volvió a ser miembro. Público para que las pruebas fijen la carrera sin hilos.
+     * Repair with a snapshot of current members already taken. The snapshot only decides which members are traversed: each batch re-reads
+     * each user's validity INSIDE its transaction, after taking the lock, so an old snapshot never enrolls someone who has already
+     * expired nor suspends someone who has become a member again. Public so tests can pin down the race without threads.
      */
     public int repair(UUID tenantId, Set<UUID> active) {
         int changed = 0;
@@ -139,8 +139,8 @@ public class MembershipEnrollmentSync {
     /**
      * Function: syncMember
      *
-     * Alinea las matrículas de un usuario con su estado de miembro (bajo la institución del contexto). La lectura de aquí solo elige qué
-     * pasada recorrer; cada lote relee la vigencia dentro de su transacción y bajo el bloqueo (ver {@link #enrolPass}).
+     * Aligns a user's enrollments with their member status (under the context's institution). The read here only chooses which pass to
+     * run; each batch re-reads the validity inside its transaction and under the lock (see {@link #enrolPass}).
      */
     void syncMember(UUID tenantId, UUID userId) {
         if (memberships.isActiveMember(tenantId, userId)) enrolPass(tenantId, userId); else suspendPass(tenantId, userId);
@@ -149,13 +149,13 @@ public class MembershipEnrollmentSync {
     /**
      * Function: enrolPass
      *
-     * Matricula o reactiva al usuario en los cursos visibles; cada lote lo hace solo si SIGUE siendo miembro vigente en ese momento.
+     * Enrolls or reactivates the user in the visible courses; each batch does it only if they are STILL a current member at that moment.
      */
     public int enrolPass(UUID tenantId, UUID userId) {
         int changed = 0;
         for (List<CourseView> chunk : chunks(visibleSorted(), COURSE_CHUNK)) {
             changed += batch(tenantId, () -> {
-                if (!memberships.isActiveMember(tenantId, userId)) return 0;   // venció tras la decisión: no se reactiva nada
+                if (!memberships.isActiveMember(tenantId, userId)) return 0;   // expired after the decision: nothing is reactivated
                 int n = 0;
                 for (CourseView c : chunk) {
                     EnrolMethod m = method(c);
@@ -170,20 +170,20 @@ public class MembershipEnrollmentSync {
     /**
      * Function: suspendPass
      *
-     * Suspende las matrículas MEMBERSHIP del usuario; cada lote lo hace solo si NO es miembro vigente en ese momento.
+     * Suspends the user's MEMBERSHIP enrollments; each batch does it only if they are NOT a current member at that moment.
      */
     public int suspendPass(UUID tenantId, UUID userId) {
         int changed = 0;
         for (EnrolMethod m : writableMethods()) {
             changed += batch(tenantId, () -> {
-                if (memberships.isActiveMember(tenantId, userId)) return 0;   // volvió a ser miembro tras la decisión: no se suspende
+                if (memberships.isActiveMember(tenantId, userId)) return 0;   // became a member again after the decision: not suspended
                 return enrollments.findByMethodIdAndUserId(m.getId(), userId).map(en -> suspend(m, en) ? 1 : 0).orElse(0);
             });
         }
         return changed;
     }
 
-    /** Matricula a los miembros vigentes en un curso (nuevo o que pasa a ser visible); no hace nada si el curso no es visible. */
+    /** Enrolls the current members in a course (new or becoming visible); does nothing if the course is not visible. */
     void syncCourse(UUID tenantId, UUID courseId) {
         Optional<CourseView> course = visibleSorted().stream().filter(c -> c.id().equals(courseId)).findFirst();
         if (course.isEmpty()) return;
@@ -193,9 +193,9 @@ public class MembershipEnrollmentSync {
         }
     }
 
-    // ------------------------------------------------------------------ lotes
+    // ------------------------------------------------------------------ batches
 
-    /** Solo matricula a quien es miembro vigente AHORA (lectura fresca dentro del lote, tras el bloqueo), no a quien lo era en la foto. */
+    /** Only enrolls whoever is a current member NOW (fresh read inside the batch, after the lock), not whoever was in the snapshot. */
     private int enrollChunk(UUID tenantId, EnrolMethod m, CourseView c, List<UUID> userIds) {
         List<UUID> current = userIds.stream().filter(u -> memberships.isActiveMember(tenantId, u)).toList();
         if (current.isEmpty()) return 0;
@@ -206,18 +206,18 @@ public class MembershipEnrollmentSync {
         return n;
     }
 
-    /** Suspende las matrículas del método de quien ya no es miembro; relee la vigencia de los que no estaban en la foto del repaso. */
+    /** Suspends the method's enrollments of whoever is no longer a member; re-reads the validity of those not in the sweep's snapshot. */
     private int suspendFormerMembers(UUID tenantId, EnrolMethod m, Set<UUID> active) {
         int n = 0;
         for (Enrollment en : enrollments.findByMethodId(m.getId()).stream().sorted(Comparator.comparing(Enrollment::getId)).toList()) {
             if (en.getStatus() == Enrollment.Status.SUSPENDED || active.contains(en.getUserId())) continue;
-            if (memberships.isActiveMember(tenantId, en.getUserId())) continue;   // alta posterior a la foto: ya la matriculó su evento
+            if (memberships.isActiveMember(tenantId, en.getUserId())) continue;   // joined after the snapshot: its event already enrolled them
             if (suspend(m, en)) n++;
         }
         return n;
     }
 
-    /** El método MEMBERSHIP del curso; lo crea sin carreras (índice único parcial + ON CONFLICT DO NOTHING) y lo relee. */
+    /** The course's MEMBERSHIP method; creates it without races (partial unique index + ON CONFLICT DO NOTHING) and re-reads it. */
     private EnrolMethod method(CourseView c) {
         List<EnrolMethod> found = methods.findByCourseIdAndType(c.id(), EnrolMethod.Type.MEMBERSHIP);
         if (!found.isEmpty()) return found.get(0);
@@ -229,7 +229,7 @@ public class MembershipEnrollmentSync {
         return methods.findByCourseIdAndType(c.id(), EnrolMethod.Type.MEMBERSHIP).get(0);
     }
 
-    /** Matricula o reactiva; {@code true} si cambió algo. Las matrículas MANUAL/SELF/COHORT del usuario no se tocan (otro método). */
+    /** Enrolls or reactivates; {@code true} if anything changed. The user's MANUAL/SELF/COHORT enrollments are not touched (another method). */
     private boolean ensureEnrolled(EnrolMethod m, CourseView c, UUID userId, Enrollment existing) {
         if (existing != null) {
             if (existing.getStatus() == Enrollment.Status.ACTIVE) return false;
@@ -238,7 +238,7 @@ public class MembershipEnrollmentSync {
             enrollment.syncRoles(existing, m, c.nodeId(), false);
             return true;
         }
-        Enrollment en = new Enrollment(m.getId(), c.id(), userId, m.getRoleCode(), null);   // del sistema: sin actor, como las de cohorte
+        Enrollment en = new Enrollment(m.getId(), c.id(), userId, m.getRoleCode(), null);   // system-made: no actor, like the cohort ones
         enrollments.saveAndFlush(en);
         enrollment.syncRoles(en, m, c.nodeId(), false);
         return true;
@@ -252,12 +252,12 @@ public class MembershipEnrollmentSync {
         return true;
     }
 
-    /** Cursos visibles que se pueden escribir: los de solo lectura (periodo cerrado) se saltan hasta que se reabra su periodo. */
+    /** Visible courses that can be written: read-only ones (closed term) are skipped until their term reopens. */
     private List<CourseView> visibleSorted() {
         return courses.visibleCourses().stream().filter(c -> !c.readOnly()).sorted(Comparator.comparing(CourseView::id)).toList();
     }
 
-    /** Métodos MEMBERSHIP de cursos que no son de solo lectura (una sola consulta de periodos para todos), por id. */
+    /** MEMBERSHIP methods of courses that are not read-only (a single terms query for all), by id. */
     private List<EnrolMethod> writableMethods() {
         List<EnrolMethod> all = methods.findByType(EnrolMethod.Type.MEMBERSHIP);
         Set<UUID> readOnly = all.isEmpty() ? Set.of() : courses.readOnlyAmong(all.stream().map(EnrolMethod::getCourseId).toList());
@@ -269,9 +269,9 @@ public class MembershipEnrollmentSync {
                 .mapToObj(i -> items.subList(i * size, Math.min(items.size(), (i + 1) * size))).toList();
     }
 
-    // ------------------------------------------------------------------ contexto y transacciones
+    // ------------------------------------------------------------------ context and transactions
 
-    /** El curso se guardó en la transacción del llamador: la sincronización corre tras su commit (la fila ya es visible). */
+    /** The course was saved in the caller's transaction: the sync runs after its commit (the row is already visible). */
     private void afterCommit(UUID courseId) {
         Optional<UUID> tenant = TenantContext.current().filter(id -> !TenantContext.PLATFORM.equals(id));
         if (tenant.isEmpty()) return;
@@ -285,11 +285,11 @@ public class MembershipEnrollmentSync {
         });
     }
 
-    /** Un lote: transacción NUEVA bajo la institución (en afterCommit los recursos de la transacción terminada siguen ligados). Nunca propaga. */
+    /** A batch: a NEW transaction under the institution (in afterCommit the finished transaction's resources are still bound). Never propagates. */
     private int batch(UUID tenantId, Supplier<Integer> work) {
         try {
             Integer n = TenantContext.runAs(tenantId, () -> newTx.execute(st -> {
-                // Serializa lotes de la misma institución (eventos y repaso): evita altas duplicadas; corta y sin otros bloqueos antes.
+                // Serializes batches of the same institution (events and sweep): avoids duplicate inserts; short and with no other locks before it.
                 jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended('membership-enrollment-sync:' || ?, 0))", rs -> { }, tenantId.toString());
                 return work.get();
             }));
@@ -300,7 +300,7 @@ public class MembershipEnrollmentSync {
         }
     }
 
-    /** Clase de la excepción y de su causa (sin mensaje: puede llevar datos personales). */
+    /** Class of the exception and of its cause (no message: it may carry personal data). */
     private static String describe(RuntimeException e) {
         return e.getClass().getSimpleName() + (e.getCause() == null ? "" : " <- " + e.getCause().getClass().getSimpleName());
     }

@@ -8,149 +8,148 @@ import java.util.UUID;
 /**
  * Interface: Enrollments
  *
- * Consultas de matrícula para otros módulos (actividades, calificaciones, certificados...). Implementa {@code EnrollmentService}.
- * Todas las consultas se acotan a la institución del contexto y no comprueban permisos: quien llama ya los validó.
+ * Enrolment queries for other modules (activities, grades, certificates...). Implements {@code EnrollmentService}.
+ * All queries are scoped to the institution in the context and do not check permissions: the caller has already validated them.
  *
  * About:
  *
- *    - *Vigente* (efectiva): matrícula activa, con su método habilitado y dentro de su ventana de fechas. La vigencia se mantiene en la
- *      columna {@code effective} y la reconcilia el trabajo periódico.
- *    - *Cualquier estado*: vigente, vencida o suspendida; solo deja fuera a quien ya no tiene ninguna matrícula (se borró).
- *    - *Estudiante*: rol de curso de arquetipo STUDENT; el personal docente no cuenta.
+ *    - *Current* (effective): an active enrolment, with its method enabled and inside its date window. Currency is kept in the
+ *      {@code effective} column and reconciled by the periodic job.
+ *    - *Any state*: current, expired or suspended; it only leaves out whoever no longer has any enrolment (it was deleted).
+ *    - *Student*: course role of archetype STUDENT; teaching staff do not count.
  */
 public interface Enrollments {
     /**
      * Function: isEnrolled
      *
-     * Indica si el usuario tiene una matrícula vigente (activa y dentro de su ventana) en el curso.
+     * Tells whether the user has a current enrolment (active and inside its window) in the course.
      *
      * Parameters:
      *
-     *    userId   - Usuario a consultar.
-     *    courseId - Curso a consultar.
+     *    userId   - User to query.
+     *    courseId - Course to query.
      *
      * Returns:
      *
-     *    {@code true} si tiene al menos una matrícula vigente, con cualquier rol.
+     *    {@code true} if the user has at least one current enrolment, with any role.
      */
     boolean isEnrolled(UUID userId, UUID courseId);
     /**
      * Function: isEnrolledStudent
      *
-     * Indica si el usuario tiene una matrícula vigente en el curso con un rol de arquetipo estudiante (p. ej. quien puede rendir un
-     * cuestionario).
+     * Tells whether the user has a current enrolment in the course with a student-archetype role (e.g. who may take a quiz).
      *
      * Parameters:
      *
-     *    userId   - Usuario a consultar.
-     *    courseId - Curso a consultar.
+     *    userId   - User to query.
+     *    courseId - Course to query.
      *
      * Returns:
      *
-     *    {@code true} si alguna matrícula vigente suya tiene rol de estudiante.
+     *    {@code true} if any of the user's current enrolments has a student role.
      */
     boolean isEnrolledStudent(UUID userId, UUID courseId);
     /**
      * Function: courseIdsOf
      *
-     * Cursos en los que el usuario tiene una matrícula vigente.
+     * Courses in which the user has a current enrolment.
      *
      * Parameters:
      *
-     *    userId - Usuario a consultar.
+     *    userId - User to query.
      *
      * Returns:
      *
-     *    Ids de curso sin repetidos.
+     *    Course ids without duplicates.
      */
     List<UUID> courseIdsOf(UUID userId);
     /**
      * Function: enrolledUserIds
      *
-     * Usuarios con una matrícula vigente en el curso, con cualquier rol.
+     * Users with a current enrolment in the course, with any role.
      *
      * Parameters:
      *
-     *    courseId - Curso a consultar.
+     *    courseId - Course to query.
      *
      * Returns:
      *
-     *    Ids de usuario sin repetidos.
+     *    User ids without duplicates.
      */
     List<UUID> enrolledUserIds(UUID courseId);
     /**
      * Function: enrolledStudentIds
      *
-     * Usuarios con una matrícula vigente en el curso con un rol de arquetipo estudiante.
+     * Users with a current enrolment in the course with a student-archetype role.
      *
      * Parameters:
      *
-     *    courseId - Curso a consultar.
+     *    courseId - Course to query.
      *
      * Returns:
      *
-     *    Ids de usuario sin repetidos.
+     *    User ids without duplicates.
      */
     List<UUID> enrolledStudentIds(UUID courseId);
     /**
      * Function: studentIdsAnyState
      *
-     * Estudiantes (roles de arquetipo STUDENT) con cualquier matrícula en el curso: vigente, vencida o suspendida.
+     * Students (STUDENT-archetype roles) with any enrolment in the course: current, expired or suspended.
      *
      * Parameters:
      *
-     *    courseId - Curso a consultar.
+     *    courseId - Course to query.
      *
      * Returns:
      *
-     *    Ids de usuario.
+     *    User ids.
      */
     List<UUID> studentIdsAnyState(UUID courseId);
     /**
      * Function: studentCourseIdsAnyState
      *
-     * Cursos en los que el usuario es estudiante (rol de arquetipo STUDENT) con cualquier matrícula: vigente, vencida o suspendida.
+     * Courses in which the user is a student (STUDENT-archetype role) with any enrolment: current, expired or suspended.
      *
      * Parameters:
      *
-     *    userId - Usuario a consultar.
+     *    userId - User to query.
      *
      * Returns:
      *
-     *    Ids de curso.
+     *    Course ids.
      */
     List<UUID> studentCourseIdsAnyState(UUID userId);
     /**
      * Function: isStudentAnyState
      *
-     * Indica si el usuario está en {@link #studentIdsAnyState} del curso. Es una sola consulta, sin cargar a los demás estudiantes.
+     * Tells whether the user is in {@link #studentIdsAnyState} of the course. It is a single query, without loading the other students.
      *
      * Parameters:
      *
-     *    userId   - Usuario a consultar.
-     *    courseId - Curso a consultar.
+     *    userId   - User to query.
+     *    courseId - Course to query.
      */
     boolean isStudentAnyState(UUID userId, UUID courseId);
     /**
      * Function: studentEnrolmentStates
      *
-     * Estado de matrícula a la hora {@code now} de cada estudiante de {@link #studentIdsAnyState}. Son dos consultas, sea cual sea el
-     * número de estudiantes.
+     * Enrolment state at time {@code now} of each student in {@link #studentIdsAnyState}. It takes two queries, whatever the number of
+     * students.
      *
-     * Si el estudiante tiene varias matrículas gana la primera de esta lista:
+     * If the student has several enrolments, the first one in this list wins:
      *
-     *    - {@code "ACTIVE"} - alguna matrícula está vigente (activa, método habilitado y dentro de su ventana).
-     *    - {@code "SUSPENDED"} - ninguna vigente y alguna suspendida.
-     *    - {@code "EXPIRED"} - el resto: fuera de su ventana o con el método deshabilitado.
+     *    - {@code "ACTIVE"} - some enrolment is current (active, method enabled and inside its window).
+     *    - {@code "SUSPENDED"} - none current and some suspended.
+     *    - {@code "EXPIRED"} - the rest: outside its window or with the method disabled.
      *
      * Parameters:
      *
-     *    courseId - Curso a consultar.
-     *    now      - Instante con el que se evalúa la ventana de fechas.
+     *    courseId - Course to query.
+     *    now      - Instant used to evaluate the date window.
      *
      * Returns:
      *
-     *    Mapa {@code userId -> estado}; vacío si la institución no tiene roles de arquetipo estudiante.
+     *    Map {@code userId -> state}; empty if the institution has no student-archetype roles.
      */
     Map<UUID, String> studentEnrolmentStates(UUID courseId, Instant now);
 }

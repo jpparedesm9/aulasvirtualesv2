@@ -5,14 +5,14 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * Class: ProxyProperties
  *
- * Configuración {@code app.proxy.*} de {@link TrustedProxyResolver}. Un número de saltos negativo se rechaza al arrancar; el token se recorta.
+ * {@code app.proxy.*} configuration of {@link TrustedProxyResolver}. A negative number of hops is rejected at startup; the token is trimmed.
  *
  * Parameters:
  *
- *    trustedHops - Proxies de confianza delante de la aplicación (cada uno añade una entrada a X-Forwarded-For);
- *                   0 = la IP del cliente es la del socket.
- *    token       - Secreto compartido con el BFF; si la petición trae X-Proxy-Token igual, X-Forwarded-For (una IP) y
- *                  X-Forwarded-Host se aceptan tal cual.
+ *    trustedHops - Trusted proxies in front of the application (each one adds an entry to X-Forwarded-For);
+ *                   0 = the client IP is the socket's.
+ *    token       - Secret shared with the BFF; if the request carries an equal X-Proxy-Token, X-Forwarded-For (one IP) and
+ *                  X-Forwarded-Host are accepted as they are.
  *
  * See Also:
  *

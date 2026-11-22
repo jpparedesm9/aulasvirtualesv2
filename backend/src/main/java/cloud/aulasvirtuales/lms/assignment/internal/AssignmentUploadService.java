@@ -16,14 +16,14 @@ import org.springframework.stereotype.Service;
 /**
  * Class: AssignmentUploadService
  *
- * Subida de los archivos de una entrega: ticket PRIVATE de propósito {@code ASSIGNMENT_SUBMISSION} y cierre de la subida. Los
- * tipos y el tope técnico los impone el módulo de almacenamiento (422 {@code ASSET_INVALID}); aquí además el tope y el tipo de
- * entrega de la tarea. Sin transacción propia: {@code Assets#complete} hace el HEAD a S3 fuera de ella.
+ * Upload of a submission's files: PRIVATE ticket with purpose {@code ASSIGNMENT_SUBMISSION} and closing of the upload. The
+ * types and the technical cap are imposed by the storage module (422 {@code ASSET_INVALID}); here, in addition, the assignment's cap and submission
+ * type. No transaction of its own: {@code Assets#complete} does the HEAD to S3 outside of it.
  */
 @Service
 public class AssignmentUploadService {
 
-    /** Lo que el cliente necesita para entregar el archivo ya subido. */
+    /** What the client needs to submit the already uploaded file. */
     public record Completed(UUID assetId, String filename, String contentType, long sizeBytes) { }
 
     private final AssignmentAccess access;
@@ -41,7 +41,7 @@ public class AssignmentUploadService {
         this.clock = clock;
     }
 
-    /** Solo quien puede entregar (matriculado que no edita) y solo si la tarea admite archivos y el tamaño cabe en su tope. */
+    /** Only whoever can submit (enrolled and not editing) and only if the assignment accepts files and the size fits its cap. */
     public UploadTicket requestUpload(UUID courseId, UUID itemId, String filename, String contentType, long sizeBytes) {
         AssignmentAccess.Ctx ctx = access.requireSubmitter(courseId, itemId);
         ctx.course().requireWritable();
@@ -63,7 +63,7 @@ public class AssignmentUploadService {
                 AssetPurpose.ASSIGNMENT_SUBMISSION), ctx.userId());
     }
 
-    /** Solo el dueño de un asset {@code ASSIGNMENT_SUBMISSION}; cualquier otro caso es 404 (no revela existencia). */
+    /** Only the owner of an {@code ASSIGNMENT_SUBMISSION} asset; any other case is 404 (does not reveal existence). */
     public Completed complete(UUID courseId, UUID itemId, UUID assetId) {
         AssignmentAccess.Ctx ctx = access.requireSubmitter(courseId, itemId);
         ctx.course().requireWritable();

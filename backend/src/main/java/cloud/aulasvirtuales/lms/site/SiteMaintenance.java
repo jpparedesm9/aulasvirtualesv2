@@ -5,14 +5,14 @@ import java.util.UUID;
 /**
  * Interface: SiteMaintenance
  *
- * API del módulo site para consultar si una institución está en mantenimiento (caché de 5 s).
+ * API of the site module to check whether an institution is under maintenance (5 s cache).
  */
 public interface SiteMaintenance {
 
     /**
      * Function: current
      *
-     * Estado de mantenimiento de la institución en este momento.
+     * The institution's maintenance state at this moment.
      */
 
     SiteMaintenanceState current(UUID tenantId);

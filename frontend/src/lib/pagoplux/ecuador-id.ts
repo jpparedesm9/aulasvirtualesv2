@@ -3,19 +3,19 @@ import type { IdType } from '@/lib/billing-profiles/types';
 /**
  * File: pagoplux/ecuador-id.ts
  *
- * Validación en el navegador de cédula y RUC ecuatorianos, con el mismo algoritmo que el backend.
+ * Browser-side validation of Ecuadorian cédula and RUC, with the same algorithm as the backend.
  */
 
 /**
  * Type: EcuadorIdKind
  *
- * Cédula y RUC ecuatorianos: el MISMO algoritmo que `EcuadorId` del backend (que vuelve a validar al crear el pedido y al guardar un perfil).
- * Solo forma y dígito verificador.
- * - Cédula: 10 dígitos, provincia 01–24 o 30, tercer dígito menor que 6 y módulo 10 con los coeficientes 2,1,2,1,2,1,2,1,2 (un producto
- *   mayor que 9 resta 9).
- * - RUC de persona natural: la cédula más un establecimiento distinto de `000`.
- * - RUC de sociedad privada: tercer dígito 9, módulo 11 con 4,3,2,7,6,5,4,3,2 y el verificador en el décimo dígito; establecimiento ≠ `000`.
- * - RUC de entidad pública: tercer dígito 6, módulo 11 con 3,2,7,6,5,4,3,2 y el verificador en el noveno dígito; los cuatro últimos ≠ `0000`.
+ * Ecuadorian cédula and RUC: the SAME algorithm as the backend's `EcuadorId` (which validates again when creating the order and saving a profile).
+ * Form and check digit only.
+ * - Cédula: 10 digits, province 01–24 or 30, third digit less than 6 and modulo 10 with the coefficients 2,1,2,1,2,1,2,1,2 (a product
+ *   greater than 9 subtracts 9).
+ * - Natural-person RUC: the cédula plus an establishment other than `000`.
+ * - Private-company RUC: third digit 9, modulo 11 with 4,3,2,7,6,5,4,3,2 and the check digit in the tenth digit; establishment ≠ `000`.
+ * - Public-entity RUC: third digit 6, modulo 11 with 3,2,7,6,5,4,3,2 and the check digit in the ninth digit; the last four ≠ `0000`.
  */
 export type EcuadorIdKind = 'CEDULA' | 'RUC_NATURAL' | 'RUC_COMPANY' | 'RUC_PUBLIC';
 
@@ -26,7 +26,7 @@ const PUBLIC_COEFFICIENTS = [3, 2, 7, 6, 5, 4, 3, 2] as const;
 /**
  * Function: normalizeEcuadorId
  *
- * Quita espacios y guiones como `EcuadorId.normalize` (el `\s` de Java sin Unicode: espacio, tab, saltos de línea, \v y \f).
+ * Strips spaces and hyphens like `EcuadorId.normalize` (Java's non-Unicode `\s`: space, tab, line breaks, \v and \f).
  */
 export function normalizeEcuadorId(raw: string): string {
   return raw.replace(/[ \t\n\v\f\r-]/g, '');
@@ -35,7 +35,7 @@ export function normalizeEcuadorId(raw: string): string {
 /**
  * Function: ecuadorIdKind
  *
- * El tipo de la identificación (normalizada primero); `null` si no es una identificación válida.
+ * The kind of the identification (normalized first); `null` if it is not a valid identification.
  */
 export function ecuadorIdKind(raw: string): EcuadorIdKind | null {
   const id = normalizeEcuadorId(raw);
@@ -48,7 +48,7 @@ export function ecuadorIdKind(raw: string): EcuadorIdKind | null {
 /**
  * Function: isValidEcuadorId
  *
- * Verdadero si <ecuadorIdKind> reconoce la identificación como cédula o RUC válidos.
+ * True if <ecuadorIdKind> recognizes the identification as a valid cédula or RUC.
  */
 export function isValidEcuadorId(raw: string): boolean {
   return ecuadorIdKind(raw) !== null;
@@ -57,7 +57,7 @@ export function isValidEcuadorId(raw: string): boolean {
 /**
  * Function: matchesIdType
  *
- * Si la identificación es válida y del tipo elegido: `CEDULA` exige una cédula; `RUC`, cualquiera de los tres RUC.
+ * Whether the identification is valid and of the chosen type: `CEDULA` requires a cédula; `RUC`, any of the three RUCs.
  */
 export function matchesIdType(type: IdType, raw: string): boolean {
   const kind = ecuadorIdKind(raw);
@@ -77,7 +77,7 @@ function rucKind(id: string): EcuadorIdKind | null {
 /**
  * Function: modulo11
  *
- * El verificador de módulo 11 de los primeros dígitos; 10 (que no cabe en un dígito) no coincide con ninguno.
+ * The modulo-11 check digit of the leading digits; 10 (which does not fit in one digit) matches none.
  */
 function modulo11(id: string, coefficients: readonly number[]): number {
   const sum = coefficients.reduce((acc, c, i) => acc + Number(id[i]) * c, 0);

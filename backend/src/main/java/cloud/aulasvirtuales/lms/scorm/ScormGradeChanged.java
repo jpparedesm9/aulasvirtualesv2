@@ -6,7 +6,7 @@ import java.util.UUID;
 /**
  * Class: ScormGradeChanged
  *
- * Evento: la nota de una persona en una actividad SCORM cambió: un guardado del seguimiento o un borrado de intentos. Se compara la nota antes y
- * después en la misma transacción y solo se publica si cambió; quien escucha relee la nota, que se calcula al pedirla.
+ * Event: a person's grade in a SCORM activity changed: a tracking save or a deletion of attempts. The grade before and
+ * after is compared in the same transaction and it is published only if it changed; whoever listens rereads the grade, which is computed on request.
  */
 public record ScormGradeChanged(UUID courseId, UUID itemId, UUID userId, Instant at) { }

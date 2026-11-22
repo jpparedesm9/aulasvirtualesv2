@@ -5,33 +5,33 @@ import java.util.UUID;
 /**
  * Interface: WelcomeMail
  *
- * Bienvenida de las cuentas creadas en bloque (carga masiva): el mismo correo que la del alta a mano, por el carril masivo.
+ * Welcome message for accounts created in bulk (bulk upload): the same email as the manual sign-up one, through the bulk lane.
  */
 public interface WelcomeMail {
     /**
      * Function: sendBulk
      *
-     * Genera para la cuenta {@code userId} de la institución del contexto un enlace «crear contraseña» nuevo, válido
-     * {@code app.auth.welcome-link-ttl} (7 días), que invalida los anteriores; arma el correo de bienvenida en el idioma de la cuenta
-     * y lo entrega al carril masivo ({@code EmailSender.sendBulk}).
+     * Generates for the account {@code userId} of the context's institution a new «create password» link, valid for
+     * {@code app.auth.welcome-link-ttl} (7 days), which invalidates the previous ones; builds the welcome email in the account's language
+     * and hands it to the bulk lane ({@code EmailSender.sendBulk}).
      *
-     * El enlace se guarda en una transacción propia que se confirma *antes* de entregar el correo: un enlace que se deshace
-     * nunca sale por correo, aunque la transacción del llamador se deshaga después.
+     * The link is stored in its own transaction that commits *before* the email is delivered: a link that gets rolled back
+     * never goes out by email, even if the caller's transaction is rolled back afterwards.
      *
      * Parameters:
      *
-     *    userId - Cuenta creada en bloque.
+     *    userId - Account created in bulk.
      *
      * Returns:
      *
-     *    {@code true} si el servicio de correo aceptó el correo; {@code false}, sin generar enlace ni enviar nada, si la cuenta no
-     *    existe en la institución o no está activa.
+     *    {@code true} if the mail service accepted the email; {@code false}, without generating a link or sending anything, if the
+     *    account does not exist in the institution or is not active.
      *
      * Throws:
      *
-     *    RuntimeException la del servicio de correo si no lo acepta: sin configurar o sin destinatario, o {@code MailRejectedException}
-     *    si el carril masivo no lo admite (lleno, cupo de la institución agotado o apagándose). El enlace generado queda guardado pero
-     *    no ha salido.
+     *    RuntimeException the mail service's own if it does not accept it: not configured or no recipient, or {@code MailRejectedException}
+     *    if the bulk lane does not admit it (full, institution quota exhausted or shutting down). The generated link stays stored but
+     *    has not gone out.
      */
     boolean sendBulk(UUID userId);
 }

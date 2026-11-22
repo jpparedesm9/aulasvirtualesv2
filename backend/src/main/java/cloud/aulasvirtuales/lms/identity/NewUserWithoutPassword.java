@@ -3,15 +3,15 @@ package cloud.aulasvirtuales.lms.identity;
 /**
  * Class: NewUserWithoutPassword
  *
- * Datos de una cuenta que nace sin contraseña (carga masiva): la persona la elige después con el enlace de bienvenida.
+ * Data of an account born without a password (bulk upload): the person chooses it later with the welcome link.
  *
  * Parameters:
  *
- *    username    - Nombre de usuario ({@code [a-z0-9._-]}, 3 a 64 caracteres).
- *    email       - Correo.
- *    displayName - Nombre visible.
- *    locale      - Idioma; debe estar habilitado en la institución.
- *    nationalId  - Cédula o documento; nulo o en blanco = sin registrar.
+ *    username    - Username ({@code [a-z0-9._-]}, 3 to 64 characters).
+ *    email       - Email.
+ *    displayName - Display name.
+ *    locale      - Language; it must be enabled at the institution.
+ *    nationalId  - National ID or document number; null or blank = not recorded.
  */
 public record NewUserWithoutPassword(String username, String email, String displayName, String locale, String nationalId) {
     public NewUserWithoutPassword(String username, String email, String displayName, String locale) {

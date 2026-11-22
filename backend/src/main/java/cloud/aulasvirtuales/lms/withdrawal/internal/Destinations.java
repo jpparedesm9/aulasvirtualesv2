@@ -12,8 +12,8 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: Destinations
  *
- * Valida y normaliza el destino de un retiro, calcula la pista visible y lo serializa para cifrarlo (spec C §2 «Métodos» y «Datos
- * bancarios»). Los errores nombran el campo ({@code field}) y nunca el valor.
+ * Validates and normalizes a withdrawal's destination, computes the visible hint and serializes it for encryption (spec C §2 «Methods» and
+ * «Bank details»). Errors name the field ({@code field}) and never the value.
  */
 @Component
 public class Destinations {
@@ -21,7 +21,7 @@ public class Destinations {
     /**
      * Class: Input
      *
-     * Cuerpo sin validar. {@link #toString()} redactado: un log accidental del DTO no expone datos bancarios.
+     * Unvalidated body. Redacted {@link #toString()}: an accidental log of the DTO does not expose bank data.
      */
     public record Input(@Size(max = 254) String paypalEmail, @Size(max = 120) String holderName, @Size(max = 120) String bankName,
                         @Size(max = 8) String country, @Size(max = 16) String accountType, @Size(max = 64) String accountNumber,
@@ -33,7 +33,7 @@ public class Destinations {
     private static final Pattern EMAIL = Pattern.compile(
             "^(?=.{3,254}$)[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.[A-Za-z]{2,}$");
     private static final Pattern COUNTRY = Pattern.compile("^[A-Z]{2}$");
-    private static final Pattern ACCOUNT = Pattern.compile("^[A-Z0-9]{4,34}$");      // número local o IBAN (hasta 34)
+    private static final Pattern ACCOUNT = Pattern.compile("^[A-Z0-9]{4,34}$");      // local number or IBAN (up to 34)
     private static final Pattern DOCUMENT = Pattern.compile("^[A-Za-z0-9.-]{3,40}$");
     private static final Set<String> ACCOUNT_TYPES = Set.of("CHECKING", "SAVINGS");
 
@@ -66,15 +66,15 @@ public class Destinations {
     /**
      * Constant: HINT_MAX
      *
-     * Tope de {@code withdrawal.destination_hint} (CHECK de V31).
+     * Cap of {@code withdrawal.destination_hint} (CHECK of V31).
      */
     static final int HINT_MAX = 80;
 
     /**
      * Function: hint
      *
-     * «pa***@correo.com» o «···· 1234»: lo único del destino que la institución vuelve a ver. Una dirección válida puede llegar a 254
-     * caracteres: si la pista no cabe en {@link #HINT_MAX}, queda la primera letra, «…» y el final del dominio (F2).
+     * «pa***@correo.com» or «···· 1234»: the only part of the destination the institution sees again. A valid address can reach 254
+     * characters: if the hint does not fit in {@link #HINT_MAX}, the first letter, «…» and the end of the domain remain (F2).
      */
     public static String hint(Destination d) {
         if (d.method() == WithdrawalMethod.PAYPAL) {
@@ -82,7 +82,7 @@ public class Destinations {
             int at = e.indexOf('@');
             String hint = e.substring(0, Math.min(2, at)) + "***" + e.substring(at);
             if (hint.length() <= HINT_MAX) return hint;
-            String domain = e.substring(at);   // «@dominio»: aquí mide al menos 76 (la pista sin recortar pasa de 80)
+            String domain = e.substring(at);   // «@domain»: here it is at least 76 long (the untrimmed hint exceeds 80)
             return e.charAt(0) + "…" + domain.substring(domain.length() - Math.min(domain.length(), HINT_MAX - 2));
         }
         String a = d.accountNumber();

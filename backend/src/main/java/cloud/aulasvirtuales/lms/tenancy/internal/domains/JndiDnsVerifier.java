@@ -20,8 +20,8 @@ import org.springframework.stereotype.Component;
 /**
  * Class: JndiDnsVerifier
  *
- * {@link DnsVerifier} con el cliente DNS de JNDI, sin dependencias. Timeout inicial de 2 s con 2 reintentos. "Nombre no existe" da lista
- * vacía; cualquier otro fallo lanza {@link DnsLookupException}.
+ * {@link DnsVerifier} with JNDI's DNS client, no dependencies. Initial timeout of 2 s with 2 retries. "Name does not exist" gives an empty
+ * list; any other failure throws {@link DnsLookupException}.
  */
 @Component
 public class JndiDnsVerifier implements DnsVerifier {

@@ -6,7 +6,7 @@ import java.util.UUID;
 /**
  * Class: AssignmentReturned
  *
- * Una entrega calificada fue devuelta (se le quitó la nota para que el estudiante pueda reemplazarla). Se publica en la misma
- * transacción que {@code returnSubmission}; devolver una entrega que ya no tenía nota no publica nada.
+ * A graded submission was returned (its grade was removed so the student can replace it). It is published in the same transaction
+ * as {@code returnSubmission}; returning a submission that no longer had a grade publishes nothing.
  */
 public record AssignmentReturned(UUID courseId, UUID itemId, UUID userId, Instant at) { }

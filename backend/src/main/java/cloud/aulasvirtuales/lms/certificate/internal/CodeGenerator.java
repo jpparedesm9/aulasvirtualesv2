@@ -7,9 +7,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: CodeGenerator
  *
- * Código de un certificado (spec frente C §6.5): 12 caracteres al azar del alfabeto de Crockford sin I, L, O ni U (60 bits, no
- * adivinable y fácil de dictar), en tres grupos: {@code K7P3-9QX2-M4TD}. Único en toda la instalación: lo garantiza el índice
- * {@code certificate_code_uq} y quien inserta reintenta con otro ante un choque.
+ * A certificate's code (spec front C §6.5): 12 random characters from the Crockford alphabet without I, L, O or U (60 bits, not
+ * guessable and easy to dictate), in three groups: {@code K7P3-9QX2-M4TD}. Unique across the whole installation: guaranteed by the index
+ * {@code certificate_code_uq} and whoever inserts retries with another on a collision.
  */
 @Component
 class CodeGenerator {
@@ -21,7 +21,7 @@ class CodeGenerator {
 
     private final SecureRandom random = new SecureRandom();
 
-    /** Un código nuevo, {@code XXXX-XXXX-XXXX}. */
+    /** A new code, {@code XXXX-XXXX-XXXX}. */
     String next() {
         StringBuilder code = new StringBuilder(GROUPS * (GROUP_LENGTH + 1));
         for (int g = 0; g < GROUPS; g++) {
@@ -32,8 +32,8 @@ class CodeGenerator {
     }
 
     /**
-     * Lo que alguien escribió, listo para comparar: en mayúsculas, sin espacios ni guiones, con las letras que se confunden ya
-     * cambiadas ({@code O}→{@code 0}, {@code I} y {@code L}→{@code 1}). Nulo ⇒ vacío.
+     * What someone typed, ready to compare: uppercase, without spaces or hyphens, with the confusable letters already
+     * swapped ({@code O}→{@code 0}, {@code I} and {@code L}→{@code 1}). Null ⇒ empty.
      */
     static String normalize(String typed) {
         if (typed == null) return "";

@@ -10,37 +10,37 @@ import java.util.UUID;
 /**
  * Interface: Cohorts
  *
- * Consultas de cohortes (equipos de la institución) para otros módulos. La RLS acota al tenant actual y no se comprueban permisos.
+ * Cohort queries (the institution's teams) for other modules. RLS scopes to the current tenant and permissions are not checked.
  */
 public interface Cohorts {
     /**
      * Function: find
      *
-     * La cohorte, si existe en la institución actual (una de otra institución no se ve).
+     * The cohort, if it exists in the current institution (one from another institution is not visible).
      */
     Optional<CohortRef> find(UUID cohortId);
-    /** Todas las cohortes de la institución, por nombre. */
+    /** All the institution's cohorts, by name. */
     List<CohortRef> all();
-    /** Cohortes con al menos uno de esos usuarios como miembro, por nombre. Sin usuarios devuelve vacío sin consultar. */
+    /** Cohorts with at least one of those users as a member, by name. With no users it returns empty without querying. */
     List<CohortRef> withAnyMember(Collection<UUID> userIds);
-    /** Ids de las cohortes de las que el usuario es miembro. */
+    /** Ids of the cohorts the user is a member of. */
     Set<UUID> cohortIdsOf(UUID userId);
     /**
      * Function: cohortIdsByUser
      *
-     * Cohortes de cada uno de esos usuarios, en UNA consulta (quien no es de ninguna no aparece). Sin usuarios devuelve vacío sin consultar.
+     * Cohorts of each of those users, in ONE query (a user in none does not appear). With no users it returns empty without querying.
      *
      * Returns:
      *
-     *    Mapa {@code userId -> ids de cohorte}.
+     *    Map {@code userId -> cohort ids}.
      */
     Map<UUID, Set<UUID>> cohortIdsByUser(Collection<UUID> userIds);
-    /** Ids de los miembros de la cohorte. */
+    /** Ids of the cohort's members. */
     List<UUID> memberIds(UUID cohortId);
     /**
      * Function: names
      *
-     * Nombre de cada cohorte pedida, en UNA consulta. Sin ids devuelve vacío sin consultar.
+     * Name of each requested cohort, in ONE query. With no ids it returns empty without querying.
      */
     Map<UUID, String> names(Collection<UUID> cohortIds);
 }

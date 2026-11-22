@@ -4,12 +4,12 @@ import { useSyncExternalStore } from 'react';
 /**
  * File: nav-open.ts
  *
- * Lo que el usuario plegó o desplegó en el menú lateral (`id → abierto`), recordado por navegador. Un único almacén para el menú de
- * escritorio y el de móvil (son dos `Sidebar`). En el servidor y en la hidratación no hay preferencias: se pinta lo predeterminado y
- * `useSyncExternalStore` vuelve a pintar con lo guardado justo después.
+ * What the user collapsed or expanded in the side menu (`id → open`), remembered per browser. A single store for the desktop
+ * and the mobile menu (they are two `Sidebar`s). On the server and during hydration there are no preferences: the default is painted and
+ * `useSyncExternalStore` repaints with the stored value right afterwards.
  *
- * Se guarda en `localStorage` bajo la clave `aulas:nav:open`; sin almacenamiento la preferencia vive solo en memoria, y un
- * contenido inválido se ignora (solo se aceptan valores booleanos).
+ * It is saved in `localStorage` under the key `aulas:nav:open`; without storage the preference lives only in memory, and
+ * invalid content is ignored (only boolean values are accepted).
  */
 const KEY = 'aulas:nav:open';
 type Prefs = Readonly<Record<string, boolean>>;
@@ -37,7 +37,7 @@ function write(next: Prefs) {
     if (Object.keys(next).length === 0) window.localStorage.removeItem(KEY);
     else window.localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
-    /* sin almacenamiento: la preferencia vive solo en memoria */
+    /* no storage: the preference lives only in memory */
   }
   listeners.forEach((l) => l());
 }
@@ -47,7 +47,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 /**
  * Function: useNavOpenPrefs
  *
- * Preferencias actuales (`id → abierto`); en servidor e hidratación devuelve un objeto vacío.
+ * Current preferences (`id → open`); on the server and during hydration it returns an empty object.
  */
 export function useNavOpenPrefs(): Prefs {
   return useSyncExternalStore(subscribe, read, () => EMPTY);
@@ -56,12 +56,12 @@ export function useNavOpenPrefs(): Prefs {
 /**
  * Function: setNavOpen
  *
- * Fija (`true`/`false`) u olvida (`undefined`, vuelve a lo predeterminado) la preferencia de un agrupador.
+ * Sets (`true`/`false`) or forgets (`undefined`, goes back to the default) the preference of a group.
  *
  * Parameters:
  *
- *    id   - Identificador del agrupador del menú.
- *    open - Estado deseado, o `undefined` para olvidarlo.
+ *    id   - Identifier of the menu group.
+ *    open - Desired state, or `undefined` to forget it.
  */
 export function setNavOpen(id: string, open: boolean | undefined) {
   const current = read();
@@ -74,6 +74,6 @@ export function setNavOpen(id: string, open: boolean | undefined) {
 /**
  * Function: __resetNavOpenForTests
  *
- * Solo para tests: descarta la caché en memoria.
+ * For tests only: discards the in-memory cache.
  */
 export function __resetNavOpenForTests() { cache = null; }

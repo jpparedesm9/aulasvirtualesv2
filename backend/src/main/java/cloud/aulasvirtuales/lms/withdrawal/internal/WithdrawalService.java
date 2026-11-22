@@ -22,10 +22,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: WithdrawalService
  *
- * Ciclo de vida de un retiro (spec C §3). Cada escritura es una transacción corta cuya primera sentencia es el bloqueo de la
- * institución; relee el estado bajo el bloqueo, decide y escribe la fila, sus asientos y su evento a la vez. Lo que no es de base de
- * datos (validar y cifrar el destino) va antes de abrirla; los avisos, después del commit y sin lanzar nunca (WithdrawalNotifier). Una transición repetida es un no-op.
- * Las rutas de la institución comprueban que el retiro sea suyo (los métodos del almacén filtran solo por id) y responden 404 si no.
+ * Lifecycle of a withdrawal (spec C §3). Each write is a short transaction whose first statement is the institution's lock; it re-reads the
+ * state under the lock, decides and writes the row, its entries and its event at once. What is not database work (validating and encrypting
+ * the destination) goes before opening it; notices go after the commit and never throw (WithdrawalNotifier). A repeated transition is a
+ * no-op. The institution's routes check that the withdrawal is theirs (the store's methods filter only by id) and answer 404 if not.
  */
 @Service
 public class WithdrawalService {
@@ -34,10 +34,10 @@ public class WithdrawalService {
     /**
      * Constant: REQUESTS_PER_DAY
      *
-     * Solicitudes por institución en 24 h, contando canceladas y rechazadas (R12).
+     * Requests per institution in 24 h, counting cancelled and rejected ones (R12).
      */
     static final int REQUESTS_PER_DAY = 5;
-    /** Compromiso mostrado a la institución: «se procesa en hasta 24 h» (spec C §1). */
+    /** Commitment shown to the institution: «processed within 24 h» (spec C §1). */
     public static final int PROCESSING_HOURS = 24;
     static final String TENANT_USER = "TENANT_USER";
     static final String PLATFORM_USER = "PLATFORM_USER";
@@ -45,14 +45,14 @@ public class WithdrawalService {
     /**
      * Class: Summary
      *
-     * Saldo, mínimo, comisión y retiro abierto que ve la institución.
+     * Balance, minimum, commission and open withdrawal that the institution sees.
      */
     public record Summary(long availableCents, long pendingCents, long minCents, int commissionPct, int processingHours, Withdrawal open) { }
 
     /**
      * Class: Result
      *
-     * La fila releída y si la llamada cambió algo (una repetición idempotente no avisa ni audita).
+     * The re-read row and whether the call changed anything (an idempotent repetition neither notifies nor audits).
      */
     public record Result(Withdrawal withdrawal, boolean changed) { }
 
@@ -83,7 +83,8 @@ public class WithdrawalService {
     /**
      * Function: summary
      *
-     * Lo que ve la institución antes de retirar: saldo disponible y pendiente, mínimo, comisión, horas de proceso y el retiro abierto si lo hay.
+     * What the institution sees before withdrawing: available and pending balance, minimum, commission, processing hours and the open
+     * withdrawal if there is one.
      */
     public Summary summary(UUID tenantId) {
         WithdrawalSettings.Values cfg = settings.current(tenantId);
@@ -94,39 +95,39 @@ public class WithdrawalService {
     /**
      * Function: history
      *
-     * Historial de retiros de la institución, paginado.
+     * The institution's withdrawal history, paginated.
      */
     public List<Withdrawal> history(UUID tenantId, int page, int size) { return store.ofTenant(tenantId, page, size); }
 
     /**
-     * Reserva el bruto: la regla de una abierta, el límite diario, la lectura del saldo, la fila, los asientos y el evento van en UNA
-     * transacción bajo el bloqueo de la institución, así que dos solicitudes nunca reservan juntas más de lo disponible (spec §8, E9).
-     * {@code expectedCommissionPct} es la comisión que la vista previa le mostró a la institución: si ya no es la vigente responde
-     * WITHDRAWAL_TERMS_CHANGED (409, con la comisión y el mínimo vigentes) sin reservar nada (F3). Se compara con la misma lectura de los
-     * ajustes con la que se calcula la división, así que lo congelado es siempre lo que la institución confirmó.
+     * Reserves the gross: the one-open rule, the daily limit, the balance read, the row, the entries and the event go in ONE transaction
+     * under the institution's lock, so two requests never reserve together more than what is available (spec §8, E9).
+     * {@code expectedCommissionPct} is the commission that the preview showed the institution: if it is no longer the current one it
+     * answers WITHDRAWAL_TERMS_CHANGED (409, with the current commission and minimum) without reserving anything (F3). It is compared with
+     * the same read of the settings with which the split is computed, so what is frozen is always what the institution confirmed.
      *
      * Parameters:
      *
-     *    tenantId              - Institución que retira.
-     *    userId                - Usuario que solicita.
-     *    amountCents           - Bruto pedido, al menos el mínimo vigente y no más que lo disponible.
-     *    expectedCommissionPct - Comisión que la vista previa le mostró; debe ser la vigente.
-     *    method                - Método de pago (PayPal o cuenta bancaria).
-     *    input                 - Datos del destino, sin validar; se normalizan y se cifran antes de abrir la transacción.
+     *    tenantId              - Institution that withdraws.
+     *    userId                - User who requests.
+     *    amountCents           - Gross requested, at least the current minimum and no more than what is available.
+     *    expectedCommissionPct - Commission that the preview showed; it must be the current one.
+     *    method                - Payment method (PayPal or bank account).
+     *    input                 - Destination data, unvalidated; normalized and encrypted before opening the transaction.
      *
      * Returns:
      *
-     *    El retiro creado en estado REQUESTED.
+     *    The created withdrawal in state REQUESTED.
      *
      * Throws:
      *
-     *    DomainException - {@code WITHDRAWAL_UNAVAILABLE} sin clave maestra; {@code WITHDRAWAL_TERMS_CHANGED} (409) si la comisión
-     *    cambió; {@code WITHDRAWAL_BELOW_MIN}; {@code WITHDRAWAL_OPEN} si ya hay una abierta; {@code RATE_LIMITED} al pasar 5 solicitudes en
-     *    24 h; {@code WITHDRAWAL_INSUFFICIENT} si el importe supera lo disponible.
+     *    DomainException - {@code WITHDRAWAL_UNAVAILABLE} without a master key; {@code WITHDRAWAL_TERMS_CHANGED} (409) if the commission
+     *    changed; {@code WITHDRAWAL_BELOW_MIN}; {@code WITHDRAWAL_OPEN} if there is already an open one; {@code RATE_LIMITED} after 5
+     *    requests in 24 h; {@code WITHDRAWAL_INSUFFICIENT} if the amount exceeds what is available.
      */
     public Withdrawal request(UUID tenantId, UUID userId, long amountCents, BigDecimal expectedCommissionPct, WithdrawalMethod method,
                               Destinations.Input input) {
-        if (!box.available()) throw new DomainException(ErrorCode.WITHDRAWAL_UNAVAILABLE);   // sin clave maestra seal() lanzaría un 500
+        if (!box.available()) throw new DomainException(ErrorCode.WITHDRAWAL_UNAVAILABLE);   // without a master key seal() would throw a 500
         Destination destination = destinations.normalize(method, input);
         WithdrawalSettings.Values cfg = settings.current(tenantId);
         if (expectedCommissionPct == null || expectedCommissionPct.compareTo(BigDecimal.valueOf(cfg.commissionPct())) != 0) {
@@ -138,7 +139,7 @@ public class WithdrawalService {
         }
         WithdrawalMath.Split split = WithdrawalMath.split(amountCents, cfg.commissionPct());
         UUID id = UUID.randomUUID();
-        byte[] sealed = box.seal(context(tenantId, id), destinations.toJson(destination));   // CPU, fuera de la transacción
+        byte[] sealed = box.seal(context(tenantId, id), destinations.toJson(destination));   // CPU work, outside the transaction
         Withdrawal draft = new Withdrawal(id, tenantId, userId, WithdrawalStatus.REQUESTED, split.grossCents(), BigDecimal.valueOf(split.commissionPct()),
                 split.commissionCents(), split.netCents(), method, Destinations.hint(destination), null, null, null, null, null, null, null, null);
         Withdrawal created = tx.execute(s -> {
@@ -151,7 +152,7 @@ public class WithdrawalService {
                 long retry = Math.max(1, Duration.between(now, oldestCounted.plus(Duration.ofHours(24))).toSeconds());
                 throw new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", retry);
             }
-            long available = balance.of(tenantId).availableCents();   // bajo el bloqueo: ninguna otra solicitud de la institución escribe a la vez
+            long available = balance.of(tenantId).availableCents();   // under the lock: no other request of the institution writes at the same time
             if (amountCents > available) {
                 throw new DomainException(ErrorCode.WITHDRAWAL_INSUFFICIENT, Money.usd(Math.max(0, available))).withProperty("availableCents", available);
             }
@@ -160,28 +161,29 @@ public class WithdrawalService {
             store.event(id, tenantId, "REQUESTED", TENANT_USER, userId, null);
             return store.byId(id).orElseThrow();
         });
-        notifier.requested(created);   // tras el commit: un aviso nunca deshace la reserva
+        notifier.requested(created);   // after the commit: a notice never undoes the reservation
         return created;
     }
 
     /**
      * Function: cancel
      *
-     * Solo desde REQUESTED (spec §3); devuelve el bruto con un ADJUSTMENT. Una ya cancelada es un no-op; la de otra institución, 404.
+     * Only from REQUESTED (spec §3); returns the gross with an ADJUSTMENT. One already cancelled is a no-op; another institution's, 404.
      *
      * Parameters:
      *
-     *    tenantId     - Institución del solicitante.
-     *    userId       - Usuario que cancela.
-     *    withdrawalId - Retiro a cancelar.
+     *    tenantId     - Requester's institution.
+     *    userId       - User who cancels.
+     *    withdrawalId - Withdrawal to cancel.
      *
      * Returns:
      *
-     *    La fila releída y si la llamada cambió algo.
+     *    The re-read row and whether the call changed anything.
      *
      * Throws:
      *
-     *    DomainException - 404 si no existe o es de otra institución; {@code WITHDRAWAL_STATE} si ya no está en REQUESTED.
+     *    DomainException - 404 if it does not exist or belongs to another institution; {@code WITHDRAWAL_STATE} if it is no longer in
+     *    REQUESTED.
      */
     public Result cancel(UUID tenantId, UUID userId, UUID withdrawalId) {
         return tx.execute(s -> {
@@ -199,26 +201,29 @@ public class WithdrawalService {
     /**
      * Function: approve
      *
-     * REQUESTED → APPROVED. Aprobar no mueve saldo (R5): el bruto ya quedó reservado al solicitar; pero se niega si el saldo disponible es negativo. Marcar pagada nunca depende del saldo.
+     * REQUESTED → APPROVED. Approving does not move balance (R5): the gross was already reserved on request; but it is refused if the
+     * available balance is negative. Marking as paid never depends on the balance.
      *
      * Parameters:
      *
-     *    withdrawalId - Retiro a aprobar.
-     *    actor        - Superadministrador que aprueba.
+     *    withdrawalId - Withdrawal to approve.
+     *    actor        - Superadministrator who approves.
      *
      * Returns:
      *
-     *    La fila releída; {@code changed} es falso si ya estaba aprobada.
+     *    The re-read row; {@code changed} is false if it was already approved.
      *
      * Throws:
      *
-     *    DomainException - {@code WITHDRAWAL_STATE} si no está en REQUESTED; {@code WITHDRAWAL_BALANCE_NEGATIVE} si el saldo disponible es negativo.
+     *    DomainException - {@code WITHDRAWAL_STATE} if it is not in REQUESTED; {@code WITHDRAWAL_BALANCE_NEGATIVE} if the available balance
+     *    is negative.
      */
     public Result approve(UUID withdrawalId, UUID actor) {
         Result r = locked(withdrawalId, w -> {
             if (w.status() == WithdrawalStatus.APPROVED) return new Result(w, false);
             if (w.status() != WithdrawalStatus.REQUESTED) throw state();
-            // El saldo se revalida bajo el bloqueo: un reembolso o disputa posterior a la solicitud pudo dejarlo negativo (la reserva ya está descontada).
+            // The balance is revalidated under the lock: a refund or dispute after the request could have left it negative (the reservation
+            // is already deducted).
             long available = balance.of(w.tenantId()).availableCents();
             if (available < 0) throw new DomainException(ErrorCode.WITHDRAWAL_BALANCE_NEGATIVE, Money.usd(available)).withProperty("availableCents", available);
             if (!store.approve(w.id(), actor)) throw state();
@@ -232,22 +237,23 @@ public class WithdrawalService {
     /**
      * Function: reject
      *
-     * REQUESTED o APPROVED → REJECTED con motivo; devuelve el bruto congelado con un ADJUSTMENT (una sola vez: el estado se relee bajo el
-     * bloqueo, el UPDATE es condicionado y el único {@code (withdrawal_id, kind)} lo respalda). Desde APPROVED es el «fallo de pago».
+     * REQUESTED or APPROVED → REJECTED with a reason; returns the frozen gross with an ADJUSTMENT (only once: the state is re-read under
+     * the lock, the UPDATE is conditional and the unique {@code (withdrawal_id, kind)} backs it). From APPROVED it is the «payment
+     * failure».
      *
      * Parameters:
      *
-     *    withdrawalId - Retiro a rechazar.
-     *    actor        - Superadministrador que rechaza.
-     *    reason       - Motivo, de 1 a 500 caracteres tras recortarlo.
+     *    withdrawalId - Withdrawal to reject.
+     *    actor        - Superadministrator who rejects.
+     *    reason       - Reason, 1 to 500 characters after trimming.
      *
      * Returns:
      *
-     *    La fila releída; {@code changed} es falso si ya estaba rechazada.
+     *    The re-read row; {@code changed} is false if it was already rejected.
      *
      * Throws:
      *
-     *    DomainException - 422 si el motivo falta o es demasiado largo; {@code WITHDRAWAL_STATE} si ya no está abierta.
+     *    DomainException - 422 if the reason is missing or too long; {@code WITHDRAWAL_STATE} if it is no longer open.
      */
     public Result reject(UUID withdrawalId, UUID actor, String reason) {
         String why = reason == null ? "" : reason.strip();
@@ -266,26 +272,26 @@ public class WithdrawalService {
     /**
      * Function: markPaid
      *
-     * APPROVED → PAID con la referencia del pago externo; no toca el libro mayor (la reserva ya asentó WITHDRAWAL). Repetir
-     * con la misma referencia es un no-op; con otra, 409. Una referencia ya usada por otro retiro es 409 (el único global la respalda
-     * entre instituciones, que no comparten bloqueo: si otra institución la confirma entre la consulta y el UPDATE, el único salta y
-     * también responde 409, F8). La referencia se normaliza antes de validarla y compararla (recortada y en mayúsculas, F4): «abc-123» y
-     * «ABC-123» son la misma; se guarda normalizada.
+     * APPROVED → PAID with the external payment's reference; it does not touch the ledger (the reservation already recorded WITHDRAWAL).
+     * Repeating with the same reference is a no-op; with another, 409. A reference already used by another withdrawal is 409 (the global
+     * unique index backs it across institutions, which do not share a lock: if another institution confirms it between the query and the
+     * UPDATE, the unique index fires and also answers 409, F8). The reference is normalized before validating and comparing it (trimmed and
+     * upper-cased, F4): «abc-123» and «ABC-123» are the same; it is stored normalized.
      *
      * Parameters:
      *
-     *    withdrawalId - Retiro pagado.
-     *    actor        - Superadministrador que lo marca.
-     *    reference    - Referencia del pago externo, de 1 a 120 caracteres.
+     *    withdrawalId - Withdrawal paid.
+     *    actor        - Superadministrator who marks it.
+     *    reference    - External payment reference, 1 to 120 characters.
      *
      * Returns:
      *
-     *    La fila releída; {@code changed} es falso en una repetición con la misma referencia.
+     *    The re-read row; {@code changed} is false on a repetition with the same reference.
      *
      * Throws:
      *
-     *    DomainException - 422 si la referencia no es válida; {@code WITHDRAWAL_STATE} si no está APPROVED o ya está pagada con otra
-     *    referencia; 409 si la referencia ya la usa otro retiro.
+     *    DomainException - 422 if the reference is not valid; {@code WITHDRAWAL_STATE} if it is not APPROVED or is already paid with
+     *    another reference; 409 if the reference is already used by another withdrawal.
      */
     public Result markPaid(UUID withdrawalId, UUID actor, String reference) {
         String ref = reference == null ? "" : reference.strip().toUpperCase(Locale.ROOT);
@@ -304,7 +310,8 @@ public class WithdrawalService {
                 return reread(w.id());
             });
         } catch (DuplicateKeyException e) {
-            // Fuera de la transacción ya revertida: tras el error, la conexión no admite más sentencias en esa transacción.
+            // Outside the already rolled-back transaction: after the error, the connection does not accept more statements in that
+            // transaction.
             if (String.valueOf(e.getMessage()).contains("withdrawal_paid_reference")) throw referenceTaken();
             throw e;
         }
@@ -315,9 +322,9 @@ public class WithdrawalService {
     /**
      * Function: locked
      *
-     * Lee la institución sin bloqueo (solo para saber qué bloquear: un retiro nunca cambia de institución), abre la transacción, toma el
-     * bloqueo de la institución como primera sentencia y relee la fila ya bajo él antes de decidir. Así una cancelación de la institución
-     * y una transición del portal sobre el mismo retiro se serializan: la segunda ve el estado que dejó la primera.
+     * Reads the institution without a lock (only to know what to lock: a withdrawal never changes institution), opens the transaction,
+     * takes the institution's lock as the first statement and re-reads the row already under it before deciding. This way an institution's
+     * cancellation and a portal transition on the same withdrawal are serialized: the second sees the state the first left.
      */
     private Result locked(UUID withdrawalId, Function<Withdrawal, Result> body) {
         UUID tenantId = store.byId(withdrawalId).map(Withdrawal::tenantId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -330,7 +337,7 @@ public class WithdrawalService {
     /**
      * Function: reread
      *
-     * Relee la fila tras una transición y la devuelve con {@code changed} verdadero.
+     * Re-reads the row after a transition and returns it with {@code changed} true.
      */
     private Result reread(UUID withdrawalId) { return new Result(store.byId(withdrawalId).orElseThrow(), true); }
 
@@ -341,19 +348,19 @@ public class WithdrawalService {
     /**
      * Enum: DestinationIssue
      *
-     * Por qué no hay destino en claro (F1). Nunca lleva el texto de la excepción.
+     * Why there is no plain destination (F1). It never carries the exception text.
      */
     public enum DestinationIssue {
-        /** Este proceso no tiene {@code SETTINGS_MASTER_KEY}. */
+        /** This process has no {@code SETTINGS_MASTER_KEY}. */
         WITHDRAWAL_UNAVAILABLE,
-        /** {@code open()} falló: otra clave maestra, otro contexto o el valor alterado. */
+        /** {@code open()} failed: another master key, another context or the value was altered. */
         DESTINATION_UNREADABLE
     }
 
     /**
      * Class: DestinationRead
      *
-     * Resultado de descifrar el destino: el destino o el motivo por el que no se pudo (uno de los dos es nulo).
+     * Result of decrypting the destination: the destination or the reason why it could not be (one of the two is null).
      */
     public record DestinationRead(Destination destination, DestinationIssue issue) {
         public boolean readable() { return destination != null; }
@@ -365,10 +372,11 @@ public class WithdrawalService {
     /**
      * Function: destination
      *
-     * Destino descifrado, SIN auditar: de paquete a propósito para que la capa web solo llegue a él por {@link #readDestination}, que
-     * registra cada lectura. El contexto del cifrado incluye la institución y el retiro: un valor copiado a otra fila u otra institución
-     * no se abre. Un destino que no se puede abrir no es un 500 (F1): es un resultado tipado, para que el portal siga viendo el retiro y
-     * pueda rechazarlo y liberar el bruto. El registro solo nombra el retiro y la clase de la excepción, nunca su texto ni el dato.
+     * Decrypted destination, WITHOUT auditing: package-private on purpose so that the web layer only reaches it through
+     * {@link #readDestination}, which records every read. The encryption context includes the institution and the withdrawal: a value
+     * copied to another row or another institution does not open. A destination that cannot be opened is not a 500 (F1): it is a typed
+     * result, so the portal still sees the withdrawal and can reject it and release the gross. The log only names the withdrawal and the
+     * exception's class, never its text or the data.
      */
     DestinationRead destination(UUID withdrawalId) {
         Withdrawal w = store.byId(withdrawalId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -379,7 +387,7 @@ public class WithdrawalService {
         }
         try {
             return new DestinationRead(destinations.fromJson(box.open(context(w.tenantId(), withdrawalId), sealed)), null);
-        } catch (RuntimeException e) {   // GCM: IllegalStateException; un JSON inesperado: excepción de Jackson
+        } catch (RuntimeException e) {   // GCM: IllegalStateException; an unexpected JSON: Jackson exception
             log.warn("Withdrawal destination not readable (withdrawal={}, cause={})", withdrawalId, e.getClass().getSimpleName());
             return new DestinationRead(null, DestinationIssue.DESTINATION_UNREADABLE);
         }
@@ -388,24 +396,24 @@ public class WithdrawalService {
     /**
      * Function: readDestination
      *
-     * Lectura en claro del destino por una persona del portal (spec §10 E5, F7): descifra y, antes de devolverlo, deja la lectura en
-     * {@code withdrawal_event} (DESTINATION_READ) y en {@code platform_audit} en UNA transacción corta, sin el destino. Si cualquiera de
-     * las dos escrituras falla, el llamante recibe el error y nunca los datos. Un intento que no pudo descifrar también se registra, con
-     * detalle {@code unreadable} o {@code unavailable} (F1). Solo para el portal (PLATFORM_ADMIN en el host de la plataforma);
-     * {@code actor} es siempre la persona autenticada.
+     * Plain-text read of the destination by a portal person (spec §10 E5, F7): decrypts and, before returning it, leaves the read in
+     * {@code withdrawal_event} (DESTINATION_READ) and in {@code platform_audit} in ONE short transaction, without the destination. If
+     * either of the two writes fails, the caller receives the error and never the data. An attempt that could not decrypt is also recorded,
+     * with detail {@code unreadable} or {@code unavailable} (F1). Only for the portal (PLATFORM_ADMIN on the platform host); {@code actor}
+     * is always the authenticated person.
      *
      * Parameters:
      *
-     *    withdrawalId - Retiro cuyo destino se lee.
-     *    actor        - Persona autenticada del portal; nunca nulo.
+     *    withdrawalId - Withdrawal whose destination is read.
+     *    actor        - Authenticated portal person; never null.
      *
      * Returns:
      *
-     *    El destino o el motivo por el que no se pudo descifrar.
+     *    The destination or the reason why it could not be decrypted.
      *
      * Throws:
      *
-     *    DomainException - {@code FORBIDDEN} si no hay actor; 404 si el retiro no existe.
+     *    DomainException - {@code FORBIDDEN} if there is no actor; 404 if the withdrawal does not exist.
      */
     public DestinationRead readDestination(UUID withdrawalId, UUID actor) {
         if (actor == null) throw new DomainException(ErrorCode.FORBIDDEN);
@@ -425,7 +433,7 @@ public class WithdrawalService {
     /**
      * Function: context
      *
-     * Dato autenticado del cifrado del destino (Q4): liga el valor a su institución y a su retiro.
+     * Authenticated data of the destination's encryption (Q4): it binds the value to its institution and its withdrawal.
      */
     static String context(UUID tenantId, UUID withdrawalId) { return "withdrawal:" + tenantId + ":" + withdrawalId; }
 

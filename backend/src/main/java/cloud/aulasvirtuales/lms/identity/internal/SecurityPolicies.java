@@ -11,9 +11,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: SecurityPolicies
  *
- * Lee de los ajustes de la institución en contexto las reglas de contraseña y de bloqueo, con valores por defecto y topes si faltan o
- * son absurdos: mínimo de contraseña entre 1 y 128; umbral de bloqueo entre 0 y 100; ventana y duración entre 1 y 1440 minutos. Los
- * valores por defecto son 8 caracteres con dígito, y 5 fallos en 30 minutos para bloquear 30 minutos.
+ * Reads the password and lockout rules from the settings of the institution in context, with defaults and caps if they are missing or
+ * absurd: minimum password length between 1 and 128; lockout threshold between 0 and 100; window and duration between 1 and 1440 minutes. The
+ * defaults are 8 characters with a digit, and 5 failures within 30 minutes to lock for 30 minutes.
  */
 @Component
 public class SecurityPolicies {
@@ -23,9 +23,9 @@ public class SecurityPolicies {
      *
      * Parameters:
      *
-     *    threshold - Fallos que provocan el bloqueo.
-     *    window    - Ventana en la que se cuentan los fallos.
-     *    duration  - Cuánto dura el bloqueo.
+     *    threshold - Failures that trigger the lockout.
+     *    window    - Window in which failures are counted.
+     *    duration  - How long the lockout lasts.
      */
     public record LockoutRules(int threshold, Duration window, Duration duration) {
         public static final LockoutRules DEFAULT = new LockoutRules(5, Duration.ofMinutes(30), Duration.ofMinutes(30));
@@ -44,7 +44,7 @@ public class SecurityPolicies {
      *
      * Returns:
      *
-     *    Las reglas de contraseña de la institución actual (sección {@code password}), o las de por defecto.
+     *    The password rules of the current institution ({@code password} section), or the default ones.
      */
     public PasswordPolicy.PolicyRules passwordRules() {
         Map<String, Object> p = section("password");
@@ -61,7 +61,7 @@ public class SecurityPolicies {
      *
      * Returns:
      *
-     *    Idiomas que la institución tiene habilitados (sin institución en contexto, los de la plataforma: {@code es} y {@code en}).
+     *    Languages the institution has enabled (with no institution in context, the platform's: {@code es} and {@code en}).
      */
     public List<String> supportedLocales() {
         return tenants.current().map(TenantInfo::supportedLocales).filter(l -> !l.isEmpty()).orElse(PLATFORM_LOCALES);
@@ -72,7 +72,7 @@ public class SecurityPolicies {
      *
      * Returns:
      *
-     *    Las reglas de bloqueo por intentos fallidos de la institución actual (sección {@code lockout}), o las de por defecto.
+     *    The failed-attempt lockout rules of the current institution ({@code lockout} section), or the default ones.
      */
     public LockoutRules lockoutRules() {
         Map<String, Object> l = section("lockout");

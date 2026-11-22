@@ -16,16 +16,16 @@ import org.springframework.stereotype.Component;
 /**
  * Class: AiCapacity
  *
- * Cupo en dos niveles: semáforo local justo (acota los hilos que tocan la BD a ≤ cap por réplica, sin conexión mientras esperan)
- * y lease global en Postgres. Sin cupo global, el hilo se aparca hasta un NOTIFY o 1 s (sondeo de seguridad) y reintenta hasta
- * agotar maxWait.
+ * Two-level capacity: a fair local semaphore (bounds the threads that touch the DB to ≤ cap per replica, with no connection while they wait)
+ * and a global lease in Postgres. Without global capacity, the thread parks until a NOTIFY or 1 s (safety poll) and retries until
+ * maxWait runs out.
  *
- * Pista de saturación (solo de este proceso, nunca autoritativa): cuando Postgres dice «no hay cupo» se recuerda la
- * generación del oyente de ese modelo; mientras no cambie (nadie liberó, aquí ni en otra réplica vía NOTIFY) y durante
- * {@link #SATURATION_HINT_MS} como mucho, {@link #looksSaturated} es true y un intento sin espera ({@code maxWait = ZERO}) no
- * abre una transacción para volver a descubrirlo. Aparte, {@link #markCooling} enfría un modelo que respondió 429 con
- * Retry-After (límite de tokens/minuto del proveedor, que el cupo de concurrencia no modela): ese enfriamiento no lo borra una
- * liberación y caduca solo, con tope {@link #MAX_COOLING}.
+ * Saturation hint (only from this process, never authoritative): when Postgres says «no capacity» the listener
+ * generation of that model is remembered; while it does not change (nobody released, here or on another replica via NOTIFY) and for
+ * at most {@link #SATURATION_HINT_MS}, {@link #looksSaturated} is true and an attempt without waiting ({@code maxWait = ZERO}) does not
+ * open a transaction to rediscover it. Separately, {@link #markCooling} cools down a model that answered 429 with
+ * Retry-After (the provider's tokens/minute limit, which the concurrency capacity does not model): that cooling is not cleared by a
+ * release and expires on its own, capped at {@link #MAX_COOLING}.
  */
 @Component
 public class AiCapacity {
@@ -38,8 +38,8 @@ public class AiCapacity {
     /**
      * Class: Permit
      *
-     * Permiso de cupo obtenido con {@link #acquire}: encierra el permiso del semáforo local y el lease global. Se usa con
-     * try-with-resources; cerrarlo más de una vez es inofensivo.
+     * Capacity permit obtained with {@link #acquire}: it wraps the local semaphore permit and the global lease. Used with
+     * try-with-resources; closing it more than once is harmless.
      */
     public final class Permit implements AutoCloseable {
         private final String modelKey;
@@ -60,8 +60,8 @@ public class AiCapacity {
         /**
          * Function: close
          *
-         * Libera el lease y el permiso local, y despierta a quien espera ese modelo. Nunca lanza: la llamada al proveedor ya se hizo
-         * (y se pagó). Si la BD falla al liberar, el lease caduca por su TTL; el permiso local se devuelve siempre.
+         * Releases the lease and the local permit, and wakes whoever is waiting for that model. It never throws: the provider call was already made
+         * (and paid for). If the DB fails on release, the lease expires by its TTL; the local permit is always returned.
          */
         @Override
         public void close() {
@@ -79,7 +79,7 @@ public class AiCapacity {
 
     private record Local(Semaphore sem, int size) { }
 
-    /** «Postgres dijo lleno» con la generación vista antes de preguntar; vale hasta {@code untilNanos} o hasta que la generación cambie. */
+    /** «Postgres said full» with the generation seen before asking; valid until {@code untilNanos} or until the generation changes. */
     private record Saturation(long generation, long untilNanos) { }
 
     private final AiLeases leases;
@@ -105,14 +105,14 @@ public class AiCapacity {
     /**
      * Function: acquire
      *
-     * Pide cupo para un modelo. No llamar dentro de una transacción abierta: el lease usa su propia conexión y el llamador
-     * retendría dos del pool. Lease con el TTL por defecto (65 s); el gateway usa la variante con {@code ttl} derivado del plazo
-     * del proveedor.
+     * Requests capacity for a model. Do not call inside an open transaction: the lease uses its own connection and the caller
+     * would hold two from the pool. Lease with the default TTL (65 s); the gateway uses the variant with a {@code ttl} derived from the provider's
+     * timeout.
      *
      * Returns:
      *
-     *    Permiso, o null si no hubo cupo dentro de {@code maxWait} (ZERO = un intento inmediato, que no toca la BD si
-     *    {@link #looksSaturated} ya dice que no hay cupo).
+     *    Permit, or null if there was no capacity within {@code maxWait} (ZERO = one immediate attempt, which does not touch the DB if
+     *    {@link #looksSaturated} already says there is no capacity).
      */
     public Permit acquire(String modelKey, int modelCap, Duration maxWait) throws InterruptedException {
         return acquire(modelKey, modelCap, maxWait, leaseTtl);
@@ -120,18 +120,18 @@ public class AiCapacity {
 
     public Permit acquire(String modelKey, int modelCap, Duration maxWait, Duration ttl) throws InterruptedException {
         int n = Math.max(1, Math.min(modelCap, cap));
-        // Se rehace si el cupo cambió: en la app pública nadie llama a reset() (lo hace el portal, otro proceso). Los permisos
-        // tomados del semáforo viejo siguen liberándose sobre él.
+        // It is rebuilt if the capacity changed: in the public app nobody calls reset() (the portal does, another process). Permits
+        // taken from the old semaphore keep being released on it.
         Local local = locals.compute(modelKey, (k, l) -> l == null || l.size() != n ? new Local(new Semaphore(n, true), n) : l);
         long t0 = System.nanoTime();
         long deadline = t0 + maxWait.toNanos();
         if (!local.sem().tryAcquire(Math.max(0, maxWait.toMillis()), TimeUnit.MILLISECONDS)) return null;
         boolean ok = false;
         try {
-            // Se mira con el permiso local en la mano: quien lo consiguió antes que la pista existiera ya la dejó escrita al soltarlo.
+            // Checked while holding the local permit: whoever got it before the hint existed already left it written when releasing it.
             if (maxWait.isZero() && looksSaturated(modelKey)) return null;
             while (true) {
-                long seen = listener.generation(modelKey);   // antes del intento: un aviso posterior no se pierde
+                long seen = listener.generation(modelKey);   // before the attempt: a later notice is not lost
                 UUID lease = leases.tryAcquire(modelKey, n, ttl);
                 if (lease != null) {
                     saturated.remove(modelKey);
@@ -151,9 +151,9 @@ public class AiCapacity {
     /**
      * Function: looksSaturated
      *
-     * Pista local, sin tocar la BD: true si hace menos de {@link #SATURATION_HINT_MS} Postgres dijo que no había cupo y desde
-     * entonces nadie liberó ese modelo (misma generación del oyente), o si el modelo está enfriándose tras un 429. Nunca bloquea:
-     * solo sirve para saltar el modelo en la pasada de desborde.
+     * Local hint, without touching the DB: true if less than {@link #SATURATION_HINT_MS} ago Postgres said there was no capacity and since
+     * then nobody released that model (same listener generation), or if the model is cooling down after a 429. It never blocks:
+     * it only serves to skip the model in the overflow pass.
      */
     public boolean looksSaturated(String modelKey) {
         long now = System.nanoTime();
@@ -172,7 +172,7 @@ public class AiCapacity {
     /**
      * Function: markCooling
      *
-     * El proveedor pidió esperar (429 + Retry-After): no se le envía nada desde esta réplica durante {@code d}, con tope de 30 s.
+     * The provider asked to wait (429 + Retry-After): nothing is sent to it from this replica for {@code d}, capped at 30 s.
      */
     public void markCooling(String modelKey, Duration d) {
         if (d == null || d.isNegative() || d.isZero()) return;
@@ -183,29 +183,29 @@ public class AiCapacity {
     /**
      * Function: isCooling
      *
-     * true mientras dura un {@link #markCooling}: el proveedor pidió esperar (no basta con que alguien libere cupo).
+     * true while a {@link #markCooling} lasts: the provider asked to wait (someone releasing capacity is not enough).
      */
     public boolean isCooling(String modelKey) { return coolingRemaining(modelKey).isPositive(); }
 
-    /** Lo que le queda de enfriamiento al modelo (ZERO si no está enfriándose). */
+    /** How much cooling time the model has left (ZERO if it is not cooling down). */
     Duration coolingRemaining(String modelKey) {
         Long until = coolingUntil.get(modelKey);
         long left = until == null ? 0 : until - System.nanoTime();
         return left > 0 ? Duration.ofNanos(left) : Duration.ZERO;
     }
 
-    /** Generación del oyente para ese modelo; tomarla ANTES de intentar y pasarla a {@link #awaitRelease}. */
+    /** Listener generation for that model; take it BEFORE attempting and pass it to {@link #awaitRelease}. */
     public long generation(String modelKey) { return listener.generation(modelKey); }
 
     /**
      * Function: awaitRelease
      *
-     * Aparca el hilo hasta que se libere cupo en cualquiera de esos modelos (desde la generación vista) o venza {@code millis};
-     * sin conexión a la BD mientras espera.
+     * Parks the thread until capacity is released on any of those models (since the seen generation) or {@code millis} expires;
+     * without a DB connection while it waits.
      *
      * Returns:
      *
-     *    true si hubo una liberación.
+     *    true if there was a release.
      */
     public boolean awaitRelease(Map<String, Long> seenGenerations, long millis) throws InterruptedException {
         return listener.awaitAny(seenGenerations, millis);
@@ -214,7 +214,7 @@ public class AiCapacity {
     /**
      * Function: reset
      *
-     * Olvida el semáforo local (el catálogo cambió el cupo) y las pistas de saturación y enfriamiento del modelo.
+     * Forgets the local semaphore (the catalog changed the capacity) and the model's saturation and cooling hints.
      */
     public void reset(String modelKey) {
         locals.remove(modelKey);

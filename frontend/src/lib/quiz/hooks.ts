@@ -11,14 +11,14 @@ import type {
 /**
  * File: quiz/hooks.ts
  *
- * Hooks de TanStack Query del banco de preguntas, el cuestionario, el intento del estudiante y los resultados del personal, con sus claves
- * de caché jerárquicas (`['quiz', courseId, …]`): invalidar una raíz refresca todo lo que cuelga de ella.
+ * TanStack Query hooks of the question bank, the quiz, the student's attempt and the staff's results, with their hierarchical cache keys
+ * (`['quiz', courseId, …]`): invalidating a root refreshes everything that hangs from it.
  */
 
 /**
  * Function: bankKey
  *
- * Raíz del banco de un curso: invalidarla refresca categorías (sus recuentos), listas y preguntas.
+ * Root of a course's bank: invalidating it refreshes categories (their counts), lists and questions.
  */
 export const bankKey = (courseId: string) => ['quiz', courseId, 'bank'] as const;
 export const categoriesKey = (courseId: string) => [...bankKey(courseId), 'categories'] as const;
@@ -33,7 +33,7 @@ export function useBankCategories(courseId: string | null) {
 /**
  * Function: useQuestions
  *
- * Preguntas activas por nombre, de 50 en 50 (cursor). `courseId` nulo: sin consulta (p. ej. aún no se eligió el curso de origen).
+ * Active questions by name, 50 at a time (cursor). `courseId` null: no query (e.g. the source course has not been chosen yet).
  */
 export function useQuestions(courseId: string | null, filter: QuestionFilter = {}) {
   return useInfiniteQuery<QuestionPage, Error, { pages: QuestionPage[]; pageParams: (string | null)[] }, ReturnType<typeof questionsKey>, string | null>({
@@ -49,12 +49,12 @@ export function useQuestion(courseId: string, id: string | null) {
   return useQuery<QuestionDto>({ queryKey: questionKey(courseId, id ?? ''), queryFn: () => bankApi.question(courseId, id!), enabled: !!id });
 }
 
-export interface SaveQuestionVars { id?: string; input: QuestionInput; /** Al editar: deja la original intacta y crea otra pregunta. */ asNew?: boolean }
+export interface SaveQuestionVars { id?: string; input: QuestionInput; /** When editing: leaves the original intact and creates another question. */ asNew?: boolean }
 
 /**
  * Function: useSaveQuestion
  *
- * Crear o editar una pregunta. Invalida todo el banco del curso.
+ * Create or edit a question. It invalidates the course's whole bank.
  */
 export function useSaveQuestion(courseId: string) {
   const qc = useQueryClient();
@@ -67,7 +67,7 @@ export function useSaveQuestion(courseId: string) {
 /**
  * Function: useArchiveQuestion
  *
- * «Eliminar»: el servidor la borra, o la archiva si un cuestionario la usa (`archived`).
+ * «Eliminar»: the server deletes it, or archives it if a quiz uses it (`archived`).
  */
 export function useArchiveQuestion(courseId: string) {
   const qc = useQueryClient();
@@ -80,7 +80,7 @@ export function useArchiveQuestion(courseId: string) {
 /**
  * Function: useSaveCategory
  *
- * Crear (`id` ausente) o renombrar una categoría.
+ * Create (`id` absent) or rename a category.
  */
 export function useSaveCategory(courseId: string) {
   const qc = useQueryClient();
@@ -122,12 +122,12 @@ export function useCopyQuestions(courseId: string) {
   });
 }
 
-// ---- el cuestionario
+// ---- the quiz
 
 /**
  * Function: quizKey
  *
- * Todo lo de un cuestionario (configuración, estructura, excepciones, vista del estudiante): invalidarla lo refresca entero.
+ * Everything of a quiz (configuration, structure, exceptions, student view): invalidating it refreshes it all.
  */
 export const quizKey = (courseId: string, itemId: string) => ['quiz', courseId, 'quiz', itemId] as const;
 export const structureKey = (courseId: string, itemId: string) => [...quizKey(courseId, itemId), 'structure'] as const;
@@ -137,7 +137,7 @@ export const quizMeKey = (courseId: string, itemId: string) => [...quizKey(cours
 /**
  * Function: useQuiz
  *
- * La configuración (solo el personal).
+ * The configuration (staff only).
  */
 export function useQuiz(courseId: string, itemId: string, enabled = true) {
   return useQuery<QuizDto>({ queryKey: [...quizKey(courseId, itemId), 'config'] as const, queryFn: () => quizApi.get(courseId, itemId), enabled });
@@ -146,7 +146,7 @@ export function useQuiz(courseId: string, itemId: string, enabled = true) {
 /**
  * Function: useCreateQuiz
  *
- * Crea el cuestionario: refresca el material del curso (el ítem nuevo).
+ * Creates the quiz: refreshes the course material (the new item).
  */
 export function useCreateQuiz(courseId: string) {
   const qc = useQueryClient();
@@ -159,7 +159,7 @@ export function useCreateQuiz(courseId: string) {
 /**
  * Function: useSaveQuiz
  *
- * `PATCH` de la configuración; el título también cambia el material.
+ * `PATCH` of the configuration; the title also changes the material.
  */
 export function useSaveQuiz(courseId: string, itemId: string) {
   const qc = useQueryClient();
@@ -176,7 +176,7 @@ export function useStructure(courseId: string, itemId: string) {
 /**
  * Function: useSaveStructure
  *
- * Reemplaza las casillas. Un 409 `QUIZ_STRUCTURE_LOCKED` (llegó el primer intento) relee el cuestionario para mostrar el bloqueo.
+ * Replaces the slots. A 409 `QUIZ_STRUCTURE_LOCKED` (the first attempt arrived) re-reads the quiz to show the lock.
  */
 export function useSaveStructure(courseId: string, itemId: string) {
   const qc = useQueryClient();
@@ -210,7 +210,7 @@ export function useDeleteOverride(courseId: string, itemId: string) {
 /**
  * Function: useQuizMe
  *
- * La vista del estudiante. `enabled=false` para el personal (el servidor responde 403).
+ * The student's view. `enabled=false` for staff (the server answers 403).
  */
 export function useQuizMe(courseId: string, itemId: string, enabled = true) {
   return useQuery<QuizMe>({ queryKey: quizMeKey(courseId, itemId), queryFn: () => quizApi.me(courseId, itemId), enabled });
@@ -219,7 +219,7 @@ export function useQuizMe(courseId: string, itemId: string, enabled = true) {
 /**
  * Function: useStartAttempt
  *
- * Empezar o retomar. Si la ventana o los intentos cambiaron (409), se relee la vista del estudiante.
+ * Start or resume. If the window or the attempts changed (409), the student's view is re-read.
  */
 export function useStartAttempt(courseId: string, itemId: string) {
   const qc = useQueryClient();
@@ -234,17 +234,17 @@ export function usePreviewAttempt(courseId: string, itemId: string) {
   return useMutation<StartedAttempt, Error, void>({ mutationFn: () => quizApi.preview(courseId, itemId) });
 }
 
-// ---- el intento
+// ---- the attempt
 
 export const attemptKey = (courseId: string, itemId: string, attemptId: string) => [...quizKey(courseId, itemId), 'attempt', attemptId] as const;
 
 /**
  * Function: useAttempt
  *
- * El intento. Se lee de nuevo cada vez que se monta la pantalla (`refetchOnMount: 'always'`): el contador toma `serverNow` al cargar y
- * el autoguardado sigue los `seq` del servidor, así que nunca se arranca de una copia vieja (la pantalla espera a la lectura nueva). Con la
- * pantalla abierta no se relee solo (ni al volver a la pestaña ni a la red): lleva sus respuestas en memoria; se relee a propósito cuando
- * el servidor dice que el intento se cerró.
+ * The attempt. It is read again every time the screen mounts (`refetchOnMount: 'always'`): the timer takes `serverNow` on load and
+ * the autosave follows the server's `seq`, so it never starts from an old copy (the screen waits for the new read). With the
+ * screen open it does not re-read on its own (neither on returning to the tab nor to the network): it keeps its answers in memory; it is re-read on purpose when
+ * the server says the attempt was closed.
  */
 export function useAttempt(courseId: string, itemId: string, attemptId: string) {
   return useQuery<AttemptDto>({
@@ -260,7 +260,7 @@ export function useAttempt(courseId: string, itemId: string, attemptId: string) 
 /**
  * Function: useSubmitAttempt
  *
- * Envía el intento (idempotente). Quien llama pone la revisión devuelta en la consulta; la vista del estudiante en el aula se relee.
+ * Submits the attempt (idempotent). The caller puts the returned review into the query; the student's view in the classroom is re-read.
  */
 export function useSubmitAttempt(courseId: string, itemId: string, attemptId: string) {
   const qc = useQueryClient();
@@ -270,12 +270,12 @@ export function useSubmitAttempt(courseId: string, itemId: string, attemptId: st
   });
 }
 
-// ---- resultados del personal
+// ---- staff results
 
 /**
  * Function: resultsKey
  *
- * Todo lo de los resultados (intentos, estadísticas, por calificar): invalidarla los refresca.
+ * Everything of the results (attempts, statistics, to grade): invalidating it refreshes them.
  */
 export const resultsKey = (courseId: string, itemId: string) => [...quizKey(courseId, itemId), 'results'] as const;
 const resultAttemptsKey = (courseId: string, itemId: string) => [...resultsKey(courseId, itemId), 'attempts'] as const;
@@ -285,7 +285,7 @@ export const toGradeKey = (courseId: string, itemId: string, questionId: string 
 /**
  * Function: useResultAttempts
  *
- * La tabla de intentos, de 50 en 50 por cursor; cambiar el filtro empieza de nuevo.
+ * The attempts table, 50 at a time by cursor; changing the filter starts over.
  */
 export function useResultAttempts(courseId: string, itemId: string, filter: ResultFilter, enabled = true) {
   return useInfiniteQuery<ResultPage, Error, { pages: ResultPage[]; pageParams: (string | null)[] }, readonly unknown[], string | null>({
@@ -297,7 +297,7 @@ export function useResultAttempts(courseId: string, itemId: string, filter: Resu
   });
 }
 
-/** Un intento como lo ve el personal. */
+/** An attempt as the staff sees it. */
 export function useStaffAttempt(courseId: string, itemId: string, attemptId: string) {
   return useQuery<AttemptDto>({ queryKey: [...resultAttemptsKey(courseId, itemId), 'one', attemptId], queryFn: () => resultsApi.attempt(courseId, itemId, attemptId) });
 }
@@ -309,8 +309,8 @@ export function useQuizStats(courseId: string, itemId: string, enabled = true) {
 /**
  * Function: useToGrade
  *
- * Lo que hay que calificar (`questionId` nulo: los ensayos pendientes; si no, las respuestas a esa pregunta). Se lee al abrir y no se relee sola mientras se califica: lo guardado
- * se pinta en su sitio (`useGradeAnswer`) para que la respuesta recién calificada no desaparezca bajo el foco.
+ * What has to be graded (`questionId` null: the pending essays; otherwise, the answers to that question). It is read on open and does not re-read on its own while grading: what is saved
+ * is painted in place (`useGradeAnswer`) so the answer just graded does not disappear from under the focus.
  */
 export function useToGrade(courseId: string, itemId: string, questionId: string | null) {
   return useQuery<ToGradeRow[]>({
@@ -324,7 +324,7 @@ export interface GradeAnswerVars { attemptId: string; position: number; input: M
 /**
  * Function: useGradeAnswer
  *
- * Califica una respuesta a mano: la pinta calificada en la lista abierta y refresca la tabla de intentos y las estadísticas.
+ * Grades an answer by hand: paints it graded in the open list and refreshes the attempts table and the statistics.
  */
 export function useGradeAnswer(courseId: string, itemId: string, listQuestionId: string | null) {
   const qc = useQueryClient();
@@ -344,7 +344,7 @@ export function useGradeAnswer(courseId: string, itemId: string, listQuestionId:
 /**
  * Function: useRegradePreview
  *
- * La vista previa de recalificar (no escribe nada): se pide de nuevo cada vez que se abre.
+ * The regrade preview (it writes nothing): it is requested again every time it is opened.
  */
 export function useRegradePreview(courseId: string, itemId: string, questionId: string) {
   return useQuery<RegradeSummary>({
@@ -355,7 +355,7 @@ export function useRegradePreview(courseId: string, itemId: string, questionId: 
 /**
  * Function: useRegrade
  *
- * Recalifica una pregunta: refresca los resultados (no la vista previa, que se cierra con el diálogo).
+ * Regrades a question: refreshes the results (not the preview, which closes with the dialog).
  */
 export function useRegrade(courseId: string, itemId: string) {
   const qc = useQueryClient();

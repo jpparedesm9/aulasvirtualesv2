@@ -9,13 +9,13 @@ import type { CourseProgress, ItemProgress } from './types';
 /**
  * File: progress/hooks.ts
  *
- * Hooks del progreso del estudiante en un curso: lectura, latidos de reproducción y marcado al abrir.
+ * Hooks of the student's progress in a course: reading, playback heartbeats and marking on open.
  */
 
 /**
  * Function: patchItem
  *
- * Sustituye (o añade) el progreso de un ítem conservando el resto.
+ * Replaces (or adds) an item's progress keeping the rest.
  */
 function patchItem(items: ItemProgress[] | undefined, next: ItemProgress): ItemProgress[] {
   const list = items ?? [];
@@ -25,7 +25,7 @@ function patchItem(items: ItemProgress[] | undefined, next: ItemProgress): ItemP
 /**
  * Function: useCourseProgress
  *
- * Mi progreso en el curso. `tracked=false` (quien edita o no está matriculado) significa que no se envían latidos.
+ * My progress in the course. `tracked=false` (someone who edits or is not enrolled) means no heartbeats are sent.
  */
 export function useCourseProgress(courseId: string | undefined, enabled = true) {
   return useApiQuery<CourseProgress>(progressKey(courseId ?? ''), `tenant/courses/${courseId ?? ''}/progress`, { enabled: enabled && !!courseId, staleTime: 30_000 });
@@ -34,25 +34,25 @@ export function useCourseProgress(courseId: string | undefined, enabled = true) 
 /**
  * Function: useProgressBeacon
  *
- * Manejadores para un reproductor. Con `enabled=false` no hacen nada. Un latido fallido se descarta (el progreso nunca rompe la
- * reproducción); al ocultar la pestaña se envía lo pendiente con `keepalive`. Cada respuesta del servidor se pone en la caché del progreso del curso (para reanudar en la posición correcta) y, solo al
- * pasar a completado, se invalida para releer los totales.
+ * Handlers for a player. With `enabled=false` they do nothing. A failed heartbeat is discarded (progress never breaks
+ * playback); when the tab is hidden, whatever is pending is sent with `keepalive`. Each server response is put into the course's progress cache (to resume at the right position) and, only on
+ * switching to completed, it is invalidated to re-read the totals.
  *
  * Parameters:
  *
- *    courseId - Curso del ítem.
- *    itemId   - Ítem que se reproduce.
- *    enabled  - Falso para no medir nada.
+ *    courseId - Course of the item.
+ *    itemId   - Item being played.
+ *    enabled  - False to measure nothing.
  *
  * Returns:
  *
- *    `onTick(time, duration?)` y `onStop(time?)`, para el reproductor.
+ *    `onTick(time, duration?)` and `onStop(time?)`, for the player.
  */
 export function useProgressBeacon(courseId: string | undefined, itemId: string, enabled: boolean) {
   const qc = useQueryClient();
   const tracker = useRef<ProgressTracker | null>(null);
 
-  // El tracker vive en un efecto (no en render): los refs solo se tocan en efectos y callbacks.
+  // The tracker lives in an effect (not in render): refs are only touched in effects and callbacks.
   useEffect(() => {
     if (!enabled || !courseId) return;
     let keepalive = false;
@@ -60,9 +60,9 @@ export function useProgressBeacon(courseId: string | undefined, itemId: string, 
     const t = new ProgressTracker((beat) => {
       void sendBeat(courseId, itemId, beat, { keepalive })
         .then((r) => {
-          // La caché refleja lo último que el servidor guardó, para que reabrir el ítem reanude en la posición correcta sin esperar a un refetch.
+          // The cache reflects the last thing the server saved, so reopening the item resumes at the right position without waiting for a refetch.
           qc.setQueryData<CourseProgress>(progressKey(courseId), (old) => (old ? { ...old, items: patchItem(old.items, r) } : old));
-          // Solo en la transición a completado: después cada latido devolvería completed=true.
+          // Only on the transition to completed: afterwards every heartbeat would return completed=true.
           if (r.completed && !wasCompleted) { wasCompleted = true; void qc.invalidateQueries({ queryKey: progressKey(courseId) }); }
         })
         .catch(() => { /* se reintenta con el siguiente latido */ });
@@ -85,7 +85,7 @@ export function useProgressBeacon(courseId: string | undefined, itemId: string, 
 /**
  * Function: useCompleteOnOpen
  *
- * Archivo o enlace: al abrir el ítem se marca completado (una sola vez por montaje).
+ * File or link: opening the item marks it completed (only once per mount).
  */
 export function useCompleteOnOpen(courseId: string | undefined, itemId: string, enabled: boolean) {
   const qc = useQueryClient();

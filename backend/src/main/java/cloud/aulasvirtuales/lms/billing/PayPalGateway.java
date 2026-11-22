@@ -7,120 +7,121 @@ import java.time.Instant;
 /**
  * Interface: PayPalGateway
  *
- * PayPal (Subscriptions v1) para otros módulos (membresías, cobros B): delega en el cliente y la configuración de billing. Toda
- * llamada es HTTP y nunca debe hacerse dentro de una transacción de base de datos. Sin credenciales lanza
- * {@code DomainException(PAYPAL_NOT_CONFIGURED)}; si PayPal falla, {@code DomainException(PAYPAL_ERROR)} con la propiedad
- * {@code status} (HTTP de PayPal; 404 = PayPal no conoce la suscripción).
+ * PayPal (Subscriptions v1) for other modules (memberships, B charges): delegates to billing's client and configuration. Every call is HTTP
+ * and must never be made inside a database transaction. Without credentials it throws {@code DomainException(PAYPAL_NOT_CONFIGURED)}; if
+ * PayPal fails, {@code DomainException(PAYPAL_ERROR)} with the {@code status} property (PayPal's HTTP status; 404 = PayPal does not know
+ * the subscription).
  */
 public interface PayPalGateway {
 
     /**
      * Class: RemoteSubscription
      *
-     * La suscripción tal como la ve PayPal: id, estado, enlace de aprobación, inicio, próximo cobro y plan.
+     * The subscription as PayPal sees it: id, status, approval link, start, next charge and plan.
      */
     record RemoteSubscription(String id, String status, String approveUrl, Instant startTime, Instant nextBillingTime, String planId) { }
 
     /**
      * Function: configured
      *
-     * Si hay credenciales de PayPal configuradas.
+     * Whether PayPal credentials are configured.
      */
     boolean configured();
 
     /**
      * Function: createMonthlyPlan
      *
-     * Plan mensual en el producto común de la plataforma (lo crea si falta). Precio en centavos USD (> 0); nombre ≤ 127 caracteres.
+     * Monthly plan on the platform's common product (created if missing). Price in USD cents (> 0); name ≤ 127 characters.
      *
      * Parameters:
      *
-     *    name       - Nombre del plan en PayPal.
-     *    priceCents - Precio mensual en centavos de dólar.
+     *    name       - Plan name in PayPal.
+     *    priceCents - Monthly price in dollar cents.
      *
      * Returns:
      *
-     *    El id del plan en PayPal.
+     *    The plan id in PayPal.
      */
     String createMonthlyPlan(String name, int priceCents);
 
     /**
      * Class: RefundResult
      *
-     * Reembolso de una venta: id del reembolso en PayPal e importe devuelto en centavos USD.
+     * Refund of a sale: refund id in PayPal and amount returned in USD cents.
      */
     record RefundResult(String refundId, int amountCents) { }
 
     /**
      * Function: createSubscription
      *
-     * Crea una suscripción pendiente de aprobación del suscriptor.
+     * Creates a subscription pending the subscriber's approval.
      *
      * Parameters:
      *
-     *    planId    - Plan de PayPal.
-     *    customId  - Referencia propia que PayPal devuelve en sus eventos.
-     *    returnUrl - Adónde vuelve el suscriptor tras aprobar.
-     *    cancelUrl - Adónde vuelve si cancela.
+     *    planId    - PayPal plan.
+     *    customId  - Own reference that PayPal returns in its events.
+     *    returnUrl - Where the subscriber returns after approving.
+     *    cancelUrl - Where the subscriber returns if they cancel.
      *
      * Returns:
      *
-     *    La suscripción creada, con su enlace de aprobación.
+     *    The created subscription, with its approval link.
      */
     RemoteSubscription createSubscription(String planId, String customId, String returnUrl, String cancelUrl);
 
     /**
      * Function: createSubscription
      *
-     * Como {@link #createSubscription(String, String, String, String)} pero el primer cobro es en {@code startTime} (futuro; {@code null} = ya).
+     * Like {@link #createSubscription(String, String, String, String)} but the first charge is at {@code startTime} (future; {@code null} =
+     * now).
      */
     RemoteSubscription createSubscription(String planId, String customId, Instant startTime, String returnUrl, String cancelUrl);
 
     /**
      * Function: refundSale
      *
-     * Reembolso total de una venta de suscripción (id v1 de {@code PAYMENT.SALE.COMPLETED}). La misma {@code idempotencyKey} devuelve el
-     * mismo reembolso. Un fallo lanza {@code DomainException(PAYPAL_ERROR)} con la propiedad {@code status}; también si PayPal devuelve
-     * el reembolso en un estado que no es {@code completed} ni {@code pending} (sin {@code status}: el HTTP fue correcto). Ver
+     * Full refund of a subscription sale (v1 id from {@code PAYMENT.SALE.COMPLETED}). The same {@code idempotencyKey} returns the same
+     * refund. A failure throws {@code DomainException(PAYPAL_ERROR)} with the {@code status} property; also if PayPal returns the refund in
+     * a state that is neither {@code completed} nor {@code pending} (without {@code status}: the HTTP call succeeded). See
      * https://developer.paypal.com/api/deprecated/payments/v1/sale-refund (Refund sale).
      *
      * Parameters:
      *
-     *    saleId         - Id v1 de la venta ({@code PAYMENT.SALE.COMPLETED}).
-     *    idempotencyKey - Misma clave, mismo reembolso.
+     *    saleId         - v1 id of the sale ({@code PAYMENT.SALE.COMPLETED}).
+     *    idempotencyKey - Same key, same refund.
      *
      * Returns:
      *
-     *    El id del reembolso y el importe devuelto.
+     *    The refund id and the amount returned.
      *
      * Throws:
      *
-     *    DomainException - {@code PAYPAL_ERROR} con la propiedad {@code status}, o {@code PAYPAL_NOT_CONFIGURED} sin credenciales.
+     *    DomainException - {@code PAYPAL_ERROR} with the {@code status} property, or {@code PAYPAL_NOT_CONFIGURED} without credentials.
      */
     RefundResult refundSale(String saleId, String idempotencyKey);
 
     /**
      * Function: getSubscription
      *
-     * Consulta la suscripción en PayPal. Un 404 de PayPal ({@code PAYPAL_ERROR} con {@code status} 404) significa que no la conoce.
+     * Fetches the subscription from PayPal. A 404 from PayPal ({@code PAYPAL_ERROR} with {@code status} 404) means it does not know it.
      */
     RemoteSubscription getSubscription(String id);
 
     /**
      * Function: outage
      *
-     * ¿El fallo parece una caída de PayPal (cuenta para el tope de fallos seguidos de los reintentos) o un rechazo propio de esa fila?
-     * Rechazo de la fila: {@code PAYPAL_ERROR} con un {@code status} 4xx (salvo 408 y 429), o un reembolso que PayPal devolvió fallido
-     * o cancelado (propiedad {@code refundState}). Todo lo demás (tiempo agotado, sin respuesta, sin {@code status}, 5xx, 408, límite de
-     * peticiones 429, sin configurar) es caída: con PayPal limitando, la pasada debe detenerse, no recorrer todas las filas.
+     * Does the failure look like a PayPal outage (it counts toward the cap of consecutive failures of the retries) or a rejection specific
+     * to that row? Row rejection: {@code PAYPAL_ERROR} with a 4xx {@code status} (except 408 and 429), or a refund that PayPal returned as
+     * failed or cancelled ({@code refundState} property). Everything else (timeout, no response, no {@code status}, 5xx, 408, request rate
+     * limit 429, not configured) is an outage: with PayPal rate-limiting, the pass must stop, not walk through all the rows.
      *
      * Parameters:
      *
-     *    e - El fallo de una llamada a PayPal.
+     *    e - The failure of a PayPal call.
      *
      * Returns:
      *
-     *    Verdadero si es caída (cuenta para el tope de fallos seguidos); falso si es un rechazo propio de esa fila.
+     *    True if it is an outage (counts toward the cap of consecutive failures); false if it is a rejection specific to that row.
      */
     static boolean outage(RuntimeException e) {
         if (!(e instanceof DomainException d) || d.code() != ErrorCode.PAYPAL_ERROR) return true;
@@ -132,12 +133,12 @@ public interface PayPalGateway {
     /**
      * Function: cancelSubscription
      *
-     * PayPal solo admite cancelar ACTIVE o SUSPENDED: con cualquier otro estado responde 422 y aquí se lanza PAYPAL_ERROR.
+     * PayPal only allows cancelling ACTIVE or SUSPENDED: with any other state it answers 422 and PAYPAL_ERROR is thrown here.
      *
      * Parameters:
      *
-     *    id     - Id de la suscripción en PayPal.
-     *    reason - Motivo que se envía a PayPal.
+     *    id     - Subscription id in PayPal.
+     *    reason - Reason sent to PayPal.
      */
     void cancelSubscription(String id, String reason);
 }

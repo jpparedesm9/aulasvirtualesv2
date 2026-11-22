@@ -3,7 +3,7 @@ package cloud.aulasvirtuales.lms.notification;
 /**
  * Interface: Notifications
  *
- * Punto de entrada para que otros módulos avisen a los usuarios. El tipo del aviso debe haberse registrado antes con
+ * Entry point for other modules to notify users. The notice's type must have been registered beforehand with
  * {@link NotificationTypes}.
  */
 public interface Notifications {
@@ -11,18 +11,18 @@ public interface Notifications {
     /**
      * Function: publish
      *
-     * Publica el aviso dentro de la transacción del llamador (o en una propia si no la hay): las filas se revierten con él y los
-     * correos inmediatos salen solo tras el commit. Quita al actor, los nulos, los duplicados y las cuentas no activas (las
-     * SUSPENDED solo si el tipo lo declara con {@code deliverToSuspended}); inserta una fila por destinatario cuyo modo no sea
-     * {@code NONE} y pide correo a los de modo {@code ALL} hasta el tope de correos por publicación.
+     * Publishes the notice inside the caller's transaction (or in its own if there is none): the rows are rolled back with it and the
+     * immediate emails go out only after the commit. It removes the actor, nulls, duplicates and non-active accounts (
+     * SUSPENDED ones only if the type declares it with {@code deliverToSuspended}); it inserts one row per recipient whose mode is not
+     * {@code NONE} and requests email for those with mode {@code ALL} up to the per-publication email cap.
      *
      * Parameters:
      *
-     *    request - Tipo, destinatarios, parámetros y enlace del aviso.
+     *    request - Type, recipients, parameters and link of the notice.
      *
      * Throws:
      *
-     *    IllegalArgumentException si el tipo no está registrado.
+     *    IllegalArgumentException if the type is not registered.
      */
     void publish(NotificationRequest request);
 }

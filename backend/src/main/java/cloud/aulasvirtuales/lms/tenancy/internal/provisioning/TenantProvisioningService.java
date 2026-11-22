@@ -31,17 +31,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: TenantProvisioningService
  *
- * Alta de una institución en tres fases, sin una transacción única porque los módulos escriben cada uno en la suya.
+ * Sign-up of an institution in three phases, without a single transaction because each module writes in its own.
  *
- * - Fase 0: los {@link TenantInitializer} validan los datos sin escribir nada.
- * - Fase 1: en su propia transacción se crea la institución en estado PENDING (no resuelve por host), su subdominio y, si lo pidió, su
- *   dominio propio con un token de verificación. Solo un dominio VERIFIED tiene dueño, así que reclamar un dominio sin verificar no
- *   bloquea a otra institución. Una carrera entre dos registros termina en {@code SLUG_TAKEN} o {@code DOMAIN_TAKEN}.
- * - Fase 2: se ejecutan los inicializadores en orden y la institución pasa a ACTIVE. Si alguno falla se borra la institución (el borrado
- *   en cascada limpia el resto) y se relanza el error; si ese borrado también falla se registra y queda para limpieza manual.
+ * - Phase 0: the {@link TenantInitializer} instances validate the data without writing anything.
+ * - Phase 1: in its own transaction the institution is created in PENDING state (it does not resolve by host), its subdomain and, if requested, its
+ *   custom domain with a verification token. Only a VERIFIED domain has an owner, so claiming an unverified domain does not
+ *   block another institution. A race between two registrations ends in {@code SLUG_TAKEN} or {@code DOMAIN_TAKEN}.
+ * - Phase 2: the initializers run in order and the institution becomes ACTIVE. If any fails the institution is deleted (the cascading delete
+ *   cleans up the rest) and the error is rethrown; if that deletion also fails it is logged and left for manual cleanup.
  *
- * Después, de mejor esfuerzo y sin deshacer nada si falla: se canjea el cupón (si el módulo de cobros lo implementa) y se envía el
- * correo de bienvenida al administrador. Las cachés de host se descartan al terminar.
+ * Afterwards, best-effort and without undoing anything if it fails: the coupon is redeemed (if the payments module implements it) and the
+ * welcome email is sent to the administrator. The host caches are discarded at the end.
  */
 @Service
 public class TenantProvisioningService implements TenantProvisioning {
@@ -96,8 +96,8 @@ public class TenantProvisioningService implements TenantProvisioning {
      *
      * Returns:
      *
-     *    Un valor aleatorio con el prefijo {@link #TXT_VALUE_PREFIX} que la institución debe publicar como TXT para verificar su
-     *    dominio propio.
+     *    A random value with the {@link #TXT_VALUE_PREFIX} prefix that the institution must publish as a TXT to verify its custom
+     *    domain.
      */
     public String generateVerificationToken() {
         byte[] b = new byte[24];
@@ -112,25 +112,25 @@ public class TenantProvisioningService implements TenantProvisioning {
         String custom = r.customDomain() == null || r.customDomain().isBlank() ? null : HostNormalizer.normalize(r.customDomain());
         String base = props.baseDomain();
         if (custom != null && (!hostnames.isValid(custom) || custom.equals(base) || custom.endsWith("." + base))) {
-            throw new DomainException(ErrorCode.DOMAIN_INVALID, r.customDomain().trim());   // ni sintaxis inválida ni colgar del dominio base
+            throw new DomainException(ErrorCode.DOMAIN_INVALID, r.customDomain().trim());   // neither invalid syntax nor hanging off the base domain
         }
         String adminEmail = r.adminEmail().trim();
         String institutionName = r.institutionName().trim();
         String adminDisplayName = r.adminDisplayName().trim();
         String subdomainHost = slugs.hostnameFor(slug);
 
-        // 0) Validación previa de los módulos: nada se escribe si los datos del administrador no son aceptables
+        // 0) Prior validation by the modules: nothing is written if the administrator's data is not acceptable
         TenantProvisioningContext pre = new TenantProvisioningContext(null, slug, institutionName, r.localeOrDefault(),
                 adminEmail, r.adminPassword(), adminDisplayName, subdomainHost);
         for (TenantInitializer init : initializers) init.validate(pre);
 
-        // 1) Registro global (tenant PENDING: no resuelve por host hasta terminar) en su propia transacción
+        // 1) Global registration (PENDING tenant: it does not resolve by host until finished) in its own transaction
         Created created;
         try {
             created = tx.execute(s -> {
                 if (tenants.existsBySlug(slug)) throw new DomainException(ErrorCode.SLUG_TAKEN, slug);
                 if (domains.existsByHostname(subdomainHost)) throw new DomainException(ErrorCode.SLUG_TAKEN, slug);
-                // Solo un dominio VERIFIED tiene dueño: el reclamo sin verificar de otro tenant no reserva el hostname
+                // Only a VERIFIED domain has an owner: another tenant's unverified claim does not reserve the hostname
                 if (custom != null && domains.findVerifiedByHostname(custom).isPresent()) throw new DomainException(ErrorCode.DOMAIN_TAKEN, custom);
                 Tenant tenant = new Tenant(slug, institutionName, r.localeOrDefault());
                 tenant.setStatus(TenantStatus.PENDING);
@@ -144,7 +144,7 @@ public class TenantProvisioningService implements TenantProvisioning {
                 return new Created(tenant.getId(), subdomainHost, token);
             });
         } catch (DataIntegrityViolationException e) {
-            // Carrera entre dos registros: el que pierde choca con la restricción única al insertar
+            // Race between two registrations: the loser collides with the unique constraint on insert
             String cause = e.getMostSpecificCause().getMessage();
             if (cause != null && cause.contains("tenant_domain")) {
                 throw new DomainException(ErrorCode.DOMAIN_TAKEN, custom != null ? custom : subdomainHost);
@@ -152,7 +152,7 @@ public class TenantProvisioningService implements TenantProvisioning {
             throw new DomainException(ErrorCode.SLUG_TAKEN, slug);
         }
 
-        // 2) Inicializadores de módulos (cada uno abre su transacción dentro del contexto del tenant) y activación
+        // 2) Module initializers (each opens its transaction inside the tenant's context) and activation
         TenantProvisioningContext ctx = new TenantProvisioningContext(created.tenantId(), slug, institutionName,
                 r.localeOrDefault(), adminEmail, r.adminPassword(), adminDisplayName, created.subdomainHost());
         try {
@@ -161,7 +161,7 @@ public class TenantProvisioningService implements TenantProvisioning {
         } catch (RuntimeException | Error e) {
             log.warn("Provisioning of tenant {} failed, rolling back: {}", slug, e.toString());
             try {
-                tx.executeWithoutResult(s -> tenants.deleteById(created.tenantId()));   // ON DELETE CASCADE limpia el resto
+                tx.executeWithoutResult(s -> tenants.deleteById(created.tenantId()));   // ON DELETE CASCADE cleans up the rest
             } catch (RuntimeException cleanupFailure) {
                 log.error("Rollback of tenant {} ({}) failed; manual cleanup required", slug, created.tenantId(), cleanupFailure);
                 e.addSuppressed(cleanupFailure);
@@ -172,7 +172,7 @@ public class TenantProvisioningService implements TenantProvisioning {
         }
         resolver.evict(created.tenantId());
 
-        // Cupón de invitación (ADR-0102): de mejor esfuerzo, la institución ya está activa y un código inválido no deshace nada.
+        // Invitation coupon (ADR-0102): best-effort, the institution is already active and an invalid code undoes nothing.
         RegistrationCoupons.Granted granted = null;
         if (r.couponCode() != null && !r.couponCode().isBlank()) {
             RegistrationCoupons hook = coupons.getIfAvailable();
@@ -197,7 +197,7 @@ public class TenantProvisioningService implements TenantProvisioning {
                     .footer(messages.get(locale, "mail.welcome-admin.footer", institutionName))
                     .build(adminEmail, messages.get(locale, "mail.welcome-admin.subject", institutionName)));
         } catch (RuntimeException e) {
-            // El tenant ya está activo: el correo de bienvenida es de mejor esfuerzo
+            // The tenant is already active: the welcome email is best-effort
             log.error("Welcome email for tenant {} to {} failed", slug, adminEmail, e);
         }
 

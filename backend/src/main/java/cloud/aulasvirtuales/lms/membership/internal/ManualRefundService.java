@@ -18,12 +18,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: ManualRefundService
  *
- * Reembolso manual de cobros de membresía de PagoPlux (spec 2026-11-18 §4.7, §8): el superadministrador devolvió el dinero fuera de la
- * aplicación y aquí solo se asienta. Una transacción con el contexto de RLS de la institución del pago: bloquea la fila del pago (como
- * el webhook de reembolso, así dos reembolsos simultáneos no ven el mismo resto), revisa la referencia, valida el importe contra lo que
- * queda, asienta {@code REFUND} y la comisión devuelta ({@link LedgerService#recordReversal}), marca el pago {@code REFUNDED} si quedó
- * reembolsado entero y escribe la auditoría: si algo falla, no queda nada. Tras confirmar, avisa a la institución como un reembolso de
- * PayPal. PayPal no cambia: sus pagos se rechazan aquí (422).
+ * Manual refund of PagoPlux membership charges (spec 2026-11-18 §4.7, §8): the superadministrator returned the money outside the
+ * application and here it is only recorded. One transaction with the RLS context of the payment's institution: it locks the payment row
+ * (like the refund webhook, so two simultaneous refunds do not see the same remainder), checks the reference, validates the amount against
+ * what remains, records {@code REFUND} and the returned commission ({@link LedgerService#recordReversal}), marks the payment
+ * {@code REFUNDED} if it ended up fully refunded and writes the audit: if anything fails, nothing is left. After the commit, it notifies
+ * the institution like a PayPal refund. PayPal does not change: its payments are rejected here (422).
  */
 @Service
 public class ManualRefundService implements MembershipRefunds {
@@ -34,7 +34,7 @@ public class ManualRefundService implements MembershipRefunds {
     /**
      * Constant: REFERENCE_PREFIX
      *
-     * Prefijo de la referencia externa del asiento: separa las referencias manuales de los ids de reembolso de las pasarelas.
+     * Prefix of the entry's external reference: it separates manual references from the gateways' refund ids.
      */
     static final String REFERENCE_PREFIX = "manual:";
     static final int REFERENCE_MAX = 100;
@@ -62,9 +62,9 @@ public class ManualRefundService implements MembershipRefunds {
     /**
      * Function: refundManually
      *
-     * Implementa {@link MembershipRefunds#refundManually}. Valida los datos y que el pago sea de membresía, de PagoPlux y no tardío; asienta
-     * con el contexto de RLS de la institución del pago y, tras confirmar, avisa a la institución (un fallo del aviso se registra y no deshace
-     * el asiento).
+     * Implements {@link MembershipRefunds#refundManually}. Validates the data and that the payment is a membership, PagoPlux and non-late
+     * one; records with the RLS context of the payment's institution and, after the commit, notifies the institution (a notice failure is
+     * logged and does not undo the entry).
      */
     @Override
     public void refundManually(UUID paymentId, long amountCents, String reference, String note, UUID actor) {
@@ -89,19 +89,20 @@ public class ManualRefundService implements MembershipRefunds {
     /**
      * Function: settle
      *
-     * Dentro de la transacción: devuelve lo debitado ahora (0 si la referencia ya estaba asentada para este pago con el mismo importe). La
-     * misma referencia con otro importe, o de otro pago, es 409 {@code REFERENCE_TAKEN}: no es una repetición y no se asienta nada.
+     * Inside the transaction: returns what was debited now (0 if the reference was already recorded for this payment with the same amount).
+     * The same reference with another amount, or for another payment, is 409 {@code REFERENCE_TAKEN}: it is not a repeat and nothing is
+     * recorded.
      */
     private long settle(UUID tenantId, UUID paymentId, long amountCents, String ref, String note, UUID actor) {
         payments.lockPayment(paymentId);
         Optional<LedgerStore.Referenced> previous = ledger.ofReference(LedgerService.REFUND, ref);
         if (previous.isPresent()) {
-            // repetición del mismo reembolso (mismo pago e importe): ya asentado una vez
+            // repeat of the same refund (same payment and amount): already recorded once
             if (previous.get().paymentId().equals(paymentId) && -previous.get().amountCents() == amountCents) return 0;
             throw referenceTaken();
         }
         if (!subs.paymentOwner(paymentId).map(o -> o.consistent(tenantId)).orElse(false)) {
-            // como el webhook de reembolso: institución del pago distinta de la de su membresía, no se asienta
+            // like the refund webhook: the payment's institution differs from that of its membership, nothing is recorded
             throw new DomainException(ErrorCode.CONFLICT).withProperty("reason", "TENANT_MISMATCH");
         }
         MembershipPayments.PaymentCharges charges = payments.charges(paymentId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -110,7 +111,8 @@ public class ManualRefundService implements MembershipRefunds {
             throw new DomainException(ErrorCode.CONFLICT).withProperty("reason", "EXCEEDS_REFUNDABLE").withProperty("refundableCents", Math.max(remaining, 0));
         }
         long debited = ledger.recordReversal(tenantId, paymentId, LedgerService.REFUND, amountCents, ref, charges, note);
-        // con el pago bloqueado y el importe validado solo puede faltar si otra transacción tomó la referencia a la vez (ON CONFLICT DO NOTHING)
+        // with the payment locked and the amount validated, it can only be missing if another transaction took the reference at the same
+        // time (ON CONFLICT DO NOTHING)
         if (debited != amountCents) throw referenceTaken();
         payments.markRefundedIfSettled(paymentId);
         audit.recordAudit(actor, AUDIT_ACTION, null, "tenant=" + tenantId + " payment=" + paymentId + " amountCents=" + debited);
@@ -121,7 +123,8 @@ public class ManualRefundService implements MembershipRefunds {
     /**
      * Function: referenceTaken
      *
-     * La referencia ya es de otro pago o de otro importe: 409 sin repetirla en la respuesta (la escribe una persona; nunca se devuelve).
+     * The reference already belongs to another payment or amount: 409 without repeating it in the response (a person writes it; it is never
+     * returned).
      */
     private static DomainException referenceTaken() {
         return new DomainException(ErrorCode.CONFLICT).withProperty("field", "reference").withProperty("reason", "REFERENCE_TAKEN");
@@ -130,7 +133,7 @@ public class ManualRefundService implements MembershipRefunds {
     /**
      * Function: clean
      *
-     * Texto obligatorio de 1 a {@code max} caracteres, sin caracteres de control ni de dirección (como las notas de retiros).
+     * Required text of 1 to {@code max} characters, without control or direction characters (like the withdrawal notes).
      */
     static String clean(String value, String field, int max) {
         String v = value == null ? "" : value.strip();

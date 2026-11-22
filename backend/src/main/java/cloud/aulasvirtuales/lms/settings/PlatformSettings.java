@@ -8,21 +8,21 @@ import java.util.UUID;
 /**
  * Interface: PlatformSettings
  *
- * Ajustes de plataforma editables en caliente (API del módulo {@code settings}), globales y no por institución. Los secretos se guardan
- * cifrados con la clave maestra ({@code SETTINGS_MASTER_KEY}) y nunca salen en las vistas. Cada cambio sube un número de versión global
- * y deja una entrada de auditoría. Las lecturas pasan por una caché con vigencia corta; cuando la versión no cambia, se reutiliza.
+ * Hot-editable platform settings (API of the {@code settings} module), global and not per institution. Secrets are stored
+ * encrypted with the master key ({@code SETTINGS_MASTER_KEY}) and never appear in the views. Each change bumps a global version number
+ * and leaves an audit entry. Reads go through a short-lived cache; when the version does not change, it is reused.
  */
 public interface PlatformSettings {
 
     /**
      * Class: Snapshot
      *
-     * Valores descifrados vigentes en BD (solo claves con valor) y la versión global con la que se leyeron.
+     * Decrypted values current in the DB (only keys with a value) and the global version they were read with.
      *
      * Parameters:
      *
-     *    version - Versión global de los ajustes al leerlos.
-     *    values  - Clave a valor en claro; los secretos que no se pudieron descifrar no aparecen.
+     *    version - Global version of the settings when read.
+     *    values  - Key to value in the clear; secrets that could not be decrypted do not appear.
      */
     record Snapshot(long version, Map<String, String> values) { }
 
@@ -31,7 +31,7 @@ public interface PlatformSettings {
      *
      * Returns:
      *
-     *    Los valores vigentes, de la caché si no ha vencido; al vencer consulta la versión y solo relee los valores si cambió.
+     *    The current values, from the cache if it has not expired; on expiry it queries the version and only rereads the values if it changed.
      */
     Snapshot snapshot();
 
@@ -40,7 +40,7 @@ public interface PlatformSettings {
      *
      * Returns:
      *
-     *    Los valores vigentes sin esperar a que venza la caché (consulta la versión global en la base).
+     *    The current values without waiting for the cache to expire (queries the global version in the database).
      */
     Snapshot fresh();
 
@@ -49,75 +49,75 @@ public interface PlatformSettings {
      *
      * Parameters:
      *
-     *    keys - Claves a mostrar; todas deben existir en el registro.
+     *    keys - Keys to show; all must exist in the registry.
      *
      * Returns:
      *
-     *    Una vista por clave: los secretos nunca llevan valor (solo si están definidos y sus 4 últimos caracteres).
+     *    One view per key: secrets never carry a value (only whether they are defined and their last 4 characters).
      *
      * Throws:
      *
-     *    DomainException con {@code VALIDATION} si alguna clave es desconocida.
+     *    DomainException with {@code VALIDATION} if any key is unknown.
      */
     List<SettingView> view(Collection<String> keys);
 
     /**
      * Function: validate
      *
-     * Valida un valor propuesto contra el registro (en blanco = se ignora; clave desconocida o valor inválido = VALIDATION).
+     * Validates a proposed value against the registry (blank = ignored; unknown key or invalid value = VALIDATION).
      *
      * Parameters:
      *
-     *    key   - Clave del ajuste.
-     *    value - Valor propuesto.
+     *    key   - Setting key.
+     *    value - Proposed value.
      *
      * Throws:
      *
-     *    DomainException con {@code VALIDATION}.
+     *    DomainException with {@code VALIDATION}.
      */
     void validate(String key, String value);
 
     /**
      * Function: update
      *
-     * Guarda varios ajustes en una transacción. Un valor null se ignora; en blanco, para un ajuste normal lo borra y para un secreto lo
-     * deja como está (para borrar un secreto se usa {@link #clear}). Si algo cambió sube la versión global y registra una entrada de
-     * auditoría con las claves, nunca los valores.
+     * Stores several settings in one transaction. A null value is ignored; blank, for a normal setting deletes it and for a secret
+     * leaves it as it is (to delete a secret use {@link #clear}). If anything changed it bumps the global version and records an
+     * audit entry with the keys, never the values.
      *
      * Parameters:
      *
-     *    actor  - Administrador de plataforma que hace el cambio.
-     *    values - Clave a nuevo valor.
+     *    actor  - Platform administrator making the change.
+     *    values - Key to new value.
      *
      * Throws:
      *
-     *    DomainException con {@code VALIDATION} si una clave es desconocida o un valor no es válido; no se guarda nada.
+     *    DomainException with {@code VALIDATION} if a key is unknown or a value is not valid; nothing is stored.
      */
     void update(UUID actor, Map<String, String> values);
 
     /**
      * Function: clear
      *
-     * Borra un ajuste (también un secreto), sube la versión global y lo audita.
+     * Deletes a setting (also a secret), bumps the global version and audits it.
      *
      * Parameters:
      *
-     *    actor - Administrador de plataforma.
-     *    key   - Clave a borrar.
+     *    actor - Platform administrator.
+     *    key   - Key to delete.
      */
     void clear(UUID actor, String key);
 
     /**
      * Function: recordAudit
      *
-     * Añade una entrada a la auditoría de plataforma (p. ej. el resultado de una prueba de conexión).
+     * Adds an entry to the platform audit (e.g. the result of a connection test).
      *
      * Parameters:
      *
-     *    actor  - Administrador de plataforma.
-     *    action - Acción registrada.
-     *    key    - Clave afectada, o null.
-     *    detail - Detalle sin datos sensibles, o null.
+     *    actor  - Platform administrator.
+     *    action - Recorded action.
+     *    key    - Affected key, or null.
+     *    detail - Detail without sensitive data, or null.
      */
     void recordAudit(UUID actor, String action, String key, String detail);
 
@@ -126,11 +126,11 @@ public interface PlatformSettings {
      *
      * Parameters:
      *
-     *    limit - Cuántas entradas; se acota entre 1 y 200.
+     *    limit - How many entries; bounded between 1 and 200.
      *
      * Returns:
      *
-     *    Las entradas de auditoría más recientes primero.
+     *    The most recent audit entries first.
      */
     List<AuditEntry> recentAudit(int limit);
 }

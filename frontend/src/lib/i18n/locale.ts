@@ -1,32 +1,32 @@
 /**
  * File: locale.ts
  *
- * Idiomas de la interfaz y su resolución.
+ * Interface languages and their resolution.
  */
 
 /**
  * Constant: SUPPORTED_LOCALES
  *
- * Idiomas que la aplicación sabe renderizar (`es`, `en`); cada institución habilita un subconjunto.
+ * Languages the application knows how to render (`es`, `en`); each institution enables a subset.
  */
 export const SUPPORTED_LOCALES = ['es', 'en'] as const;
 /**
  * Type: Locale
  *
- * Uno de <SUPPORTED_LOCALES>.
+ * One of <SUPPORTED_LOCALES>.
  */
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
 /**
  * Constant: LOCALE_NAMES
  *
- * Nombre de cada idioma en su propio idioma (no se traduce).
+ * Name of each language in its own language (not translated).
  */
 export const LOCALE_NAMES: Record<Locale, string> = { es: 'Español', en: 'English' };
 
 /**
  * Function: isLocale
  *
- * Type guard de <Locale>.
+ * Type guard for <Locale>.
  */
 export function isLocale(v: unknown): v is Locale {
   return typeof v === 'string' && (SUPPORTED_LOCALES as readonly string[]).includes(v);
@@ -35,16 +35,16 @@ export function isLocale(v: unknown): v is Locale {
 /**
  * Function: resolveLocale
  *
- * Idioma efectivo: el primero válido y permitido por la institución entre la cookie `av_locale`, el idioma del usuario y el
- * idioma por defecto de la institución; si ninguno vale, el primer idioma soportado y permitido, o `es`.
+ * Effective language: the first one that is valid and allowed by the institution among the `av_locale` cookie, the user's language and the
+ * institution's default language; if none qualifies, the first supported and allowed language, or `es`.
  *
  * Parameters:
  *
- *    input - `cookie`, `userLocale`, `tenantDefault` y `supported` (idiomas habilitados por la institución).
+ *    input - `cookie`, `userLocale`, `tenantDefault` and `supported` (languages enabled by the institution).
  *
  * Returns:
  *
- *    El <Locale> elegido.
+ *    The chosen <Locale>.
  */
 export function resolveLocale(input: { cookie: string | null | undefined; userLocale: string | null | undefined; tenantDefault: string | null | undefined; supported: readonly string[] }): Locale {
   const allowed = SUPPORTED_LOCALES.filter((l) => input.supported.includes(l));

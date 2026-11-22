@@ -7,14 +7,14 @@ import java.util.UUID;
 /**
  * Interface: Permissions
  *
- * API pública del módulo de acceso: roles, capacidades y árbol de contextos de la institución actual (cada llamada usa
- * {@code TenantContext}). El modelo imita al de Moodle: los roles se asignan en un nodo del árbol (sistema, categoría, curso) y se heredan
- * hacia abajo; para cada capacidad gana la definición de cada rol más cercana al nodo consultado, basta un ALLOW de algún rol y un PROHIBIT
- * en cualquier punto de la cadena veta siempre. Además todo usuario autenticado recibe implícitamente el rol de arquetipo AUTHENTICATED
- * («Usuario»). Los nombres de capacidad están en {@link Capabilities}; los niveles del árbol, en {@link ScopeLevels}.
+ * Public API of the access module: roles, capabilities and the context tree of the current institution (each call uses
+ * {@code TenantContext}). The model imitates Moodle's: roles are assigned at a tree node (system, category, course) and inherited
+ * downward; for each capability the definition of each role closest to the queried node wins, an ALLOW from any role is enough, and a
+ * PROHIBIT anywhere in the chain always vetoes. In addition, every authenticated user implicitly receives the AUTHENTICATED archetype
+ * role («Usuario»). Capability names are in {@link Capabilities}; the tree levels are in {@link ScopeLevels}.
  *
- * Las decisiones se cachean 60 segundos por persona, por lo que un cambio hecho en otra réplica puede tardar ese tiempo en verse.
- * Los métodos que modifican el árbol o las asignaciones descartan la caché afectada al confirmarse la transacción.
+ * Decisions are cached for 60 seconds per person, so a change made on another replica may take that long to show up.
+ * Methods that modify the tree or the assignments discard the affected cache when the transaction commits.
  */
 public interface Permissions {
 
@@ -23,30 +23,30 @@ public interface Permissions {
      *
      * Parameters:
      *
-     *    userId     - Usuario a comprobar.
-     *    capability - Código de capacidad (ver {@link Capabilities}).
+     *    userId     - User to check.
+     *    capability - Capability code (see {@link Capabilities}).
      *
      * Returns:
      *
-     *    true si el usuario tiene la capacidad en el nodo raíz de la institución actual.
+     *    true if the user has the capability at the root node of the current institution.
      */
     boolean has(UUID userId, String capability);
 
     /**
      * Function: has
      *
-     * Igual que {@link #has(UUID, String)} pero en un nodo concreto del árbol (p. ej. un curso), donde cuentan también las asignaciones de
-     * sus ancestros.
+     * Same as {@link #has(UUID, String)} but at a specific tree node (e.g. a course), where the assignments of its ancestors also
+     * count.
      *
      * Parameters:
      *
-     *    userId     - Usuario a comprobar.
-     *    capability - Código de capacidad.
-     *    nodeId     - Nodo del árbol de contextos.
+     *    userId     - User to check.
+     *    capability - Capability code.
+     *    nodeId     - Context tree node.
      *
      * Returns:
      *
-     *    true si el usuario tiene la capacidad en ese nodo.
+     *    true if the user has the capability at that node.
      */
     boolean has(UUID userId, String capability, long nodeId);
 
@@ -55,23 +55,23 @@ public interface Permissions {
      *
      * Returns:
      *
-     *    El id del nodo raíz (nivel SYSTEM) de la institución actual.
+     *    The id of the root node (SYSTEM level) of the current institution.
      *
      * Throws:
      *
-     *    DomainException con {@code TENANT_REQUIRED} si no hay institución activa o aún no tiene nodo raíz.
+     *    DomainException with {@code TENANT_REQUIRED} if there is no active institution or it has no root node yet.
      */
     long systemNodeId();
 
     /**
      * Function: initializeTenant
      *
-     * Crea para una institución nueva su nodo raíz, los roles por defecto con sus permisos y la asignación del rol de administrador.
+     * Creates, for a new institution, its root node, the default roles with their permissions and the admin role assignment.
      *
      * Parameters:
      *
-     *    tenantId    - Institución recién creada.
-     *    adminUserId - Primer administrador.
+     *    tenantId    - Newly created institution.
+     *    adminUserId - First administrator.
      */
     void initializeTenant(UUID tenantId, UUID adminUserId);
 
@@ -80,7 +80,7 @@ public interface Permissions {
      *
      * Returns:
      *
-     *    Todos los roles de la institución actual, ordenados por su orden de presentación.
+     *    All the roles of the current institution, sorted by their display order.
      */
     List<RoleView> roles();
 
@@ -89,11 +89,11 @@ public interface Permissions {
      *
      * Parameters:
      *
-     *    code - Código del rol.
+     *    code - Role code.
      *
      * Returns:
      *
-     *    El rol con ese código, o vacío si no existe.
+     *    The role with that code, or empty if it does not exist.
      */
     Optional<RoleView> role(String code);
 
@@ -102,7 +102,7 @@ public interface Permissions {
      *
      * Returns:
      *
-     *    Roles asignables al matricular (arquetipos EDITING_TEACHER, TEACHER y STUDENT).
+     *    Roles that can be assigned on enrollment (archetypes EDITING_TEACHER, TEACHER and STUDENT).
      */
     List<RoleView> courseRoles();
 
@@ -111,160 +111,160 @@ public interface Permissions {
      *
      * Parameters:
      *
-     *    userId - Usuario.
+     *    userId - User.
      *
      * Returns:
      *
-     *    Códigos de los roles que el usuario tiene asignados en algún nodo, sin repetir y ordenados. No incluye el rol implícito «Usuario».
+     *    Codes of the roles the user has assigned at any node, without repeats and sorted. Does not include the implicit «Usuario» role.
      */
     List<String> rolesOf(UUID userId);
 
     /**
      * Function: capabilitiesOf
      *
-     * Capabilities efectivas del usuario en el nodo raíz de la institución (nearest-wins, PROHIBIT absoluto).
+     * Effective capabilities of the user at the institution's root node (nearest-wins, absolute PROHIBIT).
      *
      * Parameters:
      *
-     *    userId - Usuario.
+     *    userId - User.
      *
      * Returns:
      *
-     *    Códigos de capacidad ordenados alfabéticamente.
+     *    Capability codes sorted alphabetically.
      */
     List<String> capabilitiesOf(UUID userId);
 
     /**
      * Function: assignRoles
      *
-     * Deja al usuario con exactamente estos roles manuales en el nodo raíz: añade los que falten y quita los manuales que sobren. No
-     * toca las asignaciones con otro origen (p. ej. matrículas).
+     * Leaves the user with exactly these manual roles at the root node: adds the missing ones and removes the manual ones that are
+     * left over. Does not touch assignments with another origin (e.g. enrollments).
      *
      * Parameters:
      *
-     *    userId    - Usuario.
-     *    roleCodes - Códigos de los roles deseados.
+     *    userId    - User.
+     *    roleCodes - Codes of the desired roles.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si algún código no existe.
+     *    DomainException with {@code NOT_FOUND} if any code does not exist.
      */
     void assignRoles(UUID userId, List<String> roleCodes);
 
     /**
      * Function: usersWithRole
      *
-     * Usuarios de la institución actual con una asignación (de cualquier origen) del rol dado.
+     * Users of the current institution with an assignment (of any origin) of the given role.
      *
      * Parameters:
      *
-     *    roleCode - Código del rol.
+     *    roleCode - Role code.
      *
      * Returns:
      *
-     *    Identificadores de usuario.
+     *    User identifiers.
      */
     List<UUID> usersWithRole(String roleCode);
 
     /**
      * Function: usersWithCapability
      *
-     * Usuarios de la institución actual que tienen {@code capability} en el nodo raíz (lo que comprueba {@code @perm.has(...)}), sea cual sea el
-     * rol que la conceda; respeta PROHIBIT. Solo cuenta a quien tiene alguna asignación en la raíz (no el rol implícito «Usuario»).
+     * Users of the current institution that have {@code capability} at the root node (what {@code @perm.has(...)} checks), whichever
+     * role grants it; respects PROHIBIT. Only counts those with some assignment at the root (not the implicit «Usuario» role).
      *
      * Parameters:
      *
-     *    capability - Código de capacidad.
+     *    capability - Capability code.
      *
      * Returns:
      *
-     *    Identificadores de usuario.
+     *    User identifiers.
      */
     List<UUID> usersWithCapability(String capability);
 
-    // ---- árbol de contextos (categorías, cursos)
+    // ---- context tree (categories, courses)
     /**
      * Function: createNode
      *
-     * Crea un nodo hijo de {@code parentNodeId} y devuelve su id.
+     * Creates a child node of {@code parentNodeId} and returns its id.
      *
      * Parameters:
      *
-     *    level        - Nivel del nodo (ver {@link ScopeLevels}).
-     *    refId        - Identificador de la entidad que representa (categoría, curso).
-     *    parentNodeId - Nodo padre.
+     *    level        - Node level (see {@link ScopeLevels}).
+     *    refId        - Identifier of the entity it represents (category, course).
+     *    parentNodeId - Parent node.
      *
      * Returns:
      *
-     *    El id del nodo creado.
+     *    The id of the created node.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si el padre no existe.
+     *    DomainException with {@code NOT_FOUND} if the parent does not exist.
      */
     long createNode(short level, UUID refId, long parentNodeId);
     /**
      * Function: moveNode
      *
-     * Reubica el nodo (y su subárbol) bajo otro padre y descarta las decisiones cacheadas de la institución.
+     * Relocates the node (and its subtree) under another parent and discards the institution's cached decisions.
      *
      * Parameters:
      *
-     *    nodeId          - Nodo a mover.
-     *    newParentNodeId - Nuevo padre.
+     *    nodeId          - Node to move.
+     *    newParentNodeId - New parent.
      *
      * Throws:
      *
-     *    DomainException con {@code CONFLICT} (409) si el destino es el propio nodo o un descendiente, o {@code NOT_FOUND} si algún nodo no existe.
+     *    DomainException with {@code CONFLICT} (409) if the destination is the node itself or a descendant, or {@code NOT_FOUND} if any node does not exist.
      */
     void moveNode(long nodeId, long newParentNodeId);
     /**
      * Function: deleteNode
      *
-     * Borra el nodo y su subárbol, con sus asignaciones y permisos.
+     * Deletes the node and its subtree, with their assignments and permissions.
      *
      * Parameters:
      *
-     *    nodeId - Nodo a borrar.
+     *    nodeId - Node to delete.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si no existe.
+     *    DomainException with {@code NOT_FOUND} if it does not exist.
      */
     void deleteNode(long nodeId);
 
-    // ---- asignaciones con «dueño» (source_type/source_id), como component/itemid de role_assignments en Moodle
+    // ---- assignments with an "owner" (source_type/source_id), like component/itemid of role_assignments in Moodle
 
     /**
      * Function: assignRole
      *
-     * Asigna un rol en un nodo anotando quién lo concede (como component/itemid de role_assignments en Moodle). Es idempotente: si ya
-     * existe la misma combinación no duplica.
+     * Assigns a role at a node recording who grants it (like component/itemid of role_assignments in Moodle). It is idempotent: if the
+     * same combination already exists it does not duplicate it.
      *
      * Parameters:
      *
-     *    userId     - Usuario.
-     *    roleCode   - Código del rol.
-     *    nodeId     - Nodo donde rige la asignación.
-     *    sourceType - Tipo de origen (p. ej. una matrícula).
-     *    sourceId   - Identificador del origen.
+     *    userId     - User.
+     *    roleCode   - Role code.
+     *    nodeId     - Node where the assignment applies.
+     *    sourceType - Origin type (e.g. an enrollment).
+     *    sourceId   - Origin identifier.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si el rol o el nodo no existen.
+     *    DomainException with {@code NOT_FOUND} if the role or the node do not exist.
      */
     void assignRole(UUID userId, String roleCode, long nodeId, String sourceType, String sourceId);
     /**
      * Function: unassignRole
      *
-     * Quita todos los roles que el origen dado concedió al usuario en el nodo.
+     * Removes all the roles that the given origin granted to the user at the node.
      *
      * Parameters:
      *
-     *    userId     - Usuario.
-     *    nodeId     - Nodo.
-     *    sourceType - Tipo de origen.
-     *    sourceId   - Identificador del origen.
+     *    userId     - User.
+     *    nodeId     - Node.
+     *    sourceType - Origin type.
+     *    sourceId   - Origin identifier.
      */
     void unassignRole(UUID userId, long nodeId, String sourceType, String sourceId);
     /**
@@ -272,33 +272,33 @@ public interface Permissions {
      *
      * Parameters:
      *
-     *    userId - Usuario.
-     *    nodeId - Nodo.
+     *    userId - User.
+     *    nodeId - Node.
      *
      * Returns:
      *
-     *    Códigos de los roles asignados directamente en el nodo (no los heredados), de cualquier origen, sin repetir y ordenados.
+     *    Codes of the roles assigned directly at the node (not the inherited ones), of any origin, without repeats and sorted.
      */
     List<String> rolesAt(UUID userId, long nodeId);
 
     /**
      * Function: grantMissingArchetypeDefaults
      *
-     * Concede, en el nodo raíz de la institución actual, a cada rol los permisos por defecto de su arquetipo que no tenga en ese nodo
-     * (MANAGER: todos; EDITING_TEACHER, TEACHER, STUDENT y AUTHENTICATED: los de «Profesor», «Profesor sin edición», «Estudiante» y
-     * «Usuario»). No toca lo que ya hay (tampoco un PROHIBIT). Pensado para después de restaurar un respaldo hecho antes de que existieran
-     * esos permisos. Devuelve lo concedido como «código-de-rol capability»; vacía la caché de decisiones al confirmar.
+     * Grants, at the root node of the current institution, to each role the default permissions of its archetype that it lacks at that
+     * node (MANAGER: all of them; EDITING_TEACHER, TEACHER, STUDENT and AUTHENTICATED: those of «Profesor», «Profesor sin edición»,
+     * «Estudiante» and «Usuario»). Does not touch what is already there (not even a PROHIBIT). Meant for after restoring a backup made
+     * before those permissions existed. Returns what was granted as «role-code capability»; empties the decision cache on commit.
      *
      * Returns:
      *
-     *    Lo concedido, como «código-de-rol capability»; vacío si no había nada que conceder.
+     *    What was granted, as «role-code capability»; empty if there was nothing to grant.
      */
     List<String> grantMissingArchetypeDefaults();
 
     /**
      * Function: invalidateCaches
      *
-     * Vacía la caché de decisiones (tras operaciones masivas como una restauración).
+     * Empties the decision cache (after bulk operations such as a restore).
      */
     void invalidateCaches();
 }

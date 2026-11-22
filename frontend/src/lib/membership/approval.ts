@@ -1,14 +1,14 @@
 /**
  * File: membership/approval.ts
  *
- * Validación y navegación hacia la página de aprobación de PayPal de una membresía.
+ * Validation of and navigation to the PayPal approval page of a membership.
  */
 
 /**
  * Function: isPayPalApprovalUrl
  *
- * Destinos válidos para la aprobación de PayPal: https y un host de paypal.com (producción `www.`, sandbox `sandbox.`), sin credenciales
- * en la URL.
+ * Valid destinations for the PayPal approval: https and a paypal.com host (production `www.`, sandbox `sandbox.`), without credentials
+ * in the URL.
  */
 export function isPayPalApprovalUrl(raw: string): boolean {
   try {
@@ -23,11 +23,11 @@ export function isPayPalApprovalUrl(raw: string): boolean {
 /**
  * Function: goToPayPal
  *
- * Navegación completa a PayPal (otro origen), solo a la `approvalUrl` que devolvió el servidor y si pasa la validación de <isPayPalApprovalUrl>.
+ * Full navigation to PayPal (another origin), only to the `approvalUrl` the server returned and if it passes the <isPayPalApprovalUrl> validation.
  *
  * Throws:
  *
- *    Error - Si la URL no es un destino de aprobación válido.
+ *    Error - If the URL is not a valid approval destination.
  */
 export function goToPayPal(url: string): void {
   if (!isPayPalApprovalUrl(url)) throw new Error('approvalUrl');

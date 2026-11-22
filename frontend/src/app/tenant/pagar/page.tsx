@@ -17,14 +17,14 @@ import { LazyCheckoutView } from './lazy-checkout-view';
 /**
  * File: tenant/pagar/page.tsx
  *
- * Página de servidor de `/pagar`, el checkout único de planes, paquetes y membresía. Valida los parámetros de la URL, lee del backend lo que
- * necesita cada propósito y entrega todo a <LazyCheckoutView>.
+ * Server page for `/pagar`, the single checkout for plans, packages and membership. It validates the URL parameters, reads from the backend what
+ * each purpose needs and hands everything to <LazyCheckoutView>.
  */
 
 /**
  * Constant: dynamic
  *
- * Lleva datos de facturación: nunca se cachea (el proxy añade además `Cache-Control: no-store`).
+ * It carries billing data: it is never cached (the proxy also adds `Cache-Control: no-store`).
  */
 export const dynamic = 'force-dynamic';
 
@@ -32,20 +32,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Constant: CODE_REF
  *
- * `<plan>:<MONTHLY|ANNUAL>` o código de paquete (el backend lo valida al cotizar); solo caracteres de código, ≤ 200 como `IntentBody`.
+ * `<plan>:<MONTHLY|ANNUAL>` or package code (the backend validates it when quoting); code characters only, ≤ 200 like `IntentBody`.
  */
 const CODE_REF = /^[A-Za-z0-9_.:-]{1,200}$/;
 /**
  * Constant: DEFAULT_RETURN
  *
- * Regreso por defecto si la URL no trae `return` (las URL que arma la aplicación siempre lo traen).
+ * Default return if the URL carries no `return` (the URLs the application builds always carry it).
  */
 const DEFAULT_RETURN: Record<PaymentPurpose, string> = { PLAN: '/admin/billing', PACK: '/admin/billing', MEMBERSHIP: '/profile/membership' };
 /**
  * Function: membershipMethods
  *
- * La membresía solo se paga con PagoPlux en `/pagar` (el medio quedó fijado al crear la suscripción); disponible si la oferta está activa y
- * PagoPlux también: si no, la página lo dice antes de pedir los datos (el pedido lo rechazaría igual).
+ * Membership is paid only with PagoPlux at `/pagar` (the method was fixed when the subscription was created); available if the offer is active and
+ * PagoPlux is too: otherwise the page says so before asking for the data (the order would reject it anyway).
  */
 function membershipMethods(offer: PublicMembership): CheckoutMethod[] {
   return [{ provider: 'PAGOPLUX', available: offer.enabled && offer.pagoPluxEnabled, reason: null, periodEnd: null }];
@@ -59,7 +59,7 @@ const isPurpose = (v: string | undefined): v is PaymentPurpose => (PAYMENT_PURPO
 /**
  * Function: loadOptions
  *
- * Opciones del checkout: cualquier 4xx (producto desconocido, no a la venta, `ref` mal formada) ⇒ 404; un 5xx cae en error.tsx.
+ * Checkout options: any 4xx (unknown product, not for sale, malformed `ref`) ⇒ 404; a 5xx falls into error.tsx.
  */
 async function loadOptions(host: string, access: string, purpose: 'PLAN' | 'PACK', ref: string): Promise<CheckoutOptions> {
   const res = await fetchBackend(checkoutOptionsPath(purpose, ref), { host, accessToken: access, cache: 'no-store' });
@@ -71,7 +71,7 @@ async function loadOptions(host: string, access: string, purpose: 'PLAN' | 'PACK
 /**
  * Function: loadProfiles
  *
- * Perfiles guardados del ámbito; si la lectura falla, el checkout sigue sin perfiles (nunca es un error de la página).
+ * Saved profiles of the scope; if the read fails, the checkout continues without profiles (it is never a page error).
  */
 async function loadProfiles(host: string, access: string, scope: ProfileScope): Promise<ProfileListing | null> {
   try {
@@ -85,8 +85,8 @@ async function loadProfiles(host: string, access: string, scope: ProfileScope): 
 /**
  * Function: loadCurrentPlanSource
  *
- * Fuente del plan de pago vigente (solo para explicar un cambio de plan con PayPal); sin él o si falla, `null` (texto neutro). El plan
- * `FREE` o sin suscripción vigente también da `null`.
+ * Source of the current payment plan (only to explain a plan change with PayPal); without it or if it fails, `null` (neutral text). The `FREE`
+ * plan or no current subscription also gives `null`.
  */
 async function loadCurrentPlanSource(host: string, access: string): Promise<SubscriptionSource | null> {
   try {
@@ -106,8 +106,8 @@ function units(t: T, kind: CreditKind, n: number): string {
 /**
  * Function: summaryOf
  *
- * Resumen de un plan o paquete con lo que incluye (spec §5.2), ya en el idioma de la persona. Un paquete es `ONE_TIME`; un plan es un
- * prepago de un año (`PREPAID_YEAR`) o de un mes (`PREPAID_MONTH`) según su periodo.
+ * Summary of a plan or package with what it includes (spec §5.2), already in the person's language. A package is `ONE_TIME`; a plan is a
+ * one-year prepaid (`PREPAID_YEAR`) or one-month prepaid (`PREPAID_MONTH`) according to its period.
  */
 function summaryOf(t: T, o: CheckoutOptions): CheckoutSummary {
   const lines: string[] = [];
@@ -127,12 +127,12 @@ function summaryOf(t: T, o: CheckoutOptions): CheckoutSummary {
 /**
  * Function: PagarPage
  *
- * Checkout único (spec §5.2): resumen, medio de pago, datos de facturación y un botón. Se llega con navegación completa (`goToCheckout`):
- * solo este documento lleva la CSP que admite el Paybox. `PLAN`/`PACK` exigen `billing:manage`; `MEMBERSHIP` admite el alta pública sin
- * sesión y, con sesión, prellena los datos y ofrece los perfiles personales.
+ * Single checkout (spec §5.2): summary, payment method, billing data and a button. It is reached with a full navigation (`goToCheckout`):
+ * only this document carries the CSP that admits the Paybox. `PLAN`/`PACK` require `billing:manage`; `MEMBERSHIP` allows public sign-up without a
+ * session and, with a session, prefills the data and offers the personal profiles.
  *
- * Responde 404 si `purpose` o `ref` no son válidos (en `MEMBERSHIP`, `ref` debe ser un UUID) o si la institución no existe; redirige a
- * `/forbidden` si paga una sesión que no es de usuario de la institución. El parámetro `intent` solo se admite con forma de UUID.
+ * Responds 404 if `purpose` or `ref` are not valid (in `MEMBERSHIP`, `ref` must be a UUID) or if the institution does not exist; redirects to
+ * `/forbidden` if the payer is a session that is not an institution user. The `intent` parameter is only accepted in UUID form.
  */
 export default async function PagarPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
@@ -140,7 +140,7 @@ export default async function PagarPage({ searchParams }: { searchParams: Promis
   const ref = first(sp.ref) ?? '';
   if (!isPurpose(purpose) || !CODE_REF.test(ref) || (purpose === 'MEMBERSHIP' && !UUID.test(ref))) notFound();
   const returnTo = safeReturn(first(sp.return) ?? DEFAULT_RETURN[purpose]);
-  // el pedido que la propia página puso en la URL tras crearlo: solo un UUID (el servidor decide si existe y es de esta institución)
+  // the order the page itself put in the URL after creating it: only a UUID (the server decides whether it exists and belongs to this institution)
   const intent = first(sp.intent);
   const resumeIntent = intent && UUID.test(intent) ? intent : undefined;
 
@@ -154,16 +154,16 @@ export default async function PagarPage({ searchParams }: { searchParams: Promis
   let profiles: ProfileListing | null = null;
   let scope: ProfileScope | null = null;
   let currentPlanSource: SubscriptionSource | null = null;
-  /** La referencia que viaja al pedido y se recuerda: la canónica del servidor para `PLAN`/`PACK` (no la de la URL tal cual). */
+  /** The reference that travels with the order and is remembered: the server's canonical one for `PLAN`/`PACK` (not the URL's as-is). */
   let purposeRef = ref;
   let membershipPayPal = false;
   if (purpose === 'MEMBERSHIP') {
     const [user, session] = await Promise.all([getMe().catch(() => null), getSession()]);
     me = user;
-    // con sesión de usuario: sus perfiles personales en esta institución (sin sesión, formulario sin casilla de guardar)
+    // with a user session: their personal profiles in this institution (without a session, a form with no save checkbox)
     const access = me?.kind === 'USER' ? session?.access ?? null : null;
     if (access) scope = 'PERSONAL';
-    // sin caché: el precio del resumen y si se puede pagar no pueden ir atrasados respecto de lo que cobrará el pedido
+    // no cache: the summary price and whether it can be paid must not lag behind what the order will charge
     const [offer, listing] = await Promise.all([getPublicMembership(host, { fresh: true }), access ? loadProfiles(host, access, 'PERSONAL') : null]);
     if (!offer) throw new Error('membership offer unavailable');
     profiles = listing;
@@ -171,11 +171,11 @@ export default async function PagarPage({ searchParams }: { searchParams: Promis
     methods = membershipMethods(offer);
     membershipPayPal = offer.paypalConfigured;
   } else {
-    // las tres lecturas salen a la vez que /me; el permiso se sigue comprobando con /me
+    // the three reads go out at the same time as /me; the permission is still checked with /me
     const { me: user, data } = await requireCapability(checkoutUrl(purpose, ref, returnTo), 'billing:manage', (access) => Promise.all([
       loadOptions(host, access, purpose, ref), loadProfiles(host, access, 'INSTITUTION'), purpose === 'PLAN' ? loadCurrentPlanSource(host, access) : null,
     ]));
-    // paga un usuario de la institución: una sesión de plataforma no cobra aquí (el backend respondería 403)
+    // an institution user pays: a platform session does not charge here (the backend would answer 403)
     if (user.kind !== 'USER') redirect('/forbidden');
     me = user;
     const [options, listing, source] = data;

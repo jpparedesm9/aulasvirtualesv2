@@ -3,27 +3,27 @@ package cloud.aulasvirtuales.lms.tenancy;
 /**
  * Interface: TenantProvisioning
  *
- * API pública del alta de instituciones.
+ * Public API for institution sign-up.
  */
 public interface TenantProvisioning {
 
     /**
      * Function: register
      *
-     * Crea una institución completa con su administrador y la deja ACTIVE.
+     * Creates a complete institution with its administrator and leaves it ACTIVE.
      *
      * Parameters:
      *
-     *    registration - Datos del registro.
+     *    registration - Registration data.
      *
      * Returns:
      *
-     *    El identificador, la URL de ingreso y, si pidió dominio propio, las instrucciones DNS para verificarlo.
+     *    The identifier, the sign-in URL and, if a custom domain was requested, the DNS instructions to verify it.
      *
      * Throws:
      *
-     *    DomainException con {@code SLUG_INVALID}, {@code SLUG_TAKEN}, {@code DOMAIN_INVALID} o {@code DOMAIN_TAKEN}, o los que lancen los
-     *    inicializadores al validar al administrador.
+     *    DomainException with {@code SLUG_INVALID}, {@code SLUG_TAKEN}, {@code DOMAIN_INVALID} or {@code DOMAIN_TAKEN}, or those thrown by the
+     *    initializers when validating the administrator.
      */
     TenantRegistrationResult register(TenantRegistration registration);
 
@@ -32,11 +32,11 @@ public interface TenantProvisioning {
      *
      * Parameters:
      *
-     *    slug - Identificador propuesto.
+     *    slug - Proposed identifier.
      *
      * Returns:
      *
-     *    true si es válido y no está usado por otra institución ni por un hostname existente.
+     *    true if it is valid and not used by another institution or by an existing hostname.
      */
     boolean isSlugAvailable(String slug);
 }

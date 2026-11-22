@@ -10,29 +10,29 @@ import java.util.UUID;
 /**
  * Interface: CourseCompletion
  *
- * Lo que otros módulos (el certificado) necesitan saber del avance de un curso. No comprueba permisos: quien llama ya los validó.
- * Implementa {@code CourseCompletionQueries}.
+ * What other modules (the certificate) need to know about progress in a course. It does not check permissions: the caller has already
+ * validated them. Implements {@code CourseCompletionQueries}.
  */
 public interface CourseCompletion {
     /**
      * Class: RequiredItem
      *
-     * Un ítem obligatorio y vivo del curso, con la posición de su sección y la suya para ordenarlo.
+     * A required, live item of the course, with the position of its section and its own for ordering.
      */
     record RequiredItem(UUID itemId, UUID sectionId, ItemKind kind, String title, int sectionPosition, int position) { }
 
     /**
      * Function: requiredLiveItems
      *
-     * Ítems vivos en {@code at} (sección e ítem vivos), que no son PAGE y están marcados obligatorios, en el orden del curso (posición de
-     * la sección y después la del ítem). Sin sesión: bajo el TenantContext.
+     * Items live at {@code at} (both section and item live) that are not PAGE and are marked required, in course order (section
+     * position, then item position). Sessionless: runs under the TenantContext.
      */
     List<RequiredItem> requiredLiveItems(UUID courseId, Instant at);
 
     /**
      * Function: completedItems
      *
-     * Para cada usuario pedido, los ítems del curso que tiene completados (conjunto vacío si ninguno; todos los pedidos aparecen).
+     * For each requested user, the course items they have completed (empty set if none; every requested user appears).
      */
     Map<UUID, Set<UUID>> completedItems(UUID courseId, Collection<UUID> userIds);
 }

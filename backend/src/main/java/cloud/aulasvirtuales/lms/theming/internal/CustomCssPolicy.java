@@ -9,9 +9,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: CustomCssPolicy
  *
- * Endurece el CSS extra del tenant, que el frontend inyecta tal cual. Rechaza lo que permite salir del bloque
- * {@code <style>} o ejecutar código. {@code url(} se permite (fondos): el riesgo residual de exfiltración se
- * mitiga con una {@code Content-Security-Policy} en el frontend (ver ADR-0016).
+ * Hardens the tenant's extra CSS, which the frontend injects as is. It rejects what allows escaping the
+ * {@code <style>} block or executing code. {@code url(} is allowed (backgrounds): the residual exfiltration risk is
+ * mitigated with a {@code Content-Security-Policy} in the frontend (see ADR-0016).
  */
 @Component
 public class CustomCssPolicy {
@@ -19,7 +19,7 @@ public class CustomCssPolicy {
     /**
      * Constant: MAX_LENGTH
      *
-     * Máximo de caracteres del CSS extra.
+     * Maximum characters of the extra CSS.
      */
     public static final int MAX_LENGTH = 20_000;
 
@@ -28,24 +28,24 @@ public class CustomCssPolicy {
     /**
      * Function: validate
      *
-     * Rechaza el CSS que supere {@code MAX_LENGTH}, contenga {@code <}, una barra invertida (las secuencias de escape CSS, p. ej.
-     * {@code @\69mport}, evitarían la detección textual de las palabras prohibidas), caracteres de control (salvo salto de línea y
-     * tabulador) o alguna de las palabras prohibidas ({@code @import}, {@code expression(}, {@code javascript:}, {@code behavior:},
-     * {@code -moz-binding}), sin distinguir mayúsculas.
+     * Rejects CSS that exceeds {@code MAX_LENGTH}, contains {@code <}, a backslash (CSS escape sequences, e.g.
+     * {@code @\69mport}, would evade textual detection of the forbidden words), control characters (except line feed and
+     * tab) or any of the forbidden words ({@code @import}, {@code expression(}, {@code javascript:}, {@code behavior:},
+     * {@code -moz-binding}), case-insensitively.
      *
      * Parameters:
      *
-     *    css - CSS a validar; {@code null} se acepta.
+     *    css - CSS to validate; {@code null} is accepted.
      *
      * Throws:
      *
-     *    DomainException THEME_INVALID con el motivo.
+     *    DomainException THEME_INVALID with the reason.
      */
     public void validate(String css) {
         if (css == null) return;
         if (css.length() > MAX_LENGTH) fail("más de " + MAX_LENGTH + " caracteres");
         if (css.indexOf('<') >= 0) fail("'<' no permitido");
-        // Las secuencias de escape CSS (p. ej. "@\69mport") evitarían la detección textual de las palabras prohibidas
+        // CSS escape sequences (e.g. "@\69mport") would evade textual detection of the forbidden words
         if (css.indexOf('\\') >= 0) fail("'\\' no permitido");
         for (int i = 0; i < css.length(); i++) {
             char c = css.charAt(i);

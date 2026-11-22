@@ -1,7 +1,7 @@
 /**
  * File: certificates/types.ts
  *
- * Contratos de los certificados: configuración por curso, participantes, plantillas, emitidos y verificación pública.
+ * Certificate contracts: per-course settings, participants, templates, issued certificates and public verification.
  */
 import type { GroupRef } from '@/lib/api/types';
 
@@ -10,33 +10,33 @@ export type { GroupRef };
 /**
  * Type: Outcome
  *
- * Estado de un participante frente a un tipo de certificado (`Outcome` del servidor).
+ * Status of a participant with respect to a certificate type (the server's `Outcome`).
  */
 export type Outcome = 'NOT_ENABLED' | 'IN_PROGRESS' | 'AWAITING_GRADING' | 'AWAITING_ENDORSEMENT' | 'NOT_REACHED' | 'QUALIFIED';
 
 /**
  * Interface: CertificateSettings
  *
- * `requiredItems`/`requiredAssignments`: obligatorios vivos ahora; `minAttendancePercent` nulo = sin mínimo; `gradedItems`: el libro de
- * calificaciones tiene algo que entra en la nota (sin eso la aprobación no se puede activar).
+ * `requiredItems`/`requiredAssignments`: required items live now; `minAttendancePercent` null = no minimum; `gradedItems`: the gradebook
+ * has something that counts toward the grade (without that, approval cannot be enabled).
  */
 export interface CertificateSettings {
   participation: boolean; approval: boolean; minAttendancePercent: number | null; minGradePercent: number; requireEndorsement: boolean;
   requiredItems: number; requiredAssignments: number; canConfigure: boolean; gradedItems: boolean;
-  /** Plantilla elegida para el curso; nulo = la por defecto de la institución. */
+  /** Template chosen for the course; null = the institution's default. */
   templateId: string | null;
 }
 /**
  * Type: SettingsInput
  *
- * Todo se envía siempre: un `PUT` sin `templateId` restablece la plantilla por defecto.
+ * Everything is always sent: a `PUT` without `templateId` resets the default template.
  */
 export type SettingsInput = Pick<CertificateSettings, 'participation' | 'approval' | 'minAttendancePercent' | 'minGradePercent' | 'requireEndorsement' | 'templateId'>;
 
 /**
  * Interface: IssuedRef
  *
- * Un certificado emitido tal como lo ven la lista y «Tu certificado»: el vigente o, si no hay, el último revocado.
+ * An issued certificate as seen by the list and «Tu certificado»: the current one or, if there is none, the last revoked one.
  */
 export interface IssuedRef { id: string; code: string; status: 'VALID' | 'REVOKED'; issuedAt: string }
 
@@ -52,14 +52,14 @@ export interface ParticipantRow {
 /**
  * Interface: ParticipantsView
  *
- * `restricted`: quien mira solo ve a los estudiantes de sus paralelos.
+ * `restricted`: the viewer only sees the students of their own groups (paralelos).
  */
 export interface ParticipantsView { restricted: boolean; rows: ParticipantRow[] }
 
 /**
  * Type: StateFilter
  *
- * Valores de `state` de la lista; `all` = sin filtro.
+ * `state` values of the list; `all` = no filter.
  */
 export type StateFilter = 'all' | 'qualified' | 'awaiting-endorsement' | 'awaiting-grading' | 'in-progress' | 'not-reached';
 export interface ParticipantsFilter { group: string | null; state: StateFilter }
@@ -77,14 +77,14 @@ export type MyCertificate = { enabled: false } | MyCertificateStatus;
 /**
  * Type: TemplateStyle
  *
- * Administración de la institución (`certificate:manage`): plantillas y lista de lo emitido. Estilo visual de una plantilla.
+ * Institution administration (`certificate:manage`): templates and list of what was issued. Visual style of a template.
  */
 export type TemplateStyle = 'CLASSIC' | 'MODERN' | 'SOBER' | 'BAND';
 export const TEMPLATE_STYLES: readonly TemplateStyle[] = ['CLASSIC', 'MODERN', 'SOBER', 'BAND'];
 /**
  * Constant: MAX_SIGNATURES
  *
- * Tope de firmas por plantilla (el servidor rechaza más).
+ * Cap of signatures per template (the server rejects more).
  */
 export const MAX_SIGNATURES = 3;
 export type CertificateKind = 'PARTICIPATION' | 'APPROVAL';
@@ -93,7 +93,7 @@ export interface TemplateSignatureView { assetId: string | null; url: string | n
 /**
  * Interface: TemplateView
  *
- * `usedBy`: cursos que la usan (los que la eligieron y, si es la por defecto, los activos sin elección).
+ * `usedBy`: courses that use it (those that chose it and, if it is the default, the active ones without a choice).
  */
 export interface TemplateView {
   id: string; name: string; style: TemplateStyle; accentColor: string; logoAssetId: string | null; logoUrl: string | null;
@@ -104,7 +104,7 @@ export interface TemplateSignatureInput { assetId: string | null; name: string; 
 /**
  * Interface: TemplateInput
  *
- * Todo se envía siempre: un campo ausente se restablece en el servidor.
+ * Everything is always sent: an absent field is reset on the server.
  */
 export interface TemplateInput {
   name: string; style: TemplateStyle; accentColor: string; logoAssetId: string | null; signatures: TemplateSignatureInput[];
@@ -120,7 +120,7 @@ export interface IssuedPage { items: IssuedItem[]; total: number }
 /**
  * Interface: IssuedFilter
  *
- * `from`/`to`: días `yyyy-MM-dd` inclusivos; `page` desde 0. Vacío = sin filtro.
+ * `from`/`to`: inclusive `yyyy-MM-dd` days; `page` from 0. Empty = no filter.
  */
 export interface IssuedFilter { q: string; status: '' | IssuedStatus; from: string; to: string; page: number }
 export const ISSUED_PAGE_SIZE = 25;
@@ -128,13 +128,13 @@ export const ISSUED_PAGE_SIZE = 25;
 /**
  * Type: OrderKind
  *
- * Lo que el servidor admite al emitir a mano (`type`) y en las órdenes en bloque.
+ * What the server admits when issuing by hand (`type`) and in bulk orders.
  */
 export type OrderKind = 'ISSUE_QUALIFIED' | 'REGENERATE';
 /**
  * Constant: ORDER_BATCH
  *
- * El servidor admite hasta 500 personas por orden.
+ * The server admits up to 500 people per order.
  */
 export const ORDER_BATCH = 500;
 export interface OrderProgress { status: 'PENDING' | 'RUNNING' | 'DONE'; done: number; failed: number; total: number }
@@ -142,7 +142,7 @@ export interface OrderProgress { status: 'PENDING' | 'RUNNING' | 'DONE'; done: n
 /**
  * Interface: MyIssuedCertificate
  *
- * Un renglón de «Mis certificados» (`/api/tenant/me/certificates`): de la foto; `hours` nulo si la plantilla no lo imprimió; `verificationUrl` absoluta.
+ * A row of «Mis certificados» (`/api/tenant/me/certificates`): from the snapshot; `hours` null if the template did not print it; `verificationUrl` absolute.
  */
 export interface MyIssuedCertificate {
   id: string; code: string; type: CertificateKind; status: IssuedStatus; courseName: string; hours: number | null; issuedAt: string; issuedOn: string; verificationUrl: string;
@@ -151,8 +151,8 @@ export interface MyIssuedCertificate {
 /**
  * Interface: PublicVerification
  *
- * Fechas `issuedOn`/`revokedOn`: el día impreso en el PDF (zona de la plataforma, `yyyy-MM-dd`); es lo que se muestra, nunca el instante
- * convertido. Lo que ve quien verifica un código (`/api/public/certificates/{code}`); fechas `yyyy-MM-dd` (periodo) o instante (emisión, revocación). */
+ * `issuedOn`/`revokedOn` dates: the day printed on the PDF (platform zone, `yyyy-MM-dd`); this is what is shown, never the converted
+ * instant. What the person verifying a code sees (`/api/public/certificates/{code}`); `yyyy-MM-dd` dates (period) or instant (issue, revocation). */
 export interface PublicVerification {
   status: IssuedStatus; type: CertificateKind; participantName: string; nationalIdMasked: string | null; courseName: string; hours: number | null;
   start: string | null; end: string | null; issuedAt: string; issuedOn: string; revokedAt: string | null; revokedOn: string | null; code: string; institution: { name: string; logoUrl: string | null };

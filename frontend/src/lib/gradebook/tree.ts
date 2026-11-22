@@ -3,29 +3,29 @@ import type { StructureCategory, StructureItem, WeightInput } from './types';
 /**
  * File: gradebook/tree.ts
  *
- * Consultas sobre el árbol de la estructura del libro (las mismas reglas que `StructureService`): profundidad máxima 2 bajo la raíz, una
- * categoría «Suma de puntos» solo tiene ítems, los porcentajes de un padre «Porcentajes» suman 100,00 y una tarea al 0 % («sin
- * porcentaje») no cuenta como hijo con porcentaje (Rulings 11, 20 y 25).
+ * Queries over the gradebook structure tree (the same rules as `StructureService`): maximum depth 2 under the root, a
+ * «Suma de puntos» category only has items, the percentages of a «Porcentajes» parent add up to 100,00 and a task at 0 % («sin
+ * porcentaje») does not count as a child with a percentage (Rulings 11, 20 and 25).
  */
 
 /**
  * Constant: MAX_DEPTH
  *
- * Profundidad máxima de categorías bajo la raíz.
+ * Maximum depth of categories under the root.
  */
 export const MAX_DEPTH = 2;
 
 /**
  * Type: WeightedChild
  *
- * Un hijo que reparte el 100 % de un padre PERCENT: una categoría o un ítem con nota (los cualitativos no cuentan).
+ * A child that shares the 100 % of a PERCENT parent: a category or a graded item (qualitative ones do not count).
  */
 export type WeightedChild = { kind: 'category'; node: StructureCategory } | { kind: 'item'; node: StructureItem };
 
 /**
  * Function: itemKey
  *
- * Clave de un ítem: su fila o, para una tarea sin fila, la tarea (la que aceptan mover y los repartos).
+ * Key of an item: its row or, for a task without a row, the task (the one that moves and the distributions accept).
  */
 export const itemKey = (i: StructureItem): string => i.id ?? i.activityItemId ?? '';
 export const childKey = (c: WeightedChild): string => (c.kind === 'category' ? c.node.id : itemKey(c.node));
@@ -35,14 +35,14 @@ export const childWeight = (c: WeightedChild): number => c.node.weight ?? 0;
 /**
  * Interface: Placed
  *
- * Una categoría con su profundidad (raíz = 0) y su padre.
+ * A category with its depth (root = 0) and its parent.
  */
 export interface Placed { node: StructureCategory; depth: number; parent: StructureCategory | null }
 
 /**
  * Function: flatten
  *
- * Todas las categorías en orden de lectura, con su profundidad (raíz = 0) y su padre.
+ * All categories in reading order, with their depth (root = 0) and their parent.
  */
 export function flatten(root: StructureCategory): Placed[] {
   const out: Placed[] = [];
@@ -59,7 +59,7 @@ export const findCategory = (root: StructureCategory, id: string): Placed | null
 /**
  * Function: itemParent
  *
- * La categoría que contiene el ítem (por su clave).
+ * The category that contains the item (by its key).
  */
 export function itemParent(root: StructureCategory, key: string): StructureCategory | null {
   return flatten(root).find((p) => p.node.items.some((i) => itemKey(i) === key))?.node ?? null;
@@ -72,14 +72,14 @@ export function findItem(root: StructureCategory, key: string): StructureItem | 
 /**
  * Function: heightOf
  *
- * Niveles de categorías por debajo de `c` (0 si no tiene).
+ * Levels of categories below `c` (0 if it has none).
  */
 export const heightOf = (c: StructureCategory): number => c.categories.reduce((h, k) => Math.max(h, 1 + heightOf(k)), 0);
 
 /**
  * Function: closedIn
  *
- * ¿Está cerrada la categoría o alguna de sus antecesoras? (bloque cerrado o notas del curso cerradas).
+ * Is the category or any of its ancestors closed? (closed block or closed course grades).
  */
 export function closedIn(root: StructureCategory, id: string): boolean {
   const byId = new Map(flatten(root).map((p) => [p.node.id, p]));
@@ -90,14 +90,14 @@ export function closedIn(root: StructureCategory, id: string): boolean {
 /**
  * Function: lockedForAdd
  *
- * Con una plantilla fija no se añaden categorías dentro de sus bloques ni junto a ellos en la raíz.
+ * With a fixed template, categories are not added inside its blocks or next to them at the root.
  */
 export const lockedForAdd = (parent: StructureCategory): boolean => parent.locked || (parent.kind === 'ROOT' && parent.categories.some((k) => k.locked));
 
 /**
  * Function: canHoldCategories
  *
- * ¿Se puede añadir una categoría dentro? Solo bajo «Porcentajes», sin pasar de dos niveles, abierta y fuera de una plantilla fija.
+ * Can a category be added inside? Only under «Porcentajes», without exceeding two levels, open and outside a fixed template.
  */
 export const canHoldCategories = (root: StructureCategory, p: Placed): boolean =>
   p.node.method === 'PERCENT' && p.depth < MAX_DEPTH && !closedIn(root, p.node.id) && !lockedForAdd(p.node);
@@ -105,7 +105,7 @@ export const canHoldCategories = (root: StructureCategory, p: Placed): boolean =
 /**
  * Function: percentChildren
  *
- * Los hijos de una categoría que reparten su 100 %: sus subcategorías y sus ítems, salvo los cualitativos.
+ * The children of a category that share its 100 %: its subcategories and its items, except the qualitative ones.
  */
 export function percentChildren(c: StructureCategory): WeightedChild[] {
   return [
@@ -117,22 +117,22 @@ export function percentChildren(c: StructureCategory): WeightedChild[] {
 /**
  * Function: isUnweightedTask
  *
- * Tarea al 0 % «sin porcentaje»: puede faltar en un reparto y un padre que solo tiene estas no tiene nada que sumar (Ruling 25).
+ * Task at 0 % «sin porcentaje»: it may be missing from a distribution and a parent that only has these has nothing to add (Ruling 25).
  */
 export const isUnweightedTask = (c: WeightedChild): boolean => c.kind === 'item' && c.node.source === 'ACTIVITY' && childWeight(c) === 0;
 
 /**
  * Function: hasWeightedChildren
  *
- * ¿Tiene hijos que deban repartir el 100 %? (si no, la suma no aplica).
+ * Does it have children that must share the 100 %? (if not, the sum does not apply).
  */
 export const hasWeightedChildren = (c: StructureCategory): boolean => percentChildren(c).some((k) => !isUnweightedTask(k));
 
 /**
  * Function: afterLeaving
  *
- * Los hijos que quedan en el padre de origen cuando sale `leavingKey` y si hay que repartir de nuevo (Ruling 10): solo si el que sale
- * tiene porcentaje y queda algún hijo que no sea una tarea al 0 %.
+ * The children that remain in the origin parent when `leavingKey` leaves and whether a new distribution is needed (Ruling 10): only if the one leaving
+ * has a percentage and some child that is not a task at 0 % remains.
  */
 export function afterLeaving(source: StructureCategory | null, leavingKey: string): { remaining: WeightedChild[]; needsWeights: boolean } {
   if (!source || source.method !== 'PERCENT') return { remaining: [], needsWeights: false };
@@ -146,17 +146,17 @@ export function afterLeaving(source: StructureCategory | null, leavingKey: strin
 /**
  * Function: omittableTask
  *
- * Una tarea que puede faltar en un reparto que la deja en 0: la que no tiene fila (mandarla le crearía una) o la que ya está al 0 %
- * (Ruling 25, igual que `unweightedTask` del servidor). Una tarea con fila y porcentaje que pasa a 0 se manda siempre: si faltara, el
- * servidor respondería `missing_child`.
+ * A task that may be missing from a distribution that leaves it at 0: the one with no row (sending it would create one) or the one already at 0 %
+ * (Ruling 25, same as the server's `unweightedTask`). A task with a row and a percentage that goes to 0 is always sent: if it were missing, the
+ * server would answer `missing_child`.
  */
 export const omittableTask = (c: WeightedChild): boolean => c.kind === 'item' && c.node.source === 'ACTIVITY' && (c.node.id === null || childWeight(c) === 0);
 
 /**
  * Function: weightsPayload
  *
- * Un reparto: cada hijo con su porcentaje en centésimas, salvo las tareas que pueden faltar y quedan en 0 (<omittableTask>). Los
- * porcentajes del resultado van en unidades (`cents / 100`).
+ * A distribution: each child with its percentage in hundredths, except the tasks that may be missing and stay at 0 (<omittableTask>). The
+ * percentages of the result are in units (`cents / 100`).
  */
 export function weightsPayload(children: WeightedChild[], cents: Record<string, number>): WeightInput[] {
   const out: WeightInput[] = [];

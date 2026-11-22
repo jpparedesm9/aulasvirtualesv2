@@ -5,10 +5,10 @@ import java.util.UUID;
 /**
  * Class: TenantProvisioningContext
  *
- * Datos de la institución que se está creando, compartidos por los {@link TenantInitializer} durante el registro. {@code tenantId} es
- * null en la fase de validación previa (aún no se ha escrito nada). {@code adminUserId} lo fija el módulo de identidad al crear al
- * administrador, y lo leen los inicializadores posteriores (p. ej. el de acceso, que le asigna el rol de administrador).
- * {@code adminPassword} viaja en claro solo durante el aprovisionamiento.
+ * Data of the institution being created, shared by the {@link TenantInitializer} instances during registration. {@code tenantId} is
+ * null in the prior validation phase (nothing has been written yet). {@code adminUserId} is set by the identity module when creating the
+ * administrator, and read by the later initializers (e.g. access's, which assigns them the admin role).
+ * {@code adminPassword} travels in the clear only during provisioning.
  */
 public class TenantProvisioningContext {
     private final UUID tenantId;
@@ -41,7 +41,7 @@ public class TenantProvisioningContext {
      *
      * Returns:
      *
-     *    El administrador creado por el inicializador de identidad, o null si aún no existe.
+     *    The administrator created by the identity initializer, or null if it does not exist yet.
      */
     public UUID adminUserId() { return adminUserId; }
 
@@ -50,7 +50,7 @@ public class TenantProvisioningContext {
      *
      * Parameters:
      *
-     *    id - Administrador recién creado.
+     *    id - Newly created administrator.
      */
     public void adminUserId(UUID id) { this.adminUserId = id; }
 }

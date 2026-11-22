@@ -20,8 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: CohortService
  *
- * Cohortes: grupos de usuarios de la institución que alimentan matrículas sincronizadas (método COHORT). Ver y listar exige
- * {@code cohort:view}; crear, editar, borrar y cambiar miembros exige {@code cohort:manage} (permisos de institución, sin curso).
+ * Cohorts: groups of the institution's users that feed synchronised enrolments (COHORT method). Viewing and listing requires
+ * {@code cohort:view}; creating, editing, deleting and changing members requires {@code cohort:manage} (institution permissions, no course).
  */
 @Service
 @Transactional
@@ -75,12 +75,12 @@ public class CohortService {
     /**
      * Function: update
      *
-     * Edita una cohorte. Campos nulos = sin cambio. {@code clearPeriod} quita el periodo (y gana sobre {@code periodId}). El periodo es
-     * informativo: vale en cualquier estado.
+     * Edits a cohort. Null fields = no change. {@code clearPeriod} removes the period (and wins over {@code periodId}). The period is
+     * informational: it is valid in any state.
      *
      * Throws:
      *
-     *    DomainException con {@code CONFLICT} si el nuevo {@code id_number} ya lo usa otra cohorte.
+     *    DomainException with {@code CONFLICT} if the new {@code id_number} is already used by another cohort.
      */
     public Cohort update(UUID id, String name, String idNumber, String description, UUID periodId, boolean clearPeriod) {
         require(Capabilities.COHORT_MANAGE);
@@ -104,8 +104,8 @@ public class CohortService {
     /**
      * Function: delete
      *
-     * Borra la cohorte y, con ella, los métodos de matrícula que la usan (retirando los roles que concedían). Se rechaza si alguno de los
-     * cursos conectados es de solo lectura ({@link EnrollmentService#requireCohortCoursesWritable}).
+     * Deletes the cohort and, with it, the enrolment methods that use it (withdrawing the roles they granted). It is rejected if any of the
+     * connected courses is read-only ({@link EnrollmentService#requireCohortCoursesWritable}).
      */
     public void delete(UUID id) {
         require(Capabilities.COHORT_MANAGE);
@@ -130,12 +130,12 @@ public class CohortService {
     /**
      * Function: addMembers
      *
-     * Añade miembros por id y por login (los logins desconocidos se devuelven en {@code unknownLogins} sin fallar). Quien ya es miembro
-     * no se duplica. Tras escribir, dispara la matrícula en cada curso conectado ({@code EnrollmentService.onMemberAdded}).
+     * Adds members by id and by login (unknown logins are returned in {@code unknownLogins} without failing). Someone who is already a
+     * member is not duplicated. After writing, it triggers enrolment in each connected course ({@code EnrollmentService.onMemberAdded}).
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si algún id de usuario no existe.
+     *    DomainException with {@code NOT_FOUND} if any user id does not exist.
      */
     public AddResult addMembers(UUID cohortId, Collection<UUID> userIds, Collection<String> logins) {
         require(Capabilities.COHORT_MANAGE);
@@ -165,7 +165,7 @@ public class CohortService {
     /**
      * Function: removeMember
      *
-     * Quita a la persona de la cohorte y aplica la acción de retirada de cada método conectado ({@code EnrollmentService.onMemberRemoved}).
+     * Removes the person from the cohort and applies the withdrawal action of each connected method ({@code EnrollmentService.onMemberRemoved}).
      */
     public void removeMember(UUID cohortId, UUID userId) {
         require(Capabilities.COHORT_MANAGE);

@@ -5,26 +5,26 @@ import java.util.List;
 /**
  * Interface: DnsVerifier
  *
- * Consulta de registros DNS para verificar que una institución controla su dominio propio. La implementación por defecto usa JNDI.
+ * DNS record lookup to verify that an institution controls its own domain. The default implementation uses JNDI.
  */
 public interface DnsVerifier {
 
     /**
      * Function: txtRecords
      *
-     * Registros TXT del nombre completo (sin punto final). Lista vacía si el nombre o el registro no existen.
+     * TXT records of the fully qualified name (without a trailing dot). Empty list if the name or the record do not exist.
      *
      * Parameters:
      *
-     *    fqdn - Nombre completo a consultar.
+     *    fqdn - Fully qualified name to query.
      *
      * Returns:
      *
-     *    Los valores TXT (las partes de un mismo registro se unen).
+     *    The TXT values (the parts of a single record are joined).
      *
      * Throws:
      *
-     *    DnsLookupException si la consulta falla por otra causa (timeout, servidor DNS inalcanzable, SERVFAIL).
+     *    DnsLookupException if the query fails for another cause (timeout, unreachable DNS server, SERVFAIL).
      */
     List<String> txtRecords(String fqdn);
 }

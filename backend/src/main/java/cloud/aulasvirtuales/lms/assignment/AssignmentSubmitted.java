@@ -6,7 +6,7 @@ import java.util.UUID;
 /**
  * Class: AssignmentSubmitted
  *
- * El estudiante entregó (o reemplazó su entrega de) una tarea. Se publica en la transacción de la entrega; {@code late} es si la
- * entrega quedó marcada como tardía y {@code at} el instante de la entrega.
+ * The student submitted (or replaced their submission of) an assignment. Published within the submission transaction; {@code late} says
+ * whether the submission was marked as late and {@code at} is the instant of the submission.
  */
 public record AssignmentSubmitted(UUID courseId, UUID itemId, UUID userId, boolean late, Instant at) { }

@@ -5,7 +5,7 @@ import java.util.UUID;
 /**
  * Class: AiChatCompleted
  *
- * Evento: un chat (TEACHER o STUDENT) respondió con éxito desde un proveedor (no desde la caché). Lo escucha el módulo de cobros
- * para contar la consulta.
+ * Event: a chat (TEACHER or STUDENT) was answered successfully by a provider (not from the cache). The billing module listens to it
+ * to count the query.
  */
 public record AiChatCompleted(UUID tenantId, AiSlot slot) { }

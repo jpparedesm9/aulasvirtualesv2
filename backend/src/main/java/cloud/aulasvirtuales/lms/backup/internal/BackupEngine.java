@@ -37,16 +37,16 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Class: BackupEngine
  *
- * Motor de respaldo nativo de una institución (equivalente al plan de backup de Moodle, sin XML ni objetos serializados).
+ * Native backup engine for an institution (equivalent to Moodle's backup plan, with no XML or serialized objects).
  *
- * *Paquete* (ZIP): {@code manifest.json}, {@code data/<tabla>.ndjson} (una fila JSON por línea, volcada con
- * {@code to_jsonb}) y, opcionalmente, {@code files/<assetId>} con el contenido de los archivos. El volcado se hace en una
- * transacción {@code REPEATABLE READ} de solo lectura (instantánea coherente) y la RLS limita todo al tenant actual.
+ * *Package* (ZIP): {@code manifest.json}, {@code data/<table>.ndjson} (one JSON row per line, dumped with
+ * {@code to_jsonb}) and, optionally, {@code files/<assetId>} with the files' content. The dump is done in a
+ * read-only {@code REPEATABLE READ} transaction (consistent snapshot) and RLS limits everything to the current tenant.
  *
- * *Restauración*: en una única transacción se borran las tablas registradas de la institución y se insertan las del
- * paquete. Tolera esquemas posteriores al del respaldo (solo se insertan las columnas presentes; el resto toma su valor por
- * defecto) y rechaza los de una versión más nueva que la de la aplicación. Los ids de {@code scope_node} (identidad global)
- * se reasignan y sus paths se recalculan; el {@code tenant_id} de cada fila se fuerza al del tenant actual.
+ * *Restore*: in a single transaction the institution's registered tables are deleted and the package's are inserted. It
+ * tolerates schemas newer than the backup's (only the columns present are inserted; the rest take their default
+ * value) and rejects those from a version newer than the application's. The {@code scope_node} ids (global identity)
+ * are reassigned and their paths recomputed; each row's {@code tenant_id} is forced to the current tenant's.
  */
 @Component
 class BackupEngine {
@@ -90,29 +90,29 @@ class BackupEngine {
     /**
      * Function: tables
      *
-     * Tablas registradas por todos los {@code BackupContributor}, en el orden de los contribuidores (la restauración las borra en
-     * orden inverso y las inserta en este orden).
+     * Tables registered by all the {@code BackupContributor}s, in the contributors' order (restore deletes them in
+     * reverse order and inserts them in this order).
      */
     List<BackupTable> tables() {
         return contributors.stream().flatMap(c -> c.tables().stream()).toList();
     }
 
-    // ================================================================== respaldo
+    // ================================================================== backup
 
     /**
      * Function: create
      *
-     * Escribe el paquete ZIP de la institución actual en {@code out}: una entrada por tabla y, al final, el manifiesto con el
-     * recuento y el SHA-256 de cada tabla. Todo el volcado ocurre en una única transacción de solo lectura REPEATABLE READ.
+     * Writes the current institution's ZIP package to {@code out}: one entry per table and, at the end, the manifest with the
+     * count and SHA-256 of each table. The whole dump happens in a single REPEATABLE READ read-only transaction.
      *
      * Parameters:
      *
-     *    out          - Archivo de destino; su carpeta se usa como espacio de trabajo temporal para los archivos.
-     *    includeFiles - Si es verdadero, añade el contenido de los archivos READY de la institución.
+     *    out          - Destination file; its folder is used as a temporary workspace for the files.
+     *    includeFiles - If true, adds the content of the institution's READY files.
      *
      * Throws:
      *
-     *    FilesTooLargeException si los archivos superan {@code app.backup.max-archive-bytes}.
+     *    FilesTooLargeException if the files exceed {@code app.backup.max-archive-bytes}.
      */
     Manifest create(Path out, boolean includeFiles) {
         TenantInfo tenant = tenants.require();
@@ -144,7 +144,7 @@ class BackupEngine {
             PreparedStatement ps = con.prepareStatement(sql);
             ps.setFetchSize(1000);
             return ps;
-        }, (RowCallbackHandler) rs -> {          // JdbcTemplate ya posiciona cada fila: aquí solo se escribe la actual
+        }, (RowCallbackHandler) rs -> {          // JdbcTemplate already positions each row: here only the current one is written
             try {
                 byte[] line = (rs.getString(1) + "\n").getBytes(StandardCharsets.UTF_8);
                 zip.write(line);
@@ -161,8 +161,8 @@ class BackupEngine {
     /**
      * Class: FilesTooLargeException
      *
-     * Los archivos a incluir superan {@code app.backup.max-archive-bytes}. Es un BACKUP_INVALID con el mismo mensaje de siempre (el
-     * respaldo manual falla con él); el programado lo atrapa para guardar el respaldo solo con los datos ({@link BackupService}).
+     * The files to include exceed {@code app.backup.max-archive-bytes}. It is a BACKUP_INVALID with the same message as always (the
+     * manual backup fails with it); the scheduled one catches it to save the backup with data only ({@link BackupService}).
      */
     static final class FilesTooLargeException extends DomainException {
         private final long totalBytes;
@@ -182,13 +182,13 @@ class BackupEngine {
     /**
      * Function: dumpFiles
      *
-     * Copia el contenido de los archivos READY del tenant (desde S3) dentro del paquete. Si el total supera
-     * {@code app.backup.max-archive-bytes} (el tope con el que luego se importa o restaura un paquete) falla pronto con
-     * {@link FilesTooLargeException}, antes de descargar nada, en vez de generar un paquete que no se podría usar o que agotaría el disco.
+     * Copies the content of the tenant's READY files (from S3) into the package. If the total exceeds
+     * {@code app.backup.max-archive-bytes} (the cap with which a package is later imported or restored) it fails early with
+     * {@link FilesTooLargeException}, before downloading anything, instead of generating a package that could not be used or that would exhaust the disk.
      */
     private long dumpFiles(ZipOutputStream zip, Path workDir) throws IOException {
         String assetFilter = tables().stream().filter(t -> t.name().equals("asset") && t.rowFilter() != null)
-                .map(t -> " AND " + t.rowFilter()).findFirst().orElse("");     // mismas filas que el volcado de asset
+                .map(t -> " AND " + t.rowFilter()).findFirst().orElse("");     // same rows as the asset dump
         List<Map<String, Object>> assets = jdbc.queryForList(
                 "SELECT t.id, t.storage_key, t.size_bytes FROM asset t WHERE t.status = 'READY'" + assetFilter + " ORDER BY t.created_at, t.id");
         long limit = props.maxArchiveBytes();
@@ -213,13 +213,13 @@ class BackupEngine {
         return count;
     }
 
-    // ================================================================== lectura y validación
+    // ================================================================== reading and validation
 
     /**
      * Function: readManifest
      *
-     * Lee y valida el manifiesto de un paquete: debe ser un ZIP de esta aplicación, de un formato conocido, creado con un esquema
-     * igual o anterior al actual y con tenant y tablas declarados. Cualquier fallo es BACKUP_INVALID.
+     * Reads and validates a package's manifest: it must be a ZIP from this application, of a known format, created with a schema
+     * equal to or older than the current one and with tenant and tables declared. Any failure is BACKUP_INVALID.
      */
     Manifest readManifest(Path archive) {
         try (ZipFile zf = new ZipFile(archive.toFile())) {
@@ -247,27 +247,27 @@ class BackupEngine {
         return m;
     }
 
-    // ================================================================== restauración
+    // ================================================================== restore
 
     /**
      * Function: restore
      *
-     * Restaura el paquete sobre la institución actual en una única transacción con las restricciones diferidas: borra las tablas
-     * registradas (en orden inverso) y reinserta las del paquete. Fuerza el {@code tenant_id} al actual, reubica las claves de
-     * almacenamiento al prefijo del tenant actual (rechazando las que salgan de la institución o contengan {@code ..}), rechaza los
-     * hashes de credencial con coste desmedido, verifica el recuento y el SHA-256 de cada tabla y limita los bytes descomprimidos a
-     * ocho veces {@code app.backup.max-archive-bytes} (anti zip-bomb).
+     * Restores the package over the current institution in a single transaction with deferred constraints: deletes the registered
+     * tables (in reverse order) and reinserts the package's. Forces the {@code tenant_id} to the current one, relocates the storage
+     * keys to the current tenant's prefix (rejecting those that leave the institution or contain {@code ..}), rejects credential
+     * hashes with an excessive cost, verifies the count and SHA-256 of each table and limits the decompressed bytes to
+     * eight times {@code app.backup.max-archive-bytes} (anti zip-bomb).
      *
-     * Si el paquete es de un esquema anterior, cada rol recupera los permisos por defecto de su arquetipo que le falten. Los archivos
-     * del paquete se vuelven a subir al almacén y se avisa si quedan assets sin objeto.
+     * If the package is from an earlier schema, each role regains the default permissions of its archetype that it is missing. The package's
+     * files are uploaded again to the store and a warning is raised if any assets are left without an object.
      *
      * Returns:
      *
-     *    Filas restauradas por tabla y las advertencias (tablas ausentes o desconocidas, permisos concedidos, archivos faltantes).
+     *    Rows restored per table and the warnings (absent or unknown tables, granted permissions, missing files).
      *
      * Throws:
      *
-     *    DomainException BACKUP_INVALID si el paquete no es legible o no supera las validaciones.
+     *    DomainException BACKUP_INVALID if the package is not readable or fails the validations.
      */
     Report restore(Path archive) {
         UUID tenantId = TenantContext.require();
@@ -277,7 +277,7 @@ class BackupEngine {
             Manifest m = readManifest(zf);
             Map<String, TableEntry> declared = new HashMap<>();
             for (TableEntry t : m.tables()) declared.put(t.name(), t);
-            long[] budget = {props.maxArchiveBytes() * 8};          // tope de bytes descomprimidos (anti zip-bomb)
+            long[] budget = {props.maxArchiveBytes() * 8};          // cap of decompressed bytes (anti zip-bomb)
             String current = schemaVersion();
 
             writeTx.executeWithoutResult(status -> {
@@ -298,8 +298,8 @@ class BackupEngine {
                             : restoreTable(zf, entry, decl, t, m, tenantId, nodeMap, budget);
                     stats.put(t.name(), rows);
                 }
-                // Un paquete de un esquema anterior no trae los permisos que se crearon después (y el producto no tiene editor de roles):
-                // cada rol recupera los de su arquetipo que le falten. Uno de la versión actual se restaura tal cual.
+                // A package from an earlier schema does not bring the permissions that were created later (and the product has no role editor):
+                // each role regains those of its archetype that it is missing. One from the current version is restored as is.
                 if (compareVersions(m.schemaVersion(), current) < 0) {
                     List<String> granted = permissions.grantMissingArchetypeDefaults();
                     if (!granted.isEmpty()) {
@@ -312,7 +312,7 @@ class BackupEngine {
             }
             if (m.includesFiles()) stats.put("filesRestored", restoreFiles(zf, warnings));
             long missing = countMissingObjects();
-            if (missing > 0) {                              // paquete sin archivos (o con objetos que no se pudieron subir): que no pase en silencio
+            if (missing > 0) {                              // package without files (or with objects that could not be uploaded): do not let it pass silently
                 stats.put("filesMissing", missing);
                 warnings.add(missing + " files (including videos) are not in storage: the backup was made without files or they could not be restored");
             }
@@ -353,7 +353,7 @@ class BackupEngine {
                     if (!key.startsWith(oldPrefix) || key.contains("..")) throw invalid("storage key outside the institution in " + t.name());
                     row.put(col, newPrefix + key.substring(oldPrefix.length()));
                 }
-                // El coste de la KDF va dentro del hash: uno desmedido tumbaría el login. Se rechaza (anularlo abriría el curso).
+                // The KDF cost is inside the hash: an excessive one would bring down login. It is rejected (nullifying it would open the course).
                 for (String col : t.credentialHashColumns()) {
                     JsonNode v = row.get(col);
                     if (v == null || v.isNull()) continue;
@@ -386,7 +386,7 @@ class BackupEngine {
     /**
      * Function: restoreScopeNodes
      *
-     * Los ids de scope_node son identidad global: se insertan de nuevo y los paths se recomponen con los ids nuevos.
+     * The scope_node ids are global identity: they are inserted again and the paths are rebuilt with the new ids.
      */
     private long restoreScopeNodes(ZipFile zf, ZipEntry entry, TableEntry decl, UUID tenantId, Map<Long, Long> nodeMap, long[] budget) {
         Map<Long, String> newPaths = new HashMap<>();
@@ -475,7 +475,7 @@ class BackupEngine {
         tenants.evict(tenantId);
     }
 
-    /** Assets listos cuyo objeto no está en el almacén (un paquete sin archivos restaura las filas pero no los bytes). 0 si no se puede comprobar. */
+    /** Ready assets whose object is not in the store (a package without files restores the rows but not the bytes). 0 if it cannot be checked. */
     private long countMissingObjects() {
         try {
             List<String> keys = readTx.execute(s -> jdbc.queryForList("SELECT storage_key FROM asset WHERE status = 'READY'", String.class));
@@ -487,7 +487,7 @@ class BackupEngine {
         }
     }
 
-    /** Vuelve a subir a S3 los archivos del paquete que ya no existen en el almacén (p. ej. otro bucket). */
+    /** Re-uploads to S3 the package's files that no longer exist in the store (e.g. another bucket). */
     private long restoreFiles(ZipFile zf, List<String> warnings) throws IOException {
         List<Map<String, Object>> assets = readTx.execute(s -> jdbc.queryForList("SELECT id, storage_key, content_type FROM asset"));
         Path dir = Files.createTempDirectory(workRoot(), "restore-files-");
@@ -514,18 +514,18 @@ class BackupEngine {
         return restored;
     }
 
-    /** Directorio base del espacio de trabajo efímero ({@code app.backup.temp-dir} o el temporal del sistema). */
+    /** Base directory of the ephemeral workspace ({@code app.backup.temp-dir} or the system temp). */
     Path workRoot() throws IOException {
         return props.tempDir() == null || props.tempDir().isBlank() ? Path.of(System.getProperty("java.io.tmpdir"))
                 : Files.createDirectories(Path.of(props.tempDir()));
     }
 
-    // ================================================================== utilidades
+    // ================================================================== utilities
 
     /**
      * Function: schemaVersion
      *
-     * Versión del esquema (última migración Flyway aplicada).
+     * Schema version (last Flyway migration applied).
      */
     String schemaVersion() {
         return jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1", String.class);

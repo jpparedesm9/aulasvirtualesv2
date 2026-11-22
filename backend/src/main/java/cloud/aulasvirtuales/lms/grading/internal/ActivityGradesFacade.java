@@ -19,8 +19,8 @@ import org.springframework.stereotype.Component;
 /**
  * Class: ActivityGradesFacade
  *
- * Une las fuentes que registra cada actividad (Spring inyecta la lista): una llamada por fuente y las columnas de cada curso en el
- * orden del curso, sección y luego ítem (orden estable: dentro de una fuente se conserva el suyo). Sin E/S propia.
+ * Joins the sources each activity registers (Spring injects the list): one call per source and each course's columns in
+ * course order, section and then item (stable order: within a source its own is kept). No I/O of its own.
  */
 @Component
 class ActivityGradesFacade implements ActivityGrades {

@@ -13,10 +13,10 @@ import org.springframework.stereotype.Component;
 /**
  * Class: LocalPasswordAuthMethod
  *
- * Autenticación con usuario/correo y contraseña para cuentas de método {@code LOCAL}. Ignora (vacío) las cuentas de otro método. Orden de
- * rechazos: cuenta no activa (también PENDING) {@code ACCOUNT_SUSPENDED}; bloqueada por intentos {@code ACCOUNT_LOCKED}; sin contraseña
- * (carga masiva aún sin elegirla) o contraseña errónea {@code INVALID_CREDENTIALS}. Solo la contraseña errónea cuenta para el bloqueo.
- * Si el login no existe devuelve vacío y el registro responde igual que ante una contraseña errónea.
+ * Username/email and password authentication for accounts using the {@code LOCAL} method. Ignores (empty) accounts of another method.
+ * Order of rejections: inactive account (PENDING too) {@code ACCOUNT_SUSPENDED}; locked by attempts {@code ACCOUNT_LOCKED}; no password
+ * (bulk upload that has not chosen one yet) or wrong password {@code INVALID_CREDENTIALS}. Only the wrong password counts toward the lockout.
+ * If the login does not exist it returns empty and the registry answers the same as for a wrong password.
  */
 @Component
 public class LocalPasswordAuthMethod implements AuthMethod {
@@ -37,10 +37,10 @@ public class LocalPasswordAuthMethod implements AuthMethod {
         if (found.isEmpty()) return Optional.empty();
         UserAccount u = found.get();
         if (!"LOCAL".equals(u.authMethod())) return Optional.empty();
-        // PENDING tampoco puede iniciar sesión (el refresh ya lo rechaza): se trata como cuenta no habilitada
+        // PENDING cannot sign in either (refresh already rejects it): it is treated as a non-enabled account
         if (u.status() != UserAccount.UserStatusView.ACTIVE) throw new DomainException(ErrorCode.ACCOUNT_SUSPENDED);
         if (u.locked()) throw new DomainException(ErrorCode.ACCOUNT_LOCKED);
-        // sin contraseña (carga masiva): entra tras elegirla con el enlace de bienvenida; probar a entrar antes no cuenta para el bloqueo
+        // no password (bulk upload): it gets in after choosing one with the welcome link; trying to sign in earlier does not count toward the lockout
         if (!u.hasPassword()) throw new DomainException(ErrorCode.INVALID_CREDENTIALS);
         if (!accounts.verifyPassword(u.id(), req.password())) {
             accounts.recordFailure(u.id());

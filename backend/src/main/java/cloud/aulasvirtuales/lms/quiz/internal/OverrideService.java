@@ -19,16 +19,16 @@ import tools.jackson.databind.JsonNode;
 /**
  * Class: OverrideService
  *
- * Excepciones por estudiante (spec §8): apertura, cierre, tiempo e intentos propios; cada campo nulo se hereda del cuestionario
- * ({@link QuizRules}). Todo pide {@code course:update} (403) y solo alcanza a los estudiantes del curso que quien llama ve
- * ({@code CourseGroups}): una persona que no ve, o que no es estudiante, responde 404 igual que una que no existe. Crear o cambiar exige
- * además matrícula vigente; leer y quitar alcanzan también la excepción de quien ya no la tiene. Las escrituras exigen un curso que
- * admita escrituras (409).
+ * Per-student exceptions (spec §8): own opening, closing, time and attempts; each null field is inherited from the quiz
+ * ({@link QuizRules}). Everything requires {@code course:update} (403) and only reaches the course's students that the caller sees
+ * ({@code CourseGroups}): a person the caller does not see, or who is not a student, answers 404 just like one who does not exist. Creating or changing also
+ * requires a current enrollment; reading and removing also reach the exception of someone who no longer has one. Writes require a course that
+ * accepts writes (409).
  */
 @Service
 public class OverrideService {
 
-    /** Excepción de una persona; {@code displayName} nulo si la cuenta ya no existe. */
+    /** A person's exception; {@code displayName} null if the account no longer exists. */
     public record OverrideView(UUID userId, String displayName, Instant openAt, Instant closeAt, Integer timeLimitMinutes,
                                Integer maxAttempts) { }
 
@@ -44,7 +44,7 @@ public class OverrideService {
         this.accounts = accounts;
     }
 
-    /** Las excepciones del cuestionario de las personas que quien llama ve, por nombre. */
+    /** The quiz's exceptions for the people the caller sees, by name. */
     @Transactional(readOnly = true)
     public List<OverrideView> list(UUID courseId, UUID itemId) {
         QuizAccess.Ctx ctx = access.requireEdit(courseId);
@@ -71,8 +71,8 @@ public class OverrideService {
     /**
      * Function: put
      *
-     * Crea o reemplaza entera la excepción ({@code {openAt?, closeAt?, timeLimitMinutes?, maxAttempts?}}; lo que no viene se hereda).
-     * Toda vacía ⇒ 422 {@code override=empty}. La apertura efectiva debe quedar antes del cierre efectivo ({@code closeAt=beforeOpen}).
+     * Creates or replaces the whole exception ({@code {openAt?, closeAt?, timeLimitMinutes?, maxAttempts?}}; what is absent is inherited).
+     * All empty ⇒ 422 {@code override=empty}. The effective opening must end up before the effective closing ({@code closeAt=beforeOpen}).
      */
     @Transactional
     public OverrideView put(UUID courseId, UUID itemId, UUID userId, JsonNode body) {
@@ -104,7 +104,7 @@ public class OverrideService {
         if (!store.deleteOverride(itemId, userId)) throw QuizInput.notFound();
     }
 
-    /** Estudiante del curso (en cualquier estado de matrícula) que quien llama ve; si no, 404. */
+    /** Student of the course (in any enrollment status) that the caller sees; otherwise 404. */
     private void requireVisible(QuizAccess.Ctx ctx, UUID courseId, UUID userId) {
         if (!access.visibleStudents(ctx.userId(), courseId, List.of(userId)).contains(userId)) throw QuizInput.notFound();
     }

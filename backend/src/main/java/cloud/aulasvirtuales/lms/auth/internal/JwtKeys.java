@@ -28,9 +28,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: JwtKeys
  *
- * Clave RSA con la que se firman y verifican los JWT de acceso (RS256). Sale del PEM PKCS#8 configurado
- * ({@code AUTH_JWT_PRIVATE_KEY_PEM}); es obligatorio fuera de los perfiles {@code dev} y {@code test}, donde sin él se genera una clave
- * efímera (los tokens mueren al reiniciar). El decodificador exige firma, caducidad y el emisor configurado.
+ * RSA key used to sign and verify the access JWTs (RS256). It comes from the configured PKCS#8 PEM
+ * ({@code AUTH_JWT_PRIVATE_KEY_PEM}); it is mandatory outside the {@code dev} and {@code test} profiles, where without it an
+ * ephemeral key is generated (tokens die on restart). The decoder requires signature, expiry and the configured issuer.
  */
 @Component
 public class JwtKeys {
@@ -75,7 +75,7 @@ public class JwtKeys {
      *
      * Returns:
      *
-     *    El codificador que firma con la clave privada.
+     *    The encoder that signs with the private key.
      */
     public JwtEncoder encoder() { return encoder; }
     /**
@@ -83,7 +83,7 @@ public class JwtKeys {
      *
      * Returns:
      *
-     *    El decodificador que verifica firma, caducidad y emisor.
+     *    The decoder that verifies signature, expiry and issuer.
      */
     public JwtDecoder decoder() { return decoder; }
     public String keyId() { return rsaKey.getKeyID(); }
@@ -92,7 +92,7 @@ public class JwtKeys {
      *
      * Returns:
      *
-     *    El conjunto JWKS con solo la clave pública, para publicarlo.
+     *    The JWKS set with only the public key, to publish it.
      */
     public Map<String, Object> jwks() { return new JWKSet(rsaKey.toPublicJWK()).toJSONObject(); }
 }

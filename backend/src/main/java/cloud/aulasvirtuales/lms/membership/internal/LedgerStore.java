@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: LedgerStore
  *
- * Libro mayor ({@code ledger_entry}, tabla global de solo añadir: no hay UPDATE ni DELETE aquí).
+ * Ledger ({@code ledger_entry}, global append-only table: there is no UPDATE or DELETE here).
  */
 @Component
 public class LedgerStore {
@@ -23,14 +23,15 @@ public class LedgerStore {
     /**
      * Class: Entry
      *
-     * {@code externalRef}: referencia en la pasarela (id del reembolso), o nula.
+     * {@code externalRef}: reference at the gateway (refund id), or null.
      */
     public record Entry(UUID id, UUID tenantId, String kind, long amountCents, Instant availableAt, UUID paymentId, UUID withdrawalId, String note,
                         String externalRef, Instant createdAt) { }
     /**
      * Class: MonthTotal
      *
-     * Totales de un mes, todos en positivo: {@code commissionCents} ya descuenta la comisión devuelta; {@code netCents = bruto − reembolsos − tarifas − comisión}.
+     * Totals of a month, all positive: {@code commissionCents} already discounts the returned commission;
+     * {@code netCents = gross − refunds − fees − commission}.
      */
     public record MonthTotal(String month, long grossCents, long refundsCents, long feesCents, long commissionCents, long netCents) {
         static MonthTotal empty(String month) { return new MonthTotal(month, 0, 0, 0, 0, 0); }
@@ -49,7 +50,8 @@ public class LedgerStore {
     /**
      * Function: insertIfAbsent
      *
-     * {@code true} si se insertó; sin destino de conflicto, para que valga cualquier índice único parcial (venta, cargo y comisión únicos por pago). Se une a la transacción del llamador.
+     * {@code true} if it was inserted; without a conflict target, so that any partial unique index applies (sale, charge and commission
+     * unique per payment). It joins the caller's transaction.
      */
     @Transactional
     public boolean insertIfAbsent(Entry e) {
@@ -64,7 +66,7 @@ public class LedgerStore {
     /**
      * Function: balance
      *
-     * Disponible = suma de los asientos con {@code available_at <= now()}; pendiente = el resto. Se calcula con el reloj de la base.
+     * Available = sum of the entries with {@code available_at <= now()}; pending = the rest. It is computed with the database clock.
      */
     @Transactional(readOnly = true)
     public LedgerBalance balance(UUID tenantId) {
@@ -78,9 +80,10 @@ public class LedgerStore {
     /**
      * Function: monthly
      *
-     * Ventas brutas, devoluciones, tarifas y comisión neta de devoluciones (todo en positivo) por mes UTC desde {@code since}, solo los meses con asientos. El mes es el del PAGO
-     * ({@code billing_payment.paid_at}): una venta registrada tarde por un reintento del webhook o el repaso cae en su mes real, y
-     * su reembolso se resta en ese mismo mes. Los asientos sin pago (ADJUSTMENT) usan {@code created_at}.
+     * Gross sales, returns, fees and commission net of returns (all positive) per UTC month since {@code since}, only the months with
+     * entries. The month is that of the PAYMENT ({@code billing_payment.paid_at}): a sale recorded late by a webhook retry or the sweep
+     * falls in its real month, and its refund is subtracted in that same month. Entries without a payment (ADJUSTMENT) use
+     * {@code created_at}.
      */
     @Transactional(readOnly = true)
     public List<MonthTotal> monthly(UUID tenantId, Instant since) {
@@ -102,7 +105,7 @@ public class LedgerStore {
     /**
      * Function: sumOfPayment
      *
-     * Suma con signo de los asientos del pago de esos tipos (0 si no hay). Se une a la transacción del llamador.
+     * Signed sum of the payment's entries of those types (0 if there are none). It joins the caller's transaction.
      */
     @Transactional(readOnly = true)
     public long sumOfPayment(UUID paymentId, String... kinds) {
@@ -113,7 +116,7 @@ public class LedgerStore {
     /**
      * Function: hasReference
      *
-     * ¿Ya hay un asiento de ese tipo con esa referencia externa?
+     * Is there already an entry of that type with that external reference?
      */
     @Transactional(readOnly = true)
     public boolean hasReference(String kind, String externalRef) {
@@ -124,15 +127,15 @@ public class LedgerStore {
     /**
      * Class: Referenced
      *
-     * Pago e importe (con su signo) de un asiento con referencia externa.
+     * Payment and amount (with its sign) of an entry with an external reference.
      */
     public record Referenced(UUID paymentId, long amountCents) { }
 
     /**
      * Function: ofReference
      *
-     * El pago y el importe del asiento de ese tipo con esa referencia externa (única por tipo, índice {@code ledger_entry_external_ref}),
-     * si existe y tiene pago.
+     * The payment and the amount of the entry of that type with that external reference (unique per type, index
+     * {@code ledger_entry_external_ref}), if it exists and has a payment.
      */
     @Transactional(readOnly = true)
     public Optional<Referenced> ofReference(String kind, String externalRef) {

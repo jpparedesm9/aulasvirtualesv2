@@ -22,12 +22,12 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: ManualGradingService
  *
- * Calificar a mano una pregunta de un intento enviado (spec §8; {@code assignment:grade}, por paralelo): un ensayo o, para corregir,
- * una pregunta automática. Queda {@code manual} (recalificar ya no la toca) y en el historial ({@code MANUAL}). Cuando el intento ya no
- * tiene ensayos sin calificar pasa a {@code GRADED}. Si con eso cambia la nota del cuestionario de la persona, publica
- * {@code QuizGradeChanged} y avisa {@code quiz.graded} con esa nota, con la misma regla que recalificar ({@link QuizGradeUpdates}).
+ * Manually grade a question of a submitted attempt (spec §8; {@code assignment:grade}, per parallel group): an essay or, to correct,
+ * an automatic question. It becomes {@code manual} (regrading no longer touches it) and goes into the history ({@code MANUAL}). When the attempt no longer
+ * has ungraded essays it moves to {@code GRADED}. If that changes the person's quiz grade, it publishes
+ * {@code QuizGradeChanged} and notifies {@code quiz.graded} with that grade, with the same rule as regrading ({@link QuizGradeUpdates}).
  *
- * Bloqueos como el intento: {@code course_item FOR KEY SHARE} y luego la fila del intento {@code FOR UPDATE}.
+ * Locks like the attempt: {@code course_item FOR KEY SHARE} and then the attempt row {@code FOR UPDATE}.
  */
 @Service
 public class ManualGradingService {
@@ -48,7 +48,7 @@ public class ManualGradingService {
         this.json = json;
     }
 
-    /** Lo que el historial guarda antes y después de cada cambio de calificación. */
+    /** What the history stores before and after each grading change. */
     record GradeState(BigDecimal fraction, BigDecimal points, String comment, boolean manual) {
 
         static GradeState of(QuestionRow r) { return new GradeState(r.fraction(), r.points(), r.comment(), r.manual()); }
@@ -57,9 +57,9 @@ public class ManualGradingService {
     /**
      * Function: grade
      *
-     * {@code {points, comment?}}: {@code points} de 0 al puntaje de la pregunta con hasta 2 decimales ({@code points=required|range|invalid});
-     * {@code comment} hasta {@value #MAX_COMMENT} caracteres ({@code comment=length}; vacío lo quita). Un intento en curso ⇒ 409
-     * {@code CONFLICT}; una posición inexistente o informativa ⇒ 404. Devuelve el intento como lo ve el personal.
+     * {@code {points, comment?}}: {@code points} from 0 to the question's score with up to 2 decimals ({@code points=required|range|invalid});
+     * {@code comment} up to {@value #MAX_COMMENT} characters ({@code comment=length}; empty removes it). An attempt in progress ⇒ 409
+     * {@code CONFLICT}; a nonexistent or informational position ⇒ 404. Returns the attempt as the staff sees it.
      */
     @Transactional
     public AttemptView grade(UUID courseId, UUID itemId, UUID attemptId, int position, JsonNode body) {

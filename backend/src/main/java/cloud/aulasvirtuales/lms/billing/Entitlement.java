@@ -5,10 +5,10 @@ import java.time.Instant;
 /**
  * Class: Entitlement
  *
- * Lo que el plan vigente concede a una institución (modelo v2, ADR-0101). Sin suscripción vigente es el plan FREE: {@code status} y
- * {@code periodEnd} nulos. {@code maxUsers} nulo = sin tope. Una institución {@code exempt} (ADR-0103) tiene todo sin límite y sin
- * suscripción. {@code quotas} lleva el uso del mes y los cupos del plan; {@code quotasEnforced} dice si esos cupos limitan de verdad
- * ({@code app.billing.enforce-quotas}) o solo se miden.
+ * What the current plan grants to an institution (model v2, ADR-0101). Without a current subscription it is the FREE plan: {@code status}
+ * and {@code periodEnd} are null. {@code maxUsers} null = no cap. An {@code exempt} institution (ADR-0103) has everything without limits
+ * and without a subscription. {@code quotas} carries the month's usage and the plan's allowances; {@code quotasEnforced} says whether those
+ * allowances really limit ({@code app.billing.enforce-quotas}) or are only measured.
  */
 public record Entitlement(String planCode, PlanKind kind, Integer maxUsers, int usedUsers, boolean aiEnabled, boolean sellingEnabled,
                           SubscriptionStatus status, Instant periodEnd, boolean cancelAtPeriodEnd,
@@ -17,7 +17,7 @@ public record Entitlement(String planCode, PlanKind kind, Integer maxUsers, int 
     /**
      * Function: Entitlement
      *
-     * Derecho clásico (sin cupos ni exención): compatibilidad con el código y las pruebas anteriores a v2.
+     * Classic entitlement (no quotas or exemption): compatibility with code and tests that predate v2.
      */
     public Entitlement(String planCode, PlanKind kind, Integer maxUsers, int usedUsers, boolean aiEnabled, boolean sellingEnabled,
                        SubscriptionStatus status, Instant periodEnd, boolean cancelAtPeriodEnd) {
@@ -27,21 +27,21 @@ public record Entitlement(String planCode, PlanKind kind, Integer maxUsers, int 
     /**
      * Function: unlimited
      *
-     * Verdadero si el plan no tiene tope de usuarios.
+     * True if the plan has no user cap.
      */
     public boolean unlimited() { return maxUsers == null; }
     /**
      * Function: hasFreeSlot
      *
-     * Verdadero si todavía cabe otro usuario bajo el tope del plan.
+     * True if another user still fits under the plan's cap.
      */
     public boolean hasFreeSlot() { return maxUsers == null || usedUsers < maxUsers; }
 
     /**
      * Class: Quota
      *
-     * Un cupo mensual. {@code limit} nulo = sin límite. {@code used} es todo lo consumido este mes (incluido lo cubierto por paquetes),
-     * {@code fromCredits} la parte cubierta por paquetes y {@code credits} el saldo de paquetes que queda.
+     * A monthly allowance. {@code limit} null = no limit. {@code used} is everything consumed this month (including what packs covered),
+     * {@code fromCredits} the part covered by packs and {@code credits} the pack balance that remains.
      */
     public record Quota(Integer limit, long used, long fromCredits, long credits) {
         public static final Quota UNLIMITED = new Quota(null, 0, 0, 0);
@@ -49,13 +49,13 @@ public record Entitlement(String planCode, PlanKind kind, Integer maxUsers, int 
         /**
          * Function: planRemaining
          *
-         * Lo que queda del cupo del plan este mes.
+         * What remains of the plan's allowance this month.
          */
         public long planRemaining() { return unlimited() ? Long.MAX_VALUE : Math.max(0, limit - (used - fromCredits)); }
         /**
          * Function: remaining
          *
-         * Cupo del plan más créditos.
+         * Plan allowance plus credits.
          */
         public long remaining() { return unlimited() ? Long.MAX_VALUE : Math.min(Long.MAX_VALUE - credits, planRemaining()) + credits; }
         public boolean exhausted() { return !unlimited() && remaining() <= 0; }
@@ -65,7 +65,7 @@ public record Entitlement(String planCode, PlanKind kind, Integer maxUsers, int 
     /**
      * Class: Quotas
      *
-     * Cupos de IA (consultas), reuniones (minutos por participante), grabación (minutos) y transcripción (minutos).
+     * Allowances for AI (queries), meetings (minutes per participant), recording (minutes) and transcription (minutes).
      */
     public record Quotas(Quota aiCalls, Quota meetingMinutes, Quota recordingMinutes, Quota transcriptionMinutes) {
         public static final Quotas UNLIMITED = new Quotas(Quota.UNLIMITED, Quota.UNLIMITED, Quota.UNLIMITED, Quota.UNLIMITED);

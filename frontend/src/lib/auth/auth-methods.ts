@@ -6,17 +6,17 @@ const TIMEOUT_MS = 2000;
 /**
  * Function: getAuthMethods
  *
- * Métodos de ingreso de la institución (`local`, `google`, `microsoft`), en orden de pantalla. Nunca se cachea: un cambio del administrador
- * se ve en la siguiente carga. Ante cualquier fallo se devuelve solo `local`: el acceso con contraseña no debe depender de los proveedores.
- * La consulta aborta a los 2 s (`TIMEOUT_MS`).
+ * Sign-in methods of the institution (`local`, `google`, `microsoft`), in screen order. Never cached: a change by the administrator
+ * shows up on the next load. On any failure only `local` is returned: password access must not depend on the providers.
+ * The query aborts after 2 s (`TIMEOUT_MS`).
  *
  * Parameters:
  *
- *    host - Host normalizado de la institución.
+ *    host - Normalized host of the institution.
  *
  * Returns:
  *
- *    Lista de métodos; `['local']` ante estado distinto de 200, cuerpo inválido, error de red o timeout.
+ *    List of methods; `['local']` on a status other than 200, invalid body, network error or timeout.
  */
 export async function getAuthMethods(host: string): Promise<string[]> {
   try {

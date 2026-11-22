@@ -8,29 +8,29 @@ import tools.jackson.databind.JsonNode;
 /**
  * Interface: SiteHome
  *
- * API del módulo site para la portada pública de la institución actual.
+ * API of the site module for the current institution's public home page.
  */
 public interface SiteHome {
 
     /**
      * Class: FeaturedCourse
      *
-     * Curso destacado ya resuelto (solo visibles).
+     * Featured course already resolved (visible ones only).
      */
     record FeaturedCourse(UUID id, String fullName, String summary) { }
 
     /**
      * Class: PublicHome
      *
-     * Portada publicada: {@code content} es nulo si nunca se publicó; {@code assets} traduce assetId a URL pública (solo los que
-     * existen y están READY) y {@code courses} son los destacados que existen y son visibles.
+     * Published home page: {@code content} is null if it was never published; {@code assets} translates assetId to a public URL (only those that
+     * exist and are READY) and {@code courses} are the featured ones that exist and are visible.
      */
     record PublicHome(JsonNode content, int version, boolean showToSignedIn, Map<String, String> assets, List<FeaturedCourse> courses) { }
 
     /**
      * Function: publicHome
      *
-     * Portada publicada de la institución actual.
+     * Published home page of the current institution.
      */
     PublicHome publicHome();
 }

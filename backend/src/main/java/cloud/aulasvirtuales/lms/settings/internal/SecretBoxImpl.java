@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component;
 /**
  * Class: SecretBoxImpl
  *
- * {@link SecretBox} sobre {@link SettingsCipher}; el prefijo del AAD separa estos valores de los ajustes cifrados (cuyo AAD es la clave).
+ * {@link SecretBox} over {@link SettingsCipher}; the AAD prefix separates these values from the encrypted settings (whose AAD is the key).
  */
 @Component
 class SecretBoxImpl implements SecretBox {

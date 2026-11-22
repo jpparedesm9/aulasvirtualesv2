@@ -4,13 +4,13 @@ import type { QuestionType, SlotInput, SlotView } from './types';
 /**
  * File: quiz/structure.ts
  *
- * Edición de la estructura de un cuestionario (casillas, puntos y páginas) en el navegador, con funciones puras sobre <DraftSlot>.
+ * Editing of a quiz's structure (slots, points and pages) in the browser, with pure functions over <DraftSlot>.
  */
 
 /**
  * Constants: MAX_SLOTS, MAX_SLOT_POINTS
  *
- * Mismos topes que el servidor (`StructureService`): hasta 200 casillas; cada una puntúa (0, 100] con 2 decimales (una descripción fija, 0).
+ * Same caps as the server (`StructureService`): up to 200 slots; each scores (0, 100] with 2 decimals (a fixed description, 0).
  */
 export const MAX_SLOTS = 200;
 export const MAX_SLOT_POINTS = 100;
@@ -18,7 +18,7 @@ export const MAX_SLOT_POINTS = 100;
 /**
  * Interface: DraftSlot
  *
- * Una casilla mientras se edita: los puntos tal como se escriben y si empieza una página nueva (la primera nunca).
+ * A slot while being edited: the points as typed and whether it starts a new page (the first never does).
  */
 export interface DraftSlot {
   key: string;
@@ -33,7 +33,7 @@ const nextKey = () => `new-${++seq}`;
 /**
  * Function: draftFrom
  *
- * Borrador editable a partir de las casillas guardadas; una casilla abre página si su página difiere de la de la anterior.
+ * Editable draft from the saved slots; a slot opens a page if its page differs from the previous one's.
  */
 export function draftFrom(slots: SlotView[]): DraftSlot[] {
   return slots.map((s, i) => ({
@@ -45,7 +45,7 @@ export function draftFrom(slots: SlotView[]): DraftSlot[] {
 /**
  * Function: fixedSlot
  *
- * Casilla fija con una pregunta del banco; una descripción no puntúa.
+ * Fixed slot with a bank question; a description does not score.
  */
 export function fixedSlot(q: { id: string; name: string; type: QuestionType; defaultPoints: number }): DraftSlot {
   return {
@@ -57,7 +57,7 @@ export function fixedSlot(q: { id: string; name: string; type: QuestionType; def
 /**
  * Function: randomSlots
  *
- * `count` casillas al azar de una categoría, con `points` cada una.
+ * `count` random slots from a category, with `points` each.
  */
 export function randomSlots(category: { id: string; name: string }, count: number, points: string): DraftSlot[] {
   return Array.from({ length: count }, () => ({
@@ -71,7 +71,7 @@ export const isDescription = (s: DraftSlot) => s.questionType === 'DESCRIPTION';
 /**
  * Function: slotPoints
  *
- * Los puntos de una casilla (0 si es una descripción), o `null` si no valen: deben ser mayores que 0 y no superar <MAX_SLOT_POINTS>.
+ * The points of a slot (0 if it is a description), or `null` if invalid: they must be greater than 0 and not exceed <MAX_SLOT_POINTS>.
  */
 export function slotPoints(s: DraftSlot): number | null {
   if (isDescription(s)) return 0;
@@ -82,7 +82,7 @@ export function slotPoints(s: DraftSlot): number | null {
 /**
  * Function: totalPoints
  *
- * Suma de los puntos válidos, sin errores de coma flotante (en centésimas).
+ * Sum of the valid points, without floating-point errors (in hundredths).
  */
 export function totalPoints(slots: DraftSlot[]): number {
   return slots.reduce((sum, s) => sum + Math.round((slotPoints(s) ?? 0) * 100), 0) / 100;
@@ -91,7 +91,7 @@ export function totalPoints(slots: DraftSlot[]): number {
 /**
  * Function: pagesOf
  *
- * La página de cada casilla (desde 1).
+ * The page of each slot (from 1).
  */
 export function pagesOf(slots: DraftSlot[]): number[] {
   let page = 1;
@@ -101,7 +101,7 @@ export function pagesOf(slots: DraftSlot[]): number[] {
 /**
  * Function: invalidSlots
  *
- * Índices de las casillas con puntos fuera de rango.
+ * Indexes of the slots with out-of-range points.
  */
 export function invalidSlots(slots: DraftSlot[]): number[] {
   return slots.flatMap((s, i) => (slotPoints(s) === null ? [i] : []));
@@ -110,7 +110,7 @@ export function invalidSlots(slots: DraftSlot[]): number[] {
 /**
  * Function: toSlotInputs
  *
- * Casillas en el formato que recibe el servidor. Exige que todas tengan puntos válidos (<invalidSlots> vacío).
+ * Slots in the format the server receives. It requires all of them to have valid points (<invalidSlots> empty).
  */
 export function toSlotInputs(slots: DraftSlot[]): SlotInput[] {
   const pages = pagesOf(slots);
@@ -122,7 +122,7 @@ export function toSlotInputs(slots: DraftSlot[]): SlotInput[] {
 /**
  * Function: firstOnFirstPage
  *
- * La primera casilla nunca abre página (tras quitar o mover).
+ * The first slot never opens a page (after removing or moving).
  */
 const firstOnFirstPage = (slots: DraftSlot[]) => slots.map((s, i) => (i === 0 && s.newPage ? { ...s, newPage: false } : s));
 
@@ -133,7 +133,7 @@ export function removeSlot(slots: DraftSlot[], key: string): DraftSlot[] {
 /**
  * Function: moveSlot
  *
- * Mueve una casilla; el salto de página va con ella y la primera nunca abre página.
+ * Moves a slot; the page break goes with it and the first one never opens a page.
  */
 export function moveSlot(slots: DraftSlot[], from: number, to: number): DraftSlot[] {
   if (to < 0 || to >= slots.length || from === to) return slots;

@@ -1,7 +1,7 @@
 /**
  * Function: isValidZone
  *
- * ¿Zona IANA que entiende Intl? Vale en servidor y en cliente. Una cadena vacía no es válida.
+ * Is it an IANA zone that Intl understands? Valid on server and client. An empty string is not valid.
  */
 export function isValidZone(zone: string): boolean {
   if (!zone) return false;
@@ -11,7 +11,7 @@ export function isValidZone(zone: string): boolean {
 /**
  * Constant: FIXED_ZONES
  *
- * Respaldo si el navegador no lista sus zonas (`Intl.supportedValuesOf`): las de América y Europa, y UTC.
+ * Fallback if the browser does not list its zones (`Intl.supportedValuesOf`): those of the Americas and Europe, and UTC.
  */
 export const FIXED_ZONES: readonly string[] = [
   'America/Anchorage', 'America/Argentina/Buenos_Aires', 'America/Asuncion', 'America/Bogota', 'America/Caracas', 'America/Chicago',
@@ -27,11 +27,11 @@ export const FIXED_ZONES: readonly string[] = [
 /**
  * Function: zoneOptions
  *
- * Zonas del selector: primero las dadas (la del usuario y la elegida), después las del navegador (o las fijas) y siempre UTC, sin repetir.
+ * Zones of the selector: first the given ones (the user's and the chosen one), then those of the browser (or the fixed ones) and always UTC, without repeats.
  *
  * Parameters:
  *
- *    first - Zonas que deben ir al principio; las vacías se ignoran.
+ *    first - Zones that must go first; empty ones are ignored.
  */
 export function zoneOptions(first: readonly string[]): string[] {
   const supported = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : FIXED_ZONES;

@@ -30,42 +30,42 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: RegradeService
  *
- * Recalificar una pregunta del banco en un cuestionario (spec §8; {@code course:update}): vuelve a corregir con {@link Graders} las
- * respuestas guardadas (en la forma del banco) de los intentos reales ya enviados, con la versión actual de la pregunta.
+ * Regrading a question from the bank in a quiz (spec §8; {@code course:update}): it re-marks with {@link Graders} the stored answers (in
+ * the bank's shape) of the real attempts already submitted, using the question's current version.
  *
- *   - Solo si es compatible con la foto de cada intento: el mismo tipo ({@code typeChanged}) y el mismo conjunto de {@code id} de
- *       opciones, pares o elementos y, en emparejar, los mismos textos de respuesta ({@code optionsChanged}; {@link #shape}); si no,
- *       409 {@code QUIZ_REGRADE_INCOMPATIBLE} con {@code reason}. Si en unas fotos cambió el tipo y en otras las opciones, gana
- *       {@code typeChanged}, sea cual sea el orden de los intentos.
- *   - Una respuesta calificada a mano ({@code manual}) no cambia, ni su foto: la vista previa la cuenta aparte.
- *   - Al aplicar, reemplaza {@code data} en la foto de las demás (con {@code question_version}, la versión de la que sale), guarda
- *       la corrección nueva, escribe el historial {@code REGRADE} de cada pregunta cuya corrección cambia (fracción o puntos) y, por
- *       cada persona cuya nota del cuestionario cambia, publica {@code QuizGradeChanged} y avisa {@code quiz.graded}
+ *   - Only if it is compatible with each attempt's snapshot: the same type ({@code typeChanged}) and the same set of option, pair or
+ *       element {@code id}s and, in matching, the same answer texts ({@code optionsChanged}; {@link #shape}); otherwise
+ *       409 {@code QUIZ_REGRADE_INCOMPATIBLE} with {@code reason}. If the type changed in some snapshots and the options in others,
+ *       {@code typeChanged} wins, whatever the order of the attempts.
+ *   - An answer graded by hand ({@code manual}) does not change, nor does its snapshot: the preview counts it separately.
+ *   - On apply, it replaces {@code data} in the snapshot of the others (with {@code question_version}, the version it comes from), stores
+ *       the new marking, writes the {@code REGRADE} history of each question whose marking changes (fraction or points) and, for
+ *       each person whose quiz grade changes, publishes {@code QuizGradeChanged} and notifies {@code quiz.graded}
  *       ({@link QuizGradeUpdates}).
  *
- * La vista previa no escribe nada. Bloqueos como el intento: {@code course_item FOR KEY SHARE} y luego los intentos {@code FOR UPDATE}
- * en orden de id.
+ * The preview writes nothing. Locks like the attempt: {@code course_item FOR KEY SHARE} and then the attempts {@code FOR UPDATE}
+ * in id order.
  */
 @Service
 public class RegradeService {
 
-    /** El efecto, contado por intentos: cambian ({@code up} suben, {@code down} bajan) y no cambian por estar calificados a mano. */
+    /** The effect, counted by attempts: they change ({@code up} go up, {@code down} go down) and they do not change because they are graded by hand. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Summary(int changed, int up, int down, int unchangedManual, Incompatible incompatible) { }
 
-    /** {@code reason}: {@code typeChanged} u {@code optionsChanged}. */
+    /** {@code reason}: {@code typeChanged} or {@code optionsChanged}. */
     public record Incompatible(String reason) { }
 
-    /** La corrección nueva de una pregunta no manual de un intento (fracción y puntos nulos: el tipo no se corrige solo). */
+    /** The new marking of a non-manual question of an attempt (fraction and points null: the type is not marked automatically). */
     private record Regraded(QuestionRow row, BigDecimal fraction, BigDecimal points) {
 
-        /** Cambia la corrección: la fracción o los puntos (una fracción nueva con los mismos puntos a 4 decimales también cuenta). */
+        /** The marking changes: the fraction or the points (a new fraction with the same points at 4 decimals also counts). */
         boolean changed() { return differ(row.fraction(), fraction) || differ(row.points(), points); }
 
         private static boolean differ(BigDecimal a, BigDecimal b) { return a == null ? b != null : b == null || a.compareTo(b) != 0; }
     }
 
-    /** Qué pasaría: las correcciones por intento, el resumen y, si no se puede, por qué. */
+    /** What would happen: the markings per attempt, the summary and, if it cannot be done, why. */
     private record Plan(Map<Attempt, List<Regraded>> byAttempt, Summary summary, String incompatible) { }
 
     private final QuizAccess access;
@@ -88,7 +88,7 @@ public class RegradeService {
     /**
      * Function: preview
      *
-     * {@code {questionId}}: lo que cambiaría, sin escribir nada; si es incompatible, el resumen en cero con {@code incompatible}.
+     * {@code {questionId}}: what would change, without writing anything; if it is incompatible, the summary at zero with {@code incompatible}.
      */
     @Transactional(readOnly = true)
     public Summary preview(UUID courseId, UUID itemId, JsonNode body) {
@@ -102,7 +102,7 @@ public class RegradeService {
     /**
      * Function: apply
      *
-     * {@code {questionId}}: recalifica y devuelve el resumen de lo que cambió.
+     * {@code {questionId}}: regrades and returns the summary of what changed.
      */
     @Transactional
     public Summary apply(UUID courseId, UUID itemId, JsonNode body) {
@@ -143,9 +143,9 @@ public class RegradeService {
         return plan.summary();
     }
 
-    // ------------------------------------------------------------------ ayudas
+    // ------------------------------------------------------------------ helpers
 
-    /** La pregunta del banco del curso (archivada o no) del cuerpo {@code {questionId}}; 422 si falta o no es un id, 404 si no es del curso. */
+    /** The bank question of the course (archived or not) from the {@code {questionId}} body; 422 if missing or not an id, 404 if not the course's. */
     private BankStore.Question target(UUID courseId, JsonNode body) {
         QuizInput in = new QuizInput(body);
         if (in.requireObject("body") && !in.present("questionId")) in.error("questionId", "required");
@@ -194,7 +194,7 @@ public class RegradeService {
         return new Plan(byAttempt, new Summary(changed, up, down, manual, null), null);
     }
 
-    /** La corrección con los datos nuevos; un ensayo o un texto informativo conservan la suya (la foto igual se actualiza). */
+    /** The marking with the new data; an essay or an informational text keeps its own (the snapshot is updated all the same). */
     private Regraded regrade(BankStore.Question q, QuestionRow r) {
         Optional<BigDecimal> fraction = Graders.fraction(q.type(), q.data(), report.response(r));
         if (fraction.isEmpty()) return new Regraded(r, r.fraction(), r.points());
@@ -204,10 +204,9 @@ public class RegradeService {
     /**
      * Function: shape
      *
-     * Lo que debe conservarse para que las respuestas guardadas sigan significando lo mismo: los {@code id} de opciones, pares o
-     * elementos; en emparejar, además, los textos de las respuestas (de los pares y los distractores, sin espacios de los bordes, con sus
-     * repeticiones), porque la respuesta guardada es «id del par → texto elegido» y corregir un texto la volvería incorrecta. Vacío en
-     * los tipos sin opciones.
+     * What must be preserved so that the stored answers keep meaning the same: the option, pair or element {@code id}s; in matching, also
+     * the answer texts (of the pairs and the distractors, without edge whitespace, with their repetitions), because the stored answer is
+     * "pair id → chosen text" and correcting a text would make it incorrect. Empty for the types without options.
      */
     static Object shape(QuestionData data) {
         return switch (data) {

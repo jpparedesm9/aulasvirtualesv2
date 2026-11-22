@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 /**
  * Class: PagoPluxConfigProvider
  *
- * Ajustes de PagoPlux guardados en el portal (secreto cifrado). Mismo patrón que {@code PayPalConfigProvider}.
+ * PagoPlux settings stored in the portal (encrypted secret). Same pattern as {@code PayPalConfigProvider}.
  */
 @Component
 public class PagoPluxConfigProvider {
@@ -24,33 +24,33 @@ public class PagoPluxConfigProvider {
     /**
      * Function: current
      *
-     * Los ajustes vigentes, leídos con la caché de {@code PlatformSettings}. Si la base falla devuelve una configuración vacía (cobros sin
-     * configurar), nunca lanza.
+     * The current settings, read with {@code PlatformSettings}' cache. If the database fails it returns an empty configuration (billing not
+     * configured), it never throws.
      */
     public PagoPluxConfig current() { return read(false); }
 
     /**
      * Function: fresh
      *
-     * Sin caché: para decidir una escritura o probar con lo recién guardado.
+     * Without cache: to decide a write or to test with what was just stored.
      */
     public PagoPluxConfig fresh() { return read(true); }
 
     /**
      * Function: freshOrThrow
      *
-     * Como {@link #fresh()}, pero un fallo al leer los ajustes se propaga en vez de verse como «sin configurar». Para quien debe distinguir
-     * ambos casos: el webhook responde 401 a una credencial no configurada (nadie debe poder entrar) pero 500 si la base no responde (un
-     * fallo recuperable: PagoPlux reintenta y el aviso de un pago no se pierde).
+     * Like {@link #fresh()}, but a failure reading the settings is propagated instead of being seen as «not configured». For whoever must
+     * distinguish both cases: the webhook answers 401 to a credential that is not configured (nobody must be able to get in) but 500 if the
+     * database does not respond (a recoverable failure: PagoPlux retries and a payment's notice is not lost).
      */
     public PagoPluxConfig freshOrThrow() { return from(settings.fresh().values()); }
 
     /**
      * Function: afterApplying
      *
-     * Lo que quedaría configurado al aplicar {@code changes} sobre lo guardado, sin escribir nada: para rechazar una escritura que
-     * dejaría PagoPlux activado e incompleto. Sigue las reglas de {@code PlatformSettings.update}: un valor nulo no cambia nada, uno en
-     * blanco borra el ajuste (y el secreto en blanco se conserva) y los demás se guardan sin espacios sobrantes.
+     * What would be configured after applying {@code changes} over what is stored, without writing anything: to reject a write that would
+     * leave PagoPlux enabled and incomplete. It follows the rules of {@code PlatformSettings.update}: a null value changes nothing, a blank
+     * one deletes the setting (and a blank secret is kept) and the others are stored without leftover spaces.
      */
     public PagoPluxConfig afterApplying(Map<String, String> changes) {
         Map<String, String> v = new HashMap<>(stored(true));
@@ -70,7 +70,7 @@ public class PagoPluxConfigProvider {
         try {
             return (fresh ? settings.fresh() : settings.snapshot()).values();
         } catch (DataAccessException e) {
-            // solo la clase: el mensaje podría llevar datos de conexión
+            // class only: the message could carry connection data
             log.warn("No se pudieron leer los ajustes de PagoPlux ({}); cobros sin configurar", e.getClass().getSimpleName());
             return Map.of();
         }
@@ -87,7 +87,7 @@ public class PagoPluxConfigProvider {
     /**
      * Function: intOrNull
      *
-     * Las tarifas se validan al guardar; un valor ilegible cuenta como ausente (sin listo) en vez de romper la lectura.
+     * Fees are validated on save; an unreadable value counts as absent (not ready) instead of breaking the read.
      */
     private static Integer intOrNull(String s) {
         if (s == null || s.isBlank()) return null;

@@ -5,7 +5,7 @@ import java.util.Locale;
 /**
  * Class: Money
  *
- * «USD 12.34» / «USD -0.50» para mensajes de error, avisos y correos (el frontend formatea con Intl).
+ * «USD 12.34» / «USD -0.50» for error messages, notices and emails (the frontend formats with Intl).
  */
 final class Money {
     private Money() { }
@@ -13,15 +13,15 @@ final class Money {
     /**
      * Function: usd
      *
-     * Da formato a centavos como dólares con dos decimales y punto, sin depender de la configuración regional.
+     * Formats cents as dollars with two decimals and a period, without depending on the locale.
      *
      * Parameters:
      *
-     *    cents - Importe en centavos; puede ser negativo.
+     *    cents - Amount in cents; may be negative.
      *
      * Returns:
      *
-     *    Texto como {@code USD 12.34}.
+     *    Text like {@code USD 12.34}.
      */
     static String usd(long cents) {
         long abs = Math.abs(cents);

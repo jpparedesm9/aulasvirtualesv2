@@ -33,10 +33,10 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: BankService
  *
- * Banco de preguntas del curso (spec §4 y §10): categorías de un nivel, preguntas de los nueve tipos con versión, archivo en vez de
- * borrado si un cuestionario la usa, imágenes y copia desde otro curso. Todo pide {@code course:update} ({@link QuizAccess}: 403; curso
- * inexistente, 404) y las escrituras, además, que el curso no sea de solo lectura (409 {@code COURSE_READ_ONLY}). La validación
- * responde 422 {@code VALIDATION} con {@code errors:[{field, reason}]} y no escribe nada.
+ * Question bank of the course (spec §4 and §10): single-level categories, questions of the nine types with versioning, archiving
+ * instead of deletion if a quiz uses the question, images and copying from another course. Everything requires {@code course:update}
+ * ({@link QuizAccess}: 403; nonexistent course, 404) and writes additionally require that the course is not read-only
+ * (409 {@code COURSE_READ_ONLY}). Validation responds 422 {@code VALIDATION} with {@code errors:[{field, reason}]} and writes nothing.
  */
 @Service
 public class BankService {
@@ -47,23 +47,23 @@ public class BankService {
     static final int MAX_CATEGORY_NAME = 100;
     static final int MAX_SEARCH = 255;
     static final int PAGE_SIZE = 50;
-    /** Tope de preguntas de una copia: el mismo de una importación. */
+    /** Cap on the questions of a copy: the same as an import. */
     static final int MAX_COPY = 2000;
     static final BigDecimal MAX_POINTS = new BigDecimal("100");
 
-    // ------------------------------------------------------------------ entradas y vistas
+    // ------------------------------------------------------------------ inputs and views
 
-    /** Categoría nueva o editada; en la edición, los nulos no cambian. */
+    /** New or edited category; when editing, nulls do not change. */
     public record CategorySpec(String name, Integer position) { }
 
     /**
-     * Pregunta nueva o editada (se reemplaza entera). {@code categoryId} nulo: al crear, la categoría por omisión del curso; al editar,
-     * la actual. {@code defaultPoints} nulo: 1 (0 en DESCRIPTION). {@code images}: ids de assets {@code QUIZ_IMAGE}, en orden.
+     * New or edited question (replaced as a whole). Null {@code categoryId}: when creating, the course's default category; when editing,
+     * the current one. Null {@code defaultPoints}: 1 (0 for DESCRIPTION). {@code images}: ids of {@code QUIZ_IMAGE} assets, in order.
      */
     public record QuestionSpec(String type, UUID categoryId, String name, String textMd, List<UUID> images, BigDecimal defaultPoints,
                                String generalFeedbackMd, JsonNode data) { }
 
-    /** Copia desde otro curso: preguntas sueltas y/o categorías enteras, a una categoría de este curso (nula: la por omisión). */
+    /** Copy from another course: individual questions and/or whole categories, into a category of this course (null: the default one). */
     public record CopySpec(UUID fromCourseId, List<UUID> questionIds, List<UUID> categoryIds, UUID targetCategoryId) { }
 
     public record CategoryView(UUID id, String name, int position, int questionCount) { }
@@ -75,14 +75,14 @@ public class BankService {
 
     public record Image(UUID assetId, String url) { }
 
-    /** Un cuestionario con intentos que usa la pregunta (aviso del editor, spec §4). */
+    /** A quiz with attempts that uses the question (editor warning, spec §4). */
     public record QuizUse(UUID itemId, String title) { }
 
     public record QuestionView(UUID id, UUID categoryId, QuestionType type, String name, String textMd, List<Image> images,
                                BigDecimal defaultPoints, String generalFeedbackMd, QuestionData data, int version, String origin,
                                Instant archivedAt, Instant createdAt, Instant updatedAt, List<QuizUse> usedInQuizzesWithAttempts) { }
 
-    /** Resultado de borrar: {@code archived} si un cuestionario la usaba y se archivó en vez de borrarse. */
+    /** Result of deleting: {@code archived} if a quiz was using it and it was archived instead of deleted. */
     public record Deleted(boolean archived) { }
 
     public record Copied(int copied) { }
@@ -103,9 +103,9 @@ public class BankService {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    // ------------------------------------------------------------------ categorías
+    // ------------------------------------------------------------------ categories
 
-    /** Las categorías con su número de preguntas activas. La primera vez crea «General» (si el curso admite escrituras). */
+    /** The categories with their number of active questions. The first time it creates «General» (if the course accepts writes). */
     @Transactional
     public List<CategoryView> categories(UUID courseId) {
         QuizAccess.Ctx ctx = access.requireEdit(courseId);
@@ -117,7 +117,7 @@ public class BankService {
     public CategoryView createCategory(UUID courseId, CategorySpec spec) {
         access.requireEdit(courseId).course().requireWritable();
         String name = categoryName(spec == null ? null : spec.name());
-        store.ensureGeneral(courseId);       // todo banco empieza con «General», también si lo primero es crear otra categoría
+        store.ensureGeneral(courseId);       // every bank starts with «General», also if the first thing is creating another category
         if (store.categoryNameTaken(courseId, name, null)) throw invalid("name", "taken");
         UUID id = UUID.randomUUID();
         try {
@@ -146,8 +146,8 @@ public class BankService {
     }
 
     /**
-     * Solo una categoría vacía: con preguntas activas, o archivadas que aún usa un cuestionario, 422 {@code reason=notEmpty}; si la
-     * usa una casilla al azar, 422 {@code reason=inUse}. Sus preguntas archivadas sin uso se borran con ella.
+     * Only an empty category: with active questions, or archived ones still used by a quiz, 422 {@code reason=notEmpty}; if a random
+     * slot uses it, 422 {@code reason=inUse}. Its unused archived questions are deleted along with it.
      */
     @Transactional
     public void deleteCategory(UUID courseId, UUID categoryId) {
@@ -159,9 +159,9 @@ public class BankService {
         images.deleteUnreferenced(store.deleteCategory(categoryId));
     }
 
-    // ------------------------------------------------------------------ preguntas
+    // ------------------------------------------------------------------ questions
 
-    /** Preguntas activas del curso de 50 en 50, por nombre; filtros opcionales por categoría, tipo y texto. Cursor inválido ⇒ 422. */
+    /** Active questions of the course 50 at a time, by name; optional filters by category, type and text. Invalid cursor ⇒ 422. */
     @Transactional(readOnly = true)
     public QuestionPage list(UUID courseId, UUID categoryId, String type, String text, String cursor) {
         access.requireEdit(courseId);
@@ -178,7 +178,7 @@ public class BankService {
         return new QuestionPage(page.stream().map(l -> summary(l.question())).toList(), next);
     }
 
-    /** La pregunta del curso, también archivada (los cuestionarios que la usan la siguen mostrando); 404 si no es de este curso. */
+    /** The course's question, also if archived (the quizzes that use it keep showing it); 404 if it is not from this course. */
     @Transactional(readOnly = true)
     public QuestionView get(UUID courseId, UUID questionId) {
         access.requireEdit(courseId);
@@ -195,8 +195,8 @@ public class BankService {
     }
 
     /**
-     * Reemplaza la pregunta activa y sube su versión; no cambia de tipo (422 {@code type=immutable}). Con {@code asNew}, la original
-     * no se toca y se crea una pregunta nueva (versión 1) con lo enviado. Las imágenes que deja de usar se borran.
+     * Replaces the active question and bumps its version; the type does not change (422 {@code type=immutable}). With {@code asNew},
+     * the original is left untouched and a new question (version 1) is created with what was sent. Images it stops using are deleted.
      */
     @Transactional
     public QuestionView update(UUID courseId, UUID questionId, QuestionSpec spec, boolean asNew) {
@@ -217,7 +217,7 @@ public class BankService {
         return get(courseId, questionId);
     }
 
-    /** Si alguna casilla o intento la usa, se archiva (deja el banco, sigue en los cuestionarios); si no, se borra con sus imágenes. */
+    /** If any slot or attempt uses it, it is archived (leaves the bank, stays in the quizzes); otherwise it is deleted with its images. */
     @Transactional
     public Deleted delete(UUID courseId, UUID questionId) {
         access.requireEdit(courseId).course().requireWritable();
@@ -232,16 +232,16 @@ public class BankService {
         return new Deleted(false);
     }
 
-    // ------------------------------------------------------------------ imágenes
+    // ------------------------------------------------------------------ images
 
-    /** Ticket de subida de una imagen de pregunta ({@code QUIZ_IMAGE}, privada, en la cuota de archivos). */
+    /** Upload ticket for a question image ({@code QUIZ_IMAGE}, private, counted in the file quota). */
     public UploadTicket requestImageUpload(UUID courseId, String filename, String contentType, long sizeBytes) {
         QuizAccess.Ctx ctx = access.requireEdit(courseId);
         ctx.course().requireWritable();
         return images.requestUpload(ctx.userId(), filename, contentType, sizeBytes);
     }
 
-    /** Cierra la subida; solo quien la pidió (si no, 404). Sin transacción propia: el almacenamiento hace el HEAD fuera de ella. */
+    /** Completes the upload; only whoever requested it (otherwise 404). No transaction of its own: storage does the HEAD outside it. */
     public Image completeImage(UUID courseId, UUID assetId) {
         QuizAccess.Ctx ctx = access.requireEdit(courseId);
         ctx.course().requireWritable();
@@ -249,9 +249,9 @@ public class BankService {
         return new Image(done.assetId(), done.url());
     }
 
-    // ------------------------------------------------------------------ copia
+    // ------------------------------------------------------------------ copy
 
-    /** Los demás cursos de la institución donde quien llama tiene {@code course:update}, por nombre. */
+    /** The other courses of the institution where the caller has {@code course:update}, by name. */
     @Transactional(readOnly = true)
     public List<CourseOption> copySources(UUID courseId) {
         QuizAccess.Ctx ctx = access.requireEdit(courseId);
@@ -262,10 +262,10 @@ public class BankService {
     private record CopyPlan(UUID me, UUID target, List<Question> questions) { }
 
     /**
-     * Copia preguntas activas de otro curso (donde quien llama también necesita {@code course:update}: 403; curso inexistente, 404) a
-     * una categoría de este, con {@code origin=COPY}, versión 1 y una copia propia de cada imagen. En tres pasos: validar (una
-     * transacción), copiar las imágenes en S3 (fuera de transacción) y escribir las preguntas (otra); si la escritura falla, las
-     * imágenes copiadas se descartan.
+     * Copies active questions from another course (where the caller also needs {@code course:update}: 403; nonexistent course, 404)
+     * into a category of this one, with {@code origin=COPY}, version 1 and its own copy of each image. In three steps: validate (one
+     * transaction), copy the images in S3 (outside a transaction) and write the questions (another); if the write fails, the copied
+     * images are discarded.
      */
     public Copied copy(UUID courseId, CopySpec spec) {
         CopyPlan plan = tx.execute(s -> plan(courseId, spec));
@@ -315,12 +315,12 @@ public class BankService {
                 .orElseThrow(() -> invalid("targetCategoryId", "invalid"));
     }
 
-    // ------------------------------------------------------------------ validación
+    // ------------------------------------------------------------------ validation
 
     /**
-     * La pregunta lista para guardar, o 422 con todos los campos inválidos. {@code current}: la pregunta que se edita (nula al crear);
-     * fija el tipo (salvo al guardar como nueva, que pasa {@code origin=MANUAL} con otro id), la categoría por omisión y las imágenes
-     * que ya tenía.
+     * The question ready to save, or 422 with all the invalid fields. {@code current}: the question being edited (null when creating);
+     * it fixes the type (except when saving as new, which passes {@code origin=MANUAL} with another id), the default category and the
+     * images it already had.
      */
     private Question validated(UUID courseId, UUID id, QuestionSpec spec, Question current, UUID me, String origin) {
         if (spec == null) throw invalid("type", "required");
@@ -368,9 +368,9 @@ public class BankService {
     }
 
     /**
-     * Reglas del contenido de una pregunta, sin categoría ni imágenes: las mismas al crearla a mano y al importarla (Tarea 6). Recibe
-     * los textos ya recortados ({@code feedbackMd} nulo si está en blanco); {@code type} nulo omite el puntaje y el {@code data};
-     * {@code points} nulo es el valor por omisión ({@link #defaultPoints}), que siempre vale.
+     * Content rules of a question, without category or images: the same when creating it by hand and when importing it (Task 6).
+     * Receives the already trimmed texts (null {@code feedbackMd} if blank); a null {@code type} skips the points and the {@code data};
+     * null {@code points} is the default value ({@link #defaultPoints}), which is always valid.
      */
     public static List<FieldError> contentErrors(QuestionType type, String name, String textMd, String feedbackMd, BigDecimal points,
                                                  QuestionData data) {
@@ -383,12 +383,12 @@ public class BankService {
         return errors;
     }
 
-    /** Puntaje por omisión: 0 en DESCRIPTION (no puntúa), 1 en el resto. */
+    /** Default points: 0 for DESCRIPTION (not scored), 1 for the rest. */
     public static BigDecimal defaultPoints(QuestionType type) {
         return type == QuestionType.DESCRIPTION ? BigDecimal.ZERO : BigDecimal.ONE;
     }
 
-    /** DESCRIPTION no puntúa (0); el resto, en (0, 100] con a lo más dos decimales. */
+    /** DESCRIPTION is not scored (0); the rest, in (0, 100] with at most two decimals. */
     private static boolean pointsValid(QuestionType type, BigDecimal raw) {
         if (type == QuestionType.DESCRIPTION) return raw.signum() == 0;
         return raw.signum() > 0 && raw.compareTo(MAX_POINTS) <= 0 && raw.stripTrailingZeros().scale() <= 2;
@@ -400,7 +400,7 @@ public class BankService {
         return name;
     }
 
-    /** La categoría por omisión del curso; si no hay ninguna, crea «General». */
+    /** The course's default category; if there is none, creates «General». */
     private UUID defaultCategory(UUID courseId) {
         store.ensureGeneral(courseId);
         return store.defaultCategory(courseId).orElseThrow();
@@ -418,7 +418,7 @@ public class BankService {
         }
     }
 
-    // ------------------------------------------------------------------ vistas
+    // ------------------------------------------------------------------ views
 
     private QuestionView view(Question q) {
         List<Image> imgs = images.views(q.images()).stream().map(i -> new Image(i.assetId(), i.url())).toList();
@@ -435,7 +435,7 @@ public class BankService {
         return new CategoryView(c.id(), c.name(), c.position(), c.questionCount());
     }
 
-    // ------------------------------------------------------------------ errores
+    // ------------------------------------------------------------------ errors
 
     private static DomainException invalid(String field, String reason) {
         return invalid(List.of(new FieldError(field, reason)));
@@ -448,7 +448,7 @@ public class BankService {
 
     private static DomainException notFound() { return new DomainException(ErrorCode.NOT_FOUND); }
 
-    /** Cursor opaco (base64url) de la posición en el listado: {@code nombre en minúsculas|id}; cualquier otra entrada ⇒ 422. */
+    /** Opaque cursor (base64url) of the position in the listing: {@code lowercase name|id}; any other input ⇒ 422. */
     record Cursor(String key, UUID id) {
 
         String encode() {

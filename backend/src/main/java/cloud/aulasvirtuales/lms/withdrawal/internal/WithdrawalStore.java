@@ -18,9 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: WithdrawalStore
  *
- * Solicitudes de retiro ({@code withdrawal}) e historial ({@code withdrawal_event}); tablas globales sin RLS. El destino cifrado nunca
- * viaja en {@link Withdrawal}: solo {@link #destinationOf} lo devuelve, para que el portal lo descifre. Las transiciones son
- * condicionadas (devuelven {@code false} si el estado ya no era el esperado) y se llaman bajo {@link #lockTenant}.
+ * Withdrawal requests ({@code withdrawal}) and history ({@code withdrawal_event}); global tables without RLS. The encrypted destination
+ * never travels in {@link Withdrawal}: only {@link #destinationOf} returns it, so that the portal decrypts it. Transitions are conditional
+ * (they return {@code false} if the state was no longer the expected one) and are called under {@link #lockTenant}.
  */
 @Component
 public class WithdrawalStore {
@@ -60,7 +60,7 @@ public class WithdrawalStore {
     /**
      * Function: lockTenant
      *
-     * Serializa toda escritura de retiros de la institución hasta el fin de la transacción. Primer y único bloqueo de C.
+     * Serializes every withdrawal write of the institution until the end of the transaction. C's first and only lock.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockTenant(UUID tenantId) {
@@ -98,7 +98,7 @@ public class WithdrawalStore {
     /**
      * Function: page
      *
-     * Cola del portal: las abiertas de la más antigua a la más nueva (orden de atención); el resto, de la más nueva a la más antigua.
+     * Portal queue: the open ones from oldest to newest (order of attention); the rest, from newest to oldest.
      */
     @Transactional(readOnly = true)
     public List<Withdrawal> page(WithdrawalStatus status, UUID tenantId, int page, int size) {
@@ -119,7 +119,7 @@ public class WithdrawalStore {
     /**
      * Function: requestTimesSince
      *
-     * Instantes de las solicitudes de la institución desde {@code since}, de la más antigua a la más nueva (límite por institución, R12).
+     * Instants of the institution's requests since {@code since}, from oldest to newest (per-institution limit, R12).
      */
     @Transactional(readOnly = true)
     public List<Instant> requestTimesSince(UUID tenantId, Instant since) {

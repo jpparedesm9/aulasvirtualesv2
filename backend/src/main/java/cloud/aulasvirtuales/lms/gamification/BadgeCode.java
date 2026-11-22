@@ -3,14 +3,14 @@ package cloud.aulasvirtuales.lms.gamification;
 /**
  * Enum: BadgeCode
  *
- * Catálogo fijo de insignias (spec §2 G3), en el orden en que se muestran. El nombre de cada una se traduce con la clave
- * {@code gamification.badge.<CÓDIGO>.name}; el código es el valor que guarda {@code badge_award.badge_code}.
+ * Fixed catalog of badges (spec §2 G3), in the order in which they are shown. Each one's name is translated with the key
+ * {@code gamification.badge.<CODE>.name}; the code is the value stored in {@code badge_award.badge_code}.
  */
 public enum BadgeCode {
-    /** Primer mensaje del estudiante en una actividad del foro. */
+    /** The student's first message in a forum activity. */
     FIRST_PARTICIPATION,
-    /** Primer mensaje a tiempo en 5 actividades con fecha de entrega. */
+    /** First on-time message in 5 activities with a due date. */
     ON_TIME_5,
-    /** Primera respuesta suya aceptada por otra persona. */
+    /** First reply of theirs accepted by someone else. */
     ACCEPTED_ANSWER
 }

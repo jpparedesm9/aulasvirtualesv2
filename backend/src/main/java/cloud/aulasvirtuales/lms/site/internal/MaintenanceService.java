@@ -34,10 +34,10 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: MaintenanceService
  *
- * Modo mantenimiento por institución (spec §6). Regla única:
+ * Per-institution maintenance mode (spec §6). Single rule:
  * {@code active = platformHold || (enabled && (startsAt==null || now>=startsAt) && (endsAt==null || now<endsAt))}.
- * La caché guarda la configuración (no el resultado), de modo que el inicio y el fin de la ventana se aplican sin esperar a la
- * caducidad; cada escritura la invalida tras confirmar la transacción.
+ * The cache stores the configuration (not the result), so that the start and end of the window apply without waiting for
+ * expiry; every write invalidates it after the transaction commits.
  */
 @Service
 public class MaintenanceService implements SiteMaintenance {
@@ -50,7 +50,7 @@ public class MaintenanceService implements SiteMaintenance {
     /**
      * Class: Settings
      *
-     * Ajustes tal como los ve la administración.
+     * Settings as the administration sees them.
      */
     public record Settings(boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt,
                            boolean showEndsAt, boolean platformHold, String platformHoldMessage, boolean active) { }
@@ -58,29 +58,29 @@ public class MaintenanceService implements SiteMaintenance {
     /**
      * Class: Update
      *
-     * Cuerpo de la actualización de la institución.
+     * Body of the institution's update.
      */
     public record Update(boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt, boolean showEndsAt) { }
 
     /**
      * Class: PublicState
      *
-     * Estado público resuelto para un idioma; {@code window} permite recalcular {@code active} con otro reloj.
+     * Public state resolved for a language; {@code window} lets {@code active} be recomputed with another clock.
      */
     public record PublicState(boolean active, String title, String message, Instant endsAt, Window window) { }
 
     /**
      * Class: Window
      *
-     * Ventana cruda: {@code active = hold || (enabled && (startsAt==null || now>=startsAt) && (endsAt==null || now<endsAt))}. Solo dice si hay
-     * mantenimiento programado (las fechas van nulas cuando la institución lo tiene apagado); no lleva textos ni datos de quién lo cambió.
+     * Raw window: {@code active = hold || (enabled && (startsAt==null || now>=startsAt) && (endsAt==null || now<endsAt))}. It only says whether there is
+     * scheduled maintenance (the dates are null when the institution has it turned off); it carries no texts or data about who changed it.
      */
     public record Window(boolean hold, boolean enabled, Instant startsAt, Instant endsAt) { }
 
     /**
      * Class: Snapshot
      *
-     * Copia inmutable de la fila (lo que se cachea).
+     * Immutable copy of the row (what is cached).
      */
     record Snapshot(boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt,
                     boolean showEndsAt, boolean hold, String holdMessage, String defaultLocale) {
@@ -110,12 +110,12 @@ public class MaintenanceService implements SiteMaintenance {
         this.clock = clock;
     }
 
-    // ------------------------------------------------------------------ estado
+    // ------------------------------------------------------------------ state
 
     /**
      * Function: state
      *
-     * Estado en {@code now} leyendo la base (sin caché), en el idioma por defecto de la institución.
+     * State at {@code now} reading the database (no cache), in the institution's default language.
      */
     public SiteMaintenanceState state(UUID tenantId, Instant now) {
         return render(load(tenantId), now, null);
@@ -124,7 +124,7 @@ public class MaintenanceService implements SiteMaintenance {
     /**
      * Function: stateCached
      *
-     * Estado actual con la configuración cacheada 5 s; se refresca al escribir con {@link #invalidate}.
+     * Current state with the configuration cached for 5 s; it is refreshed on write with {@link #invalidate}.
      */
     public SiteMaintenanceState stateCached(UUID tenantId) {
         return render(snapshot(tenantId), clock.instant(), null);
@@ -133,7 +133,7 @@ public class MaintenanceService implements SiteMaintenance {
     /**
      * Function: stateCached
      *
-     * Como {@link #stateCached(UUID)} pero con los textos en el idioma pedido ({@code null}: el de la institución).
+     * Like {@link #stateCached(UUID)} but with the texts in the requested language ({@code null}: the institution's).
      */
     public SiteMaintenanceState stateCached(UUID tenantId, String language) {
         return render(snapshot(tenantId), clock.instant(), language);
@@ -142,7 +142,7 @@ public class MaintenanceService implements SiteMaintenance {
     /**
      * Function: isActive
      *
-     * Chequeo barato para el camino caliente: solo la regla sobre la configuración cacheada, sin resolver textos ni idiomas.
+     * Cheap check for the hot path: only the rule over the cached configuration, without resolving texts or languages.
      */
     public boolean isActive(UUID tenantId) {
         return snapshot(tenantId).active(clock.instant());
@@ -156,8 +156,8 @@ public class MaintenanceService implements SiteMaintenance {
     /**
      * Function: publicState
      *
-     * Estado público de la institución actual para el idioma pedido (respaldo: el idioma por defecto). Sin institución (host de
-     * plataforma o sin contexto) no hay mantenimiento que mostrar: devuelve el estado inactivo en lugar de fallar.
+     * Public state of the current institution for the requested language (fallback: the default language). Without an institution (platform
+     * host or no context) there is no maintenance to show: it returns the inactive state instead of failing.
      */
     public PublicState publicState(Locale locale) {
         UUID tenantId = TenantContext.current().filter(id -> !id.equals(TenantContext.PLATFORM)).orElse(null);
@@ -167,7 +167,7 @@ public class MaintenanceService implements SiteMaintenance {
         return new PublicState(st.active(), st.title(), st.message(), st.active() && st.showEndsAt() ? st.endsAt() : null, w);
     }
 
-    // ------------------------------------------------------------------ administración de la institución
+    // ------------------------------------------------------------------ institution administration
 
     @Transactional(readOnly = true)
     public Settings current() {
@@ -178,9 +178,9 @@ public class MaintenanceService implements SiteMaintenance {
     /**
      * Function: update
      *
-     * Guarda la configuración de mantenimiento de la institución actual. Los textos (título y mensaje) se validan por idioma
-     * soportado; al activarlo, título y mensaje en el idioma por defecto son obligatorios, y {@code endsAt} debe ser posterior a
-     * {@code startsAt}. La caché se invalida tras confirmar la transacción.
+     * Saves the current institution's maintenance configuration. The texts (title and message) are validated per supported
+     * language; when enabling it, title and message in the default language are required, and {@code endsAt} must be after
+     * {@code startsAt}. The cache is invalidated after the transaction commits.
      */
     @Transactional
     public Settings update(Update u, UUID actor) {
@@ -203,7 +203,7 @@ public class MaintenanceService implements SiteMaintenance {
         return settings(snapshot(m));
     }
 
-    // ------------------------------------------------------------------ retención de plataforma
+    // ------------------------------------------------------------------ platform hold
 
     @Transactional(readOnly = true)
     public HoldState hold() {
@@ -216,8 +216,8 @@ public class MaintenanceService implements SiteMaintenance {
     /**
      * Function: setHold
      *
-     * Activa o libera la retención de plataforma (mantenimiento impuesto desde la plataforma, que no depende de la ventana de la
-     * institución). El mensaje opcional se recorta, admite como máximo {@code MAX_MESSAGE} caracteres y se valida como Markdown.
+     * Turns the platform hold on or off (maintenance imposed from the platform, which does not depend on the institution's
+     * window). The optional message is trimmed, admits at most {@code MAX_MESSAGE} characters and is validated as Markdown.
      */
     @Transactional
     public HoldState setHold(boolean hold, String message) {
@@ -228,12 +228,12 @@ public class MaintenanceService implements SiteMaintenance {
             checkMarkdown("message", text);
         }
         SiteMaintenanceEntity m = row(id);
-        m.setPlatformHold(hold, text, null);   // updated_by referencia app_user: el administrador de plataforma queda en la auditoría
+        m.setPlatformHold(hold, text, null);   // updated_by references app_user: the platform administrator is left in the audit
         invalidateAfterCommit(id);
         return new HoldState(m.isPlatformHold(), m.getPlatformHoldMessage());
     }
 
-    // ------------------------------------------------------------------ interno
+    // ------------------------------------------------------------------ internal
 
     private Snapshot snapshot(UUID tenantId) {
         Snapshot s = cache.getIfPresent(tenantId);
@@ -267,7 +267,7 @@ public class MaintenanceService implements SiteMaintenance {
             Map<String, String> m = mapper.readValue(json, TEXTS);
             return m == null ? Map.of() : m;
         } catch (RuntimeException e) {
-            return Map.of();        // un valor corrupto no debe tumbar la institución: se trata como sin texto
+            return Map.of();        // a corrupt value must not bring the institution down: it is treated as no text
         }
     }
 
@@ -277,10 +277,10 @@ public class MaintenanceService implements SiteMaintenance {
     }
 
     /**
-     * Textos en el idioma pedido (si hay), si no en el por defecto de la institución; nunca nulos cuando está activo.
-     * Durante una retención de plataforma con mensaje, el público ve el título neutro y ese mensaje (la plataforma fija el motivo,
-     * spec §5): los textos que la institución dejó guardados no lo tapan. El fin ({@code endsAt}) solo sale de la ventana propia de la
-     * institución cuando está activa, sin retención y con el fin en el futuro; si no, es nulo ({@code Retry-After} por defecto).
+     * Texts in the requested language (if any), otherwise in the institution's default; never null when active.
+     * During a platform hold with a message, the public sees the neutral title and that message (the platform sets the reason,
+     * spec §5): the texts the institution left stored do not cover it. The end ({@code endsAt}) only comes from the institution's own window
+     * when it is active, without a hold and with the end in the future; otherwise, it is null ({@code Retry-After} by default).
      */
     private SiteMaintenanceState render(Snapshot s, Instant now, String language) {
         boolean active = s.active(now);
@@ -329,7 +329,7 @@ public class MaintenanceService implements SiteMaintenance {
         return repo.lockById(id).orElseThrow(() -> new DomainException(ErrorCode.INTERNAL_ERROR));
     }
 
-    /** Invalida ahora y otra vez al confirmar: una lectura concurrente antes del commit no deja el valor viejo en la caché. */
+    /** Invalidates now and again on commit: a concurrent read before the commit does not leave the old value in the cache. */
     private void invalidateAfterCommit(UUID id) {
         cache.invalidate(id);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

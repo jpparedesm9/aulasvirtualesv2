@@ -6,15 +6,15 @@ import java.util.UUID;
 /**
  * Class: UserAccount
  *
- * Vista inmutable de una cuenta de usuario (nunca expone el hash de la contraseña).
+ * Immutable view of a user account (never exposes the password hash).
  *
  * Parameters:
  *
- *    lastLoginAt - Último inicio de sesión; {@code null} = nunca ha entrado.
- *    nationalId  - Cédula o documento de identidad; {@code null} = no registrado.
- *    hasPassword - {@code false} en las cuentas creadas sin contraseña (carga masiva) hasta que la persona elige la suya.
- *    locked      - true si está bloqueada ahora por demasiados intentos fallidos.
- *    authMethod  - Método con el que se autentica la cuenta; {@code LOCAL} usa contraseña.
+ *    lastLoginAt - Last sign-in; {@code null} = has never signed in.
+ *    nationalId  - National ID or identity document; {@code null} = not recorded.
+ *    hasPassword - {@code false} for accounts created without a password (bulk upload) until the person chooses theirs.
+ *    locked      - true if it is currently locked due to too many failed attempts.
+ *    authMethod  - Method the account authenticates with; {@code LOCAL} uses a password.
  */
 public record UserAccount(UUID id, UUID tenantId, String username, String email, String displayName,
                           UserStatusView status, String locale, String timezone, String authMethod, boolean locked,
@@ -22,9 +22,9 @@ public record UserAccount(UUID id, UUID tenantId, String username, String email,
     /**
      * Enum: UserStatusView
      *
-     * - PENDING: alta pública sin confirmar; no puede iniciar sesión.
-     * - ACTIVE: puede iniciar sesión.
-     * - SUSPENDED: deshabilitada.
+     * - PENDING: unconfirmed public sign-up; cannot sign in.
+     * - ACTIVE: can sign in.
+     * - SUSPENDED: disabled.
      */
     public enum UserStatusView { PENDING, ACTIVE, SUSPENDED }
 }

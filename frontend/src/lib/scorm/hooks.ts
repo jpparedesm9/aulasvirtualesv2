@@ -5,18 +5,18 @@ import type { CreateScormInput, LaunchView, PersonDetail, PersonPage, ResultFilt
 
 export { scormAvailabilityKey, useScormAvailability } from './availability';
 
-/** Todo lo de una actividad (configuración, paquetes, vista del estudiante, resultados): invalidarla lo refresca entero. */
+/** Everything of an activity (configuration, packages, student view, results): invalidating it refreshes it all. */
 /**
  * File: scorm/hooks.ts
  *
- * Hooks de TanStack Query de las actividades SCORM: configuración y paquete (personal), vista del estudiante, lanzamiento del reproductor y
- * resultados.
+ * TanStack Query hooks of the SCORM activities: configuration and package (staff), student view, player launch and
+ * results.
  */
 
 /**
  * Function: scormKey
  *
- * Raíz de la caché de una actividad SCORM.
+ * Cache root of a SCORM activity.
  */
 export const scormKey = (courseId: string, itemId: string) => ['scorm', courseId, itemId] as const;
 export const scormStaffKey = (courseId: string, itemId: string) => [...scormKey(courseId, itemId), 'staff'] as const;
@@ -24,10 +24,10 @@ export const scormMeKey = (courseId: string, itemId: string) => [...scormKey(cou
 export const scormResultsKey = (courseId: string, itemId: string) => [...scormKey(courseId, itemId), 'results'] as const;
 const peopleKey = (courseId: string, itemId: string) => [...scormResultsKey(courseId, itemId), 'people'] as const;
 
-/** Cada cuánto se relee el estado de un paquete mientras se procesa. */
+/** How often a package's status is re-read while it is being processed. */
 export const PROCESSING_POLL_MS = 3_000;
 
-/** Crea la actividad: refresca el material del curso (el ítem nuevo). */
+/** Creates the activity: refreshes the course material (the new item). */
 export function useCreateScorm(courseId: string) {
   const qc = useQueryClient();
   return useMutation<ScormCreated, Error, { sectionId: string; input: CreateScormInput }>({
@@ -41,7 +41,7 @@ const processing = (a: ScormActivity | undefined) => a?.current?.status === 'PRO
 /**
  * Function: useScormStaff
  *
- * La actividad para el personal. Se relee cada <PROCESSING_POLL_MS> mientras un paquete (vigente o reemplazo) está `PROCESSING`.
+ * The activity for the staff. It is re-read every <PROCESSING_POLL_MS> while a package (current or replacement) is `PROCESSING`.
  */
 export function useScormStaff(courseId: string, itemId: string, enabled = true) {
   return useQuery<ScormActivity>({
@@ -50,7 +50,7 @@ export function useScormStaff(courseId: string, itemId: string, enabled = true) 
   });
 }
 
-/** `PATCH` de la configuración; el título también cambia el material. */
+/** `PATCH` of the configuration; the title also changes the material. */
 export function useSaveScorm(courseId: string, itemId: string) {
   const qc = useQueryClient();
   return useMutation<ScormActivity, Error, ScormPatch>({
@@ -62,51 +62,51 @@ export function useSaveScorm(courseId: string, itemId: string) {
   });
 }
 
-/** Un paquete recién subido (vigente o reemplazo): se relee la actividad para verlo `PROCESSING`. */
+/** A newly uploaded package (current or replacement): the activity is re-read to see it `PROCESSING`. */
 export function useRefreshScormStaff(courseId: string, itemId: string) {
   const qc = useQueryClient();
   return (_pkg?: ScormPackage) => qc.invalidateQueries({ queryKey: scormStaffKey(courseId, itemId) });
 }
 
 /**
- * La vista del estudiante. Se lee de nuevo cada vez que se monta (`refetchOnMount: 'always'`): al volver del reproductor las fechas,
- * los intentos y la nota cambiaron, y una copia vieja ofrecería «Comenzar» sobre un intento ya empezado.
+ * The student's view. It is read again every time it mounts (`refetchOnMount: 'always'`): on returning from the player the dates,
+ * the attempts and the grade changed, and an old copy would offer «Comenzar» on an attempt already started.
  */
 export function useScormMe(courseId: string, itemId: string, enabled = true) {
   return useQuery<ScormMe>({ queryKey: scormMeKey(courseId, itemId), queryFn: () => scormApi.me(courseId, itemId), enabled, refetchOnMount: 'always' });
 }
 
-// ---- reproductor
+// ---- player
 
 /**
  * Function: scormLaunchKey
  *
- * Aparte de <scormKey> a propósito: invalidar la actividad no debe relanzar (y recargar) el contenido abierto.
+ * Separate from <scormKey> on purpose: invalidating the activity must not relaunch (and reload) the open content.
  */
 export const scormLaunchKey = (courseId: string, itemId: string) => ['scorm-launch', courseId, itemId] as const;
 
 /**
  * Interface: LaunchOptions
  *
- * Ganchos del lanzamiento de <useScormLaunch>.
+ * Hooks of the <useScormLaunch> launch.
  */
 export interface LaunchOptions {
   /**
-   * Se lee en **cada** lanzamiento (no forma parte de la clave): «nuevo intento» vale solo para el primer lanzamiento que sale bien. Si se
-   * repitiera (recargar, «Reintentar» con el token vencido) y el último intento ya estuviera terminado, el servidor crearía otro.
+   * It is read on **every** launch (it is not part of the key): «new attempt» applies only to the first launch that succeeds. If it
+   * were repeated (reload, «Reintentar» with an expired token) and the last attempt were already finished, the server would create another.
    */
   newAttempt?: () => boolean;
-  /** Corre antes de cada lanzamiento (las copias locales pendientes se envían antes, R7). */
+  /** Runs before each launch (pending local copies are sent first, R7). */
   prepare?: () => Promise<void>;
-  /** Tras cada lanzamiento que sale bien, con lo que se pidió. */
+  /** After each launch that succeeds, with what was requested. */
   launched?: (view: LaunchView, asked: { newAttempt: boolean }) => void;
 }
 
 /**
  * Function: useScormLaunch
  *
- * El lanzamiento del reproductor, pedido **en cada montaje** (`refetchOnMount: 'always'`, sin caché tras desmontar): el token y el estado
- * cambian. Nunca se relanza solo (foco, red): relanzar recarga el contenido. Usar solo con `isFetchedAfterMount`.
+ * The player launch, requested **on every mount** (`refetchOnMount: 'always'`, no cache after unmounting): the token and the status
+ * change. It is never relaunched on its own (focus, network): relaunching reloads the content. Use only with `isFetchedAfterMount`.
  */
 export function useScormLaunch(courseId: string, itemId: string, { newAttempt, prepare, launched }: LaunchOptions = {}) {
   return useQuery<LaunchView>({
@@ -122,9 +122,9 @@ export function useScormLaunch(courseId: string, itemId: string, { newAttempt, p
   });
 }
 
-// ---- resultados del personal
+// ---- staff results
 
-/** La tabla de personas, de 50 en 50 por cursor; cambiar el filtro empieza de nuevo. */
+/** The people table, 50 at a time by cursor; changing the filter starts over. */
 export function useScormResults(courseId: string, itemId: string, filter: ResultFilter, enabled = true) {
   return useInfiniteQuery<PersonPage, Error, { pages: PersonPage[]; pageParams: (string | null)[] }, readonly unknown[], string | null>({
     queryKey: [...peopleKey(courseId, itemId), 'list', filter.group ?? 'ALL', filter.state ?? 'ALL'],
@@ -136,14 +136,14 @@ export function useScormResults(courseId: string, itemId: string, filter: Result
   });
 }
 
-/** Los intentos de una persona; `userId` nulo: sin consulta. */
+/** A person's attempts; `userId` null: no query. */
 export function useScormPerson(courseId: string, itemId: string, userId: string | null) {
   return useQuery<PersonDetail>({
     queryKey: [...peopleKey(courseId, itemId), 'one', userId ?? ''], queryFn: () => scormResultsApi.person(courseId, itemId, userId!), enabled: !!userId, refetchOnMount: 'always',
   });
 }
 
-/** Borra todos los intentos de una persona: refresca la tabla, la actividad (su recuento) y la vista del estudiante. */
+/** Deletes all of a person's attempts: refreshes the table, the activity (its count) and the student's view. */
 export function useDeleteScormAttempts(courseId: string, itemId: string) {
   const qc = useQueryClient();
   return useMutation<{ deleted: number }, Error, string>({

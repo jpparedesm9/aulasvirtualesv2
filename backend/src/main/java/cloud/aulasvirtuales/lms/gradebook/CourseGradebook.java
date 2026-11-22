@@ -10,84 +10,84 @@ import java.util.UUID;
 /**
  * Interface: CourseGradebook
  *
- * Nota oficial del curso para otros módulos (certificados): la que ve el estudiante en «Mis notas», calculada solo con lo publicado
- * (ítems manuales publicados y tareas visibles para los estudiantes) y con las fotos de los bloques cerrados mandando (spec frente E §5,
- * §6). Implementa {@code GradebookReader}.
+ * The course's official grade for other modules (certificates): the one the student sees in «Mis notas», computed only from what is
+ * published (published manual items and assignments visible to students) and with the snapshots of closed blocks taking precedence
+ * (spec front E §5, §6). Implements {@code GradebookReader}.
  *
- * No exige usuario autenticado pero sí el {@code TenantContext}; nunca escribe (sirve dentro de una transacción de solo lectura).
+ * It does not require an authenticated user but it does require the {@code TenantContext}; it never writes (usable inside a read-only transaction).
  */
 public interface CourseGradebook {
 
     /**
      * Class: OfficialGrade
      *
-     * Nota oficial de una persona en un curso.
+     * A person's official grade in a course.
      *
      * Parameters:
      *
-     *    ratio               - Nota en 0..1 (puede pasar de 1 con puntos por encima del máximo), con toda la precisión; {@code null} = «sin
-     *                          nota» (nada cuenta todavía), nunca un 0.
-     *    definitive          - No queda nada pendiente que pueda cambiarla.
-     *    pending             - Celdas pendientes que todavía pueden cambiarla.
-     *    ungradedSubmissions - Entregas de tareas sin calificar que cuentan en la nota (fuera de bloques cerrados con foto).
+     *    ratio               - Grade in 0..1 (may exceed 1 with points above the maximum), with full precision; {@code null} = "no
+     *                          grade" (nothing counts yet), never a 0.
+     *    definitive          - Nothing is left pending that could change it.
+     *    pending             - Pending cells that can still change it.
+     *    ungradedSubmissions - Ungraded assignment submissions that count toward the grade (outside closed blocks with a snapshot).
      */
     record OfficialGrade(BigDecimal ratio, boolean definitive, int pending, int ungradedSubmissions) { }
 
     /**
      * Function: official
      *
-     * Nota oficial de cada persona pedida.
+     * Official grade of each requested person.
      *
      * Parameters:
      *
-     *    courseId - Curso.
-     *    userIds  - Personas; todas aparecen en el mapa.
-     *    now      - Instante con el que se decide qué actividades están vivas.
+     *    courseId - Course.
+     *    userIds  - People; all of them appear in the map.
+     *    now      - Instant used to decide which activities are live.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} (404) si el curso no existe en la institución actual.
+     *    DomainException with {@code NOT_FOUND} (404) if the course does not exist in the current institution.
      */
     Map<UUID, OfficialGrade> official(UUID courseId, Collection<UUID> userIds, Instant now);
 
     /**
      * Function: hasGradedItems
      *
-     * Indica si el libro del curso tiene algún ítem que entre en la nota (una actividad calificable o un ítem manual con puntos; no los
-     * cualitativos). Publicado o no: el docente puede activar la aprobación antes de publicarlo. Sin ninguno, nadie tendría nota.
+     * Tells whether the course's gradebook has any item that counts toward the grade (a gradable activity or a manual item with points; not
+     * qualitative ones). Published or not: the teacher may enable approval before publishing it. With none, nobody would have a grade.
      */
     boolean hasGradedItems(UUID courseId, Instant now);
 
     /**
      * Function: exemptActivityItems
      *
-     * Actividades calificables (ids de ítem del curso: tareas y cuestionarios) en las que la persona está exonerada en el libro.
+     * Gradable activities (course item ids: assignments and quizzes) in which the person is exempted in the gradebook.
      */
     Set<UUID> exemptActivityItems(UUID courseId, UUID userId);
 
     /**
      * Function: exemptActivityItems
      *
-     * Como {@link #exemptActivityItems(UUID, UUID)} de varias personas en una consulta: {@code userId -> actividades}; quien no tiene
-     * ninguna exoneración no aparece.
+     * Like {@link #exemptActivityItems(UUID, UUID)} for several people in one query: {@code userId -> activities}; whoever has no
+     * exemption does not appear.
      */
     Map<UUID, Set<UUID>> exemptActivityItems(UUID courseId, Collection<UUID> userIds);
 
     /**
      * Function: missedAtCourseClose
      *
-     * Actividades calificables (ids de ítem del curso) que el cierre del curso dejó «cerradas sin entrega» para cada persona: las celdas
-     * {@code MISSED} de la foto de la raíz, solo mientras el curso (la raíz del libro) está cerrado (Ruling 43: el cierre del curso es
-     * definitivo, la foto manda). La foto de un bloque sola no cuenta (Ruling 34) y con el curso reabierto el mapa está vacío. Quien no
-     * tiene ninguna no aparece.
+     * Gradable activities (course item ids) that the course closure left "closed without submission" for each person: the {@code MISSED}
+     * cells of the root's snapshot, only while the course (the gradebook root) is closed (Ruling 43: the course closure is final, the
+     * snapshot takes precedence). A block's snapshot alone does not count (Ruling 34) and with the course reopened the map is empty.
+     * Whoever has none does not appear.
      */
     Map<UUID, Set<UUID>> missedAtCourseClose(UUID courseId, Collection<UUID> userIds);
 
     /**
      * Function: passingPercent
      *
-     * Nota mínima del curso como porcentaje de su escala (la que rige: la de la institución o la del curso si la cambió), exacta:
-     * {@code 7.00} sobre 10 da {@code 70}. No pasa de 100: una nota mínima propia por encima de la escala vigente no rige.
+     * The course's minimum grade as a percentage of its scale (the one in force: the institution's or the course's if it changed it),
+     * exact: {@code 7.00} out of 10 gives {@code 70}. It does not exceed 100: a custom minimum grade above the current scale does not apply.
      */
     BigDecimal passingPercent(UUID courseId);
 }

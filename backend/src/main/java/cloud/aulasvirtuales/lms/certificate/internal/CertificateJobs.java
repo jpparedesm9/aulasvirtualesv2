@@ -40,22 +40,22 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: CertificateJobs
  *
- * Trabajos del certificado por institución (bajo el {@code TenantContext}, sin usuario): barrido de cierres de actividades, cola de
- * re-evaluación y órdenes en bloque. Cada uno toma el bloqueo asesor {@code certificate-jobs:} seguido del id de la institución, dentro
- * de su transacción, como {@code MaterialJobs}: la instancia que no lo obtiene omite la vuelta.
+ * Per-institution certificate jobs (under the {@code TenantContext}, no user): sweep of activity closes, re-evaluation queue and
+ * bulk orders. Each one takes the advisory lock {@code certificate-jobs:} followed by the institution id, inside
+ * its transaction, like {@code MaterialJobs}: the instance that does not get it skips the round.
  *
- * Emitir y regenerar abren su propia transacción y conexión ({@link IssuanceService}); aquí se llaman con la transacción del trabajo
- * suspendida, para que un fallo de una persona no deje esa transacción marcada para deshacer.
+ * Issuing and regenerating open their own transaction and connection ({@link IssuanceService}); here they are called with the job's
+ * transaction suspended, so that one person's failure does not leave that transaction marked for rollback.
  */
 @Component
 public class CertificateJobs {
 
-    /** Espera tras el primer fallo de la cola; se duplica en cada fallo siguiente hasta {@link #MAX_RETRY_DELAY}. */
+    /** Wait after the queue's first failure; it doubles on each following failure up to {@link #MAX_RETRY_DELAY}. */
     static final Duration FIRST_RETRY_DELAY = Duration.ofSeconds(30);
     static final Duration MAX_RETRY_DELAY = Duration.ofHours(1);
     /**
-     * Tiempo desde el último acto de la persona durante el que se sigue reintentando (un corte del almacén o una rotación de
-     * credenciales no le cuestan el certificado); pasado, la fila se abandona con un ERROR.
+     * Time since the person's last action during which retrying continues (a store outage or a credential rotation does not
+     * cost them the certificate); after that, the row is abandoned with an ERROR.
      */
     static final Duration RETRY_BUDGET = Duration.ofHours(24);
 
@@ -71,9 +71,9 @@ public class CertificateJobs {
     private final Enrollments enrollments;
     private final ActivityGrades activities;
     private final CertificateClock clock;
-    /** Transacción corta y propia (una persona de la cola, el avance de una orden). */
+    /** Short, dedicated transaction (one person from the queue, an order's progress). */
     private final TransactionTemplate own;
-    /** Sin transacción: suspende la del trabajo mientras se emite o regenera. */
+    /** No transaction: suspends the job's own while issuing or regenerating. */
     private final TransactionTemplate outside;
 
     CertificateJobs(JdbcTemplate jdbc, CheckQueue queue, OrderStore orders, CertificateConfigStore configs, CertificateEvaluator evaluator,
@@ -98,15 +98,15 @@ public class CertificateJobs {
     /**
      * Function: sweepClosedAssignments
      *
-     * Revisa los cierres de actividades calificables vivas (tareas y cuestionarios), de cursos con la aprobación activa, que cayeron en
-     * {@code (closed_until, now]}; luego {@code closed_until = now}. Según el cierre ({@link Closed}):
-     *   - general con {@code everyone} (el de un cuestionario): encola a todos los estudiantes del curso, también a quien ya rindió,
-     *       porque su nota acaba de volverse visible;
-     *   - por persona ({@code userId}, la excepción de un cuestionario): encola solo a esa persona, si es estudiante del curso;
-     *   - si no (el de una tarea: corte o, si no hay, entrega): encola a los estudiantes sin entrega.
-     * Todas las actividades vivas, obligatorias o no: todas cuentan en la nota oficial del calificador (★ spec frente E §10) y
-     * vencer una sin entregar la resuelve con 0. Cada persona se encola una sola vez por curso y vuelta, aunque le toquen varios
-     * cierres. El primer uso solo fija {@code closed_until = now}: los cierres anteriores no cuentan. Devuelve cuántas filas encoló.
+     * Reviews the closes of live gradable activities (assignments and quizzes), of courses with approval enabled, that fell in
+     * {@code (closed_until, now]}; then {@code closed_until = now}. Depending on the close ({@link Closed}):
+     *   - general with {@code everyone} (a quiz's): enqueues all the course's students, also those who already took it,
+     *       because their grade has just become visible;
+     *   - per person ({@code userId}, a quiz's exception): enqueues only that person, if they are a student of the course;
+     *   - otherwise (an assignment's: cutoff or, if none, due date): enqueues students with no submission.
+     * All live activities, required or not: all count toward the grader's official grade (★ spec front E §10) and
+     * expiring one without a submission resolves it as 0. Each person is enqueued only once per course and round, even if several
+     * closes apply to them. The first use only sets {@code closed_until = now}: earlier closes do not count. Returns how many rows it enqueued.
      */
     @Transactional
     public int sweepClosedAssignments(Instant now) {
@@ -138,7 +138,7 @@ public class CertificateJobs {
                 else if (students.contains(a.userId())) toCheck.add(a.userId());
             }
             if (!withoutSubmissionItems.isEmpty()) {
-                // una consulta para todo el curso: sin entrega ni nota = cerrada sin entrega (o cerrándose justo ahora)
+                // one query for the whole course: no submission and no grade = closed without submission (or closing right now)
                 activities.cells(courseId, students, now).forEach((user, cells) -> {
                     for (UUID item : withoutSubmissionItems) {
                         ActivityCell cell = cells.get(item);
@@ -155,11 +155,11 @@ public class CertificateJobs {
     /**
      * Function: processChecks
      *
-     * Re-evalúa hasta {@code max} personas de la cola, de la más antigua a la más nueva, cada una en su transacción con su fila
-     * bloqueada ({@code FOR UPDATE SKIP LOCKED}): emite cada tipo que cumple y del que no tiene ningún certificado en el curso,
-     * vigente ni revocado, y borra la fila; quien ya no es estudiante del curso, o un curso sin tipos activos, solo se borra. Si emitir
-     * falla, un intento más y la fila espera antes del siguiente ({@link #retryDelay}); pasado {@link #RETRY_BUDGET} desde que se encoló,
-     * se borra con un ERROR. Solo toma las filas cuya espera se cumplió. Devuelve cuántos emitió.
+     * Re-evaluates up to {@code max} people from the queue, oldest to newest, each in its own transaction with its row
+     * locked ({@code FOR UPDATE SKIP LOCKED}): issues each type that is met and of which they have no certificate in the course,
+     * current or revoked, and deletes the row; someone who is no longer a student of the course, or a course with no active types, is only deleted. If issuing
+     * fails, one more attempt and the row waits before the next ({@link #retryDelay}); past {@link #RETRY_BUDGET} since it was enqueued,
+     * it is deleted with an ERROR. It only takes rows whose wait has elapsed. Returns how many it issued.
      */
     @Transactional
     public int processChecks(int max) {
@@ -179,7 +179,7 @@ public class CertificateJobs {
         return count;
     }
 
-    /** Una persona de la cola, en la transacción propia que retiene su fila hasta borrarla (un acto concurrente espera y la recrea). */
+    /** One person from the queue, in the dedicated transaction that holds their row until it is deleted (a concurrent action waits and recreates it). */
     private int check(CertificateConfig config, Set<UUID> students, UUID user) {
         UUID courseId = config.courseId();
         Optional<Pending> pending = queue.lock(courseId, user);
@@ -215,10 +215,10 @@ public class CertificateJobs {
     /**
      * Function: retryDelay
      *
-     * Espera tras un fallo cuando ya hubo {@code previousFailures}: 30 s, 1 min, 2 min, 4 min… hasta una hora.
+     * Wait after a failure when there have already been {@code previousFailures}: 30 s, 1 min, 2 min, 4 min… up to one hour.
      */
     static Duration retryDelay(int previousFailures) {
-        int doublings = Math.min(previousFailures, 16);   // 30 s · 2^16 ya pasa de la hora: sin desbordar
+        int doublings = Math.min(previousFailures, 16);   // 30 s · 2^16 already exceeds an hour: no overflow
         Duration delay = FIRST_RETRY_DELAY.multipliedBy(1L << doublings);
         return delay.compareTo(MAX_RETRY_DELAY) > 0 ? MAX_RETRY_DELAY : delay;
     }
@@ -226,8 +226,8 @@ public class CertificateJobs {
     /**
      * Function: processOrders
      *
-     * Avanza las órdenes sin terminar, de la más antigua a la más nueva, hasta {@code maxItems} personas en total; el avance de cada
-     * persona se confirma al momento (la gestión lo consulta mientras tanto). Devuelve cuántas personas procesó.
+     * Advances unfinished orders, oldest to newest, up to {@code maxItems} people in total; each person's progress is committed
+     * right away (management reads it in the meantime). Returns how many people it processed.
      */
     @Transactional
     public int processOrders(int maxItems) {
@@ -275,7 +275,7 @@ public class CertificateJobs {
         }
     }
 
-    /** Regenera los certificados vigentes de la persona en el curso (del tipo de la orden o de los dos); uno que ya no lo está, se omite. */
+    /** Regenerates the person's current certificates in the course (of the order's type or both); one that is no longer current is skipped. */
     private boolean regenerateAll(Order o, UUID user) {
         List<Issued> valid = issued.valid(o.courseId(), List.of(user), o.type());
         boolean ok = true;
@@ -284,7 +284,7 @@ public class CertificateJobs {
                 try {
                     issuance.regenerate(c.id(), o.requestedBy());
                 } catch (DomainException e) {
-                    if (e.code() != ErrorCode.CERTIFICATE_REVOKED) throw e;   // revocado entretanto: nada que regenerar
+                    if (e.code() != ErrorCode.CERTIFICATE_REVOKED) throw e;   // revoked in the meantime: nothing to regenerate
                 }
                 return 0;
             }));
@@ -303,8 +303,8 @@ public class CertificateJobs {
     }
 
     /**
-     * Emite a la persona cada tipo (el de {@code only}, o los dos si es nulo) que cumple y del que no tiene ningún certificado en el curso,
-     * vigente ni revocado ({@code had}); devuelve cuántos emitió. Uno que otra emisión acabó de crear (409) cuenta como hecho.
+     * Issues the person each type (the one in {@code only}, or both if null) that is met and of which they have no certificate in the course,
+     * current or revoked ({@code had}); returns how many it issued. One that another issuance just created (409) counts as done.
      */
     private int issueQualified(UUID courseId, ParticipantStatus status, Set<CertificateType> had, CertificateType only, UUID actor) {
         int n = 0;

@@ -9,8 +9,8 @@ export { courseBadgesKey };
 /**
  * Function: useCourseBadges
  *
- * Insignias de todo el curso en UNA petición por pantalla (no por página del informe); la vista busca cada fila por `userId`.
- * Con `isError` y datos previos TanStack conserva `data`: la vista debe seguir mostrándolos.
+ * Badges of the whole course in ONE request per screen (not per report page); the view looks up each row by `userId`.
+ * With `isError` and previous data TanStack keeps `data`: the view must keep showing them.
  */
 export function useCourseBadges(courseId: string) {
   return useQuery<CourseBadges>({ queryKey: courseBadgesKey(courseId), queryFn: () => gamificationApi.courseBadges(courseId) });

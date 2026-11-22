@@ -1,20 +1,20 @@
 /**
  * Constant: ALLOWED_FONTS
  *
- * Fuentes que un tema puede elegir.
+ * Fonts a theme can choose.
  */
 export const ALLOWED_FONTS = ['Geist', 'Geist Mono', 'Fraunces', 'Inter', 'Source Sans 3', 'Merriweather', 'IBM Plex Sans', 'Nunito', 'system-ui'] as const;
 /**
  * Type: ThemeFont
  *
- * Una de <ALLOWED_FONTS>.
+ * One of <ALLOWED_FONTS>.
  */
 export type ThemeFont = (typeof ALLOWED_FONTS)[number];
 
 /**
  * Constant: FONT_STACKS
  *
- * Pila CSS por fuente permitida. Cada una referencia la variable que next/font expone en <html> (Task 9 carga las no-marca).
+ * CSS stack per allowed font. Each one references the variable that next/font exposes on <html> (Task 9 loads the non-brand ones).
  */
 export const FONT_STACKS: Record<ThemeFont, string> = {
   Geist: "var(--font-geist),'Geist',ui-sans-serif,system-ui,sans-serif",

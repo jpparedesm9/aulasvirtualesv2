@@ -38,19 +38,19 @@ import org.springframework.stereotype.Service;
 /**
  * Class: SsoService
  *
- * Las tres piezas del servidor del ingreso con Google y Microsoft (spec §5):
+ * The three server pieces of Google and Microsoft sign-in (spec §5):
  *
- * - {@link #start}, en la institución: crea un flujo de un solo uso ({@code state}, {@code nonce}, verificador PKCE, host de regreso,
- *   {@code next} saneado, vínculo del navegador) y devuelve la URL del proveedor y el vínculo, que el BFF guarda en la cookie
- *   {@code av_sso}.
- * - {@link #callback}, en el dominio principal y sin institución: consume el flujo, valida el ID token, resuelve la cuenta en la
- *   institución del flujo y emite un pase de 60 s atado a institución, cuenta y vínculo; devuelve la dirección de vuelta al host
- *   de la institución (que sale siempre del flujo guardado, nunca de la petición).
- * - {@link #exchange}, en la institución: pase + vínculo → los tokens de sesión de siempre.
+ * - {@link #start}, at the institution: creates a single-use flow ({@code state}, {@code nonce}, PKCE verifier, return host,
+ *   sanitized {@code next}, browser binding) and returns the provider URL and the binding, which the BFF stores in the
+ *   {@code av_sso} cookie.
+ * - {@link #callback}, on the main domain and without an institution: consumes the flow, validates the ID token, resolves the account at
+ *   the flow's institution and issues a 60 s pass tied to institution, account and binding; returns the return address to the
+ *   institution's host (which always comes from the stored flow, never from the request).
+ * - {@link #exchange}, at the institution: pass + binding -> the usual session tokens.
  *
- * Los valores aleatorios son 32 bytes de {@link SecureRandom} en base64url; en la base solo su SHA-256 ({@link TokenService#hash}),
- * salvo el {@code nonce} y el verificador, que hacen falta en claro para el canje. Nunca se registran {@code state}, {@code code},
- * pases, vínculos ni correos completos.
+ * The random values are 32 bytes of {@link SecureRandom} in base64url; in the database only their SHA-256 ({@link TokenService#hash}),
+ * except for the {@code nonce} and the verifier, which are needed in the clear for the redemption. {@code state}, {@code code},
+ * passes, bindings and full emails are never logged.
  */
 @Service
 public class SsoService {
@@ -58,21 +58,21 @@ public class SsoService {
     private static final Logger log = LoggerFactory.getLogger(SsoService.class);
 
     private static final Set<String> PROVIDERS = Set.of("google", "microsoft");
-    /** Tope de los valores opacos que llegan del navegador o del proveedor (los nuestros miden 43). */
+    /** Cap on the opaque values that arrive from the browser or the provider (ours measure 43). */
     private static final int MAX_OPAQUE = 256;
-    /** Los {@code code} de Microsoft pasan del kilobyte. */
+    /** Microsoft's {@code code} values exceed a kilobyte. */
     private static final int MAX_CODE = 4096;
     private static final int MAX_NEXT = 1024;
 
     /**
      * Class: Started
      *
-     * Resultado de iniciar el ingreso.
+     * Result of starting the sign-in.
      *
      * Parameters:
      *
-     *    authorizationUrl - URL del proveedor a la que redirigir a la persona.
-     *    binding          - Vínculo del navegador que el BFF guarda en la cookie {@code av_sso}.
+     *    authorizationUrl - Provider URL to redirect the person to.
+     *    binding          - Browser binding that the BFF stores in the {@code av_sso} cookie.
      */
     public record Started(String authorizationUrl, String binding) { }
 
@@ -102,29 +102,29 @@ public class SsoService {
         this.tokens = tokens;
     }
 
-    // ------------------------------------------------------------------ 1. inicio, en la institución
+    // ------------------------------------------------------------------ 1. start, at the institution
 
     /**
      * Function: start
      *
-     * Inicio en la institución en contexto. {@code requestHost} es el host de la petición (el reenviado por el BFF), que
-     * {@code TenantContextFilter} ya resolvió a esta institución: será el host de regreso. Proveedor desconocido, sin credenciales
-     * de la plataforma o no activado en la institución → 422 {@code VALIDATION} con {@code errors[0].reason = not_enabled}; fallo del
-     * descubrimiento → lo mismo con {@code failed}.
+     * Start at the institution in context. {@code requestHost} is the request's host (the one forwarded by the BFF), which
+     * {@code TenantContextFilter} has already resolved to this institution: it will be the return host. Unknown provider, without platform
+     * credentials or not enabled at the institution -> 422 {@code VALIDATION} with {@code errors[0].reason = not_enabled}; discovery
+     * failure -> the same with {@code failed}.
      *
      * Parameters:
      *
-     *    provider    - Proveedor ({@code google} o {@code microsoft}).
-     *    next        - Ruta interna a la que volver tras el ingreso; se sanea y se descarta si no es una ruta relativa segura.
-     *    requestHost - Host de la petición.
+     *    provider    - Provider ({@code google} or {@code microsoft}).
+     *    next        - Internal path to return to after sign-in; it is sanitized and discarded if it is not a safe relative path.
+     *    requestHost - Request host.
      *
      * Returns:
      *
-     *    La URL del proveedor y el vínculo del navegador.
+     *    The provider URL and the browser binding.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si el contexto es de plataforma.
+     *    DomainException with {@code NOT_FOUND} if the context is the platform one.
      */
     public Started start(String provider, String next, String requestHost) {
         if (TenantContext.isPlatform()) throw new DomainException(ErrorCode.NOT_FOUND);
@@ -145,31 +145,31 @@ public class SsoService {
         return new Started(url, binding);
     }
 
-    // ------------------------------------------------------------------ 2. regreso central, en el dominio principal
+    // ------------------------------------------------------------------ 2. central return, on the main domain
 
     /**
      * Function: callback
      *
-     * Regreso del proveedor (contexto de plataforma). Devuelve {@code ORIGEN/bff/sso/finish?pase=…},
-     * {@code ORIGEN/login?sso_error=CÓDIGO[&next=…]} (origen: {@link #returnOrigin}) o {@code null} si el {@code state} es
-     * desconocido o ya se usó (no se sabe a qué institución volver). Un flujo caducado que aún no se purgó, o de una institución que
-     * ya no está activa, vuelve a su institución con {@code failed}.
-     * Nunca lanza: cualquier fallo tras consumir el flujo acaba en {@code failed}.
+     * Return from the provider (platform context). Returns {@code ORIGIN/bff/sso/finish?pase=…},
+     * {@code ORIGIN/login?sso_error=CODE[&next=…]} (origin: {@link #returnOrigin}) or {@code null} if the {@code state} is
+     * unknown or was already used (it is not known which institution to return to). An expired flow that has not been purged yet, or one of an
+     * institution that is no longer active, returns to its institution with {@code failed}.
+     * It never throws: any failure after consuming the flow ends up as {@code failed}.
      *
      * Parameters:
      *
-     *    provider - Proveedor por el que llegó el regreso; debe coincidir con el del flujo.
-     *    state    - Valor {@code state} devuelto por el proveedor.
-     *    code     - Código de autorización.
-     *    error    - Error devuelto por el proveedor, si lo hubo.
+     *    provider - Provider through which the return arrived; it must match the flow's.
+     *    state    - {@code state} value returned by the provider.
+     *    code     - Authorization code.
+     *    error    - Error returned by the provider, if any.
      *
      * Returns:
      *
-     *    La dirección a la que redirigir a la persona, o null si el {@code state} no se conoce.
+     *    The address to redirect the person to, or null if the {@code state} is not known.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si el contexto no es de plataforma.
+     *    DomainException with {@code NOT_FOUND} if the context is not the platform one.
      */
     public String callback(String provider, String state, String code, String error) {
         if (!TenantContext.isPlatform()) throw new DomainException(ErrorCode.NOT_FOUND);
@@ -200,9 +200,9 @@ public class SsoService {
     /**
      * Function: returnOrigin
      *
-     * Origen (esquema, host y puerto, si procede) de la vuelta: el host guardado en el flujo si sigue siendo un host verificado de esa
-     * institución (un dominio propio pudo dejar de estarlo en los 10 minutos del flujo); si no, su host principal. {@code null} si la
-     * institución ya no existe o la consulta falla (el Worker manda entonces a la portada con el aviso genérico).
+     * Origin (scheme, host and port, if applicable) of the return: the host stored in the flow if it is still a verified host of that
+     * institution (a custom domain may have stopped being one during the flow's 10 minutes); otherwise, its primary host. {@code null} if the
+     * institution no longer exists or the query fails (the Worker then sends to the landing page with the generic notice).
      */
     private String returnOrigin(SsoFlow flow) {
         try {
@@ -218,7 +218,7 @@ public class SsoService {
     /**
      * Function: signIn
      *
-     * Del flujo consumido a la cuenta que entra; lanza {@link SsoFailure} con el aviso para la persona.
+     * From the consumed flow to the account that signs in; throws {@link SsoFailure} with the notice for the person.
      */
     private UUID signIn(SsoFlow flow, String provider, String code, String error) {
         if (flow.isExpired(Instant.now())) throw SsoFailure.failed("flow expired");
@@ -231,7 +231,7 @@ public class SsoService {
             throw SsoFailure.failed("provider returned an error");
         }
         if (code == null || code.isBlank() || code.length() > MAX_CODE) throw SsoFailure.failed("missing or oversized code");
-        // La institución pudo desactivar el proveedor (o la plataforma retirar sus credenciales) mientras la persona estaba en él.
+        // The institution may have disabled the provider (or the platform withdrawn its credentials) while the person was at it.
         TenantSignInConfig cfg = TenantContext.runAs(flow.getTenantId(), () -> store.find(flow.getProvider()))
                 .filter(TenantSignInConfig::enabled).orElse(null);
         if (cfg == null || !providers.configured(flow.getProvider())) throw new SsoFailure("not_enabled", "provider no longer enabled");
@@ -244,29 +244,29 @@ public class SsoService {
         return next == null ? url : url + "&next=" + URLEncoder.encode(next, StandardCharsets.UTF_8);
     }
 
-    // ------------------------------------------------------------------ 3. canje, en la institución
+    // ------------------------------------------------------------------ 3. redemption, at the institution
 
     /**
      * Function: exchange
      *
-     * Canjea el pase por los tokens de sesión de siempre en la institución en contexto. El pase se gasta en el primer intento de esta
-     * institución aunque el vínculo no coincida. Inválido, usado, caducado, de otra institución, con otro vínculo o de una cuenta que
-     * dejó de estar activa → {@code INVALID_CREDENTIALS} (401). Si sale bien, anota el último ingreso de la cuenta.
+     * Redeems the pass for the usual session tokens at the institution in context. The pass is spent on the first attempt from this
+     * institution even if the binding does not match. Invalid, used, expired, from another institution, with another binding or for an account that
+     * is no longer active -> {@code INVALID_CREDENTIALS} (401). If it succeeds, it records the account's last sign-in.
      *
      * Parameters:
      *
-     *    pase      - Pase recibido en la vuelta.
-     *    binding   - Vínculo del navegador (cookie {@code av_sso}).
-     *    userAgent - Agente de usuario del cliente.
-     *    ip        - IP del cliente.
+     *    pase      - Pass received on the return.
+     *    binding   - Browser binding ({@code av_sso} cookie).
+     *    userAgent - Client user agent.
+     *    ip        - Client IP.
      *
      * Returns:
      *
-     *    El par de tokens de sesión.
+     *    The session token pair.
      *
      * Throws:
      *
-     *    DomainException con {@code INVALID_CREDENTIALS} en los casos descritos.
+     *    DomainException with {@code INVALID_CREDENTIALS} in the cases described.
      */
     public TokenService.TokenPair exchange(String pase, String binding, String userAgent, String ip) {
         if (TenantContext.isPlatform() || pase == null || pase.isBlank() || pase.length() > MAX_OPAQUE) throw invalidPass("malformed");
@@ -279,7 +279,7 @@ public class SsoService {
         }
         UserAccount user = accounts.findById(pass.getUserId()).filter(u -> u.status() == UserStatusView.ACTIVE)
                 .orElseThrow(() -> invalidPass("account no longer active"));
-        accounts.touchLastLogin(user.id());   // el ingreso cuenta aquí (spec §5.4); no toca el bloqueo por intentos de contraseña
+        accounts.touchLastLogin(user.id());   // the sign-in counts here (spec §5.4); it does not touch the password-attempt lockout
         return tokens.issueUserTokens(user.id(), user.locale(), userAgent, ip);
     }
 
@@ -297,8 +297,8 @@ public class SsoService {
     /**
      * Function: returnHost
      *
-     * El host de la petición, normalizado como lo hace {@code TenantContextFilter} (minúsculas, sin puerto ni punto final). Se
-     * comprueba que sigue resolviendo a esta institución; si no (no debería pasar), se vuelve a su host principal.
+     * The request's host, normalized the way {@code TenantContextFilter} does it (lowercase, no port or trailing dot). It is
+     * checked that it still resolves to this institution; if not (it should not happen), it returns to its primary host.
      */
     private String returnHost(UUID tenantId, String requestHost) {
         String host = normalizeHost(requestHost);
@@ -311,16 +311,16 @@ public class SsoService {
      *
      * Parameters:
      *
-     *    raw - Host crudo.
+     *    raw - Raw host.
      *
      * Returns:
      *
-     *    El host en minúsculas, sin puerto ni puntos finales; vacío si es null o un IPv6 literal.
+     *    The host in lowercase, without port or trailing dots; empty if it is null or a literal IPv6.
      */
     static String normalizeHost(String raw) {
         if (raw == null) return "";
         String h = raw.trim().toLowerCase(Locale.ROOT);
-        if (h.startsWith("[")) return "";   // IPv6 literal: nunca es el host de una institución
+        if (h.startsWith("[")) return "";   // literal IPv6: it is never an institution's host
         int colon = h.indexOf(':');
         if (colon >= 0) h = h.substring(0, colon);
         int end = h.length();
@@ -331,17 +331,17 @@ public class SsoService {
     /**
      * Function: sanitizeNext
      *
-     * Solo una ruta relativa de la propia institución ({@code /…}); cualquier otra cosa se descarta ({@code null}): {@code //host},
-     * {@code /\host}, esquemas, espacios o caracteres de control (el navegador quita tabuladores y saltos y {@code /\t/evil} sería
-     * {@code //evil}), y valores de más de {@value #MAX_NEXT} caracteres. Evita redirecciones abiertas.
+     * Only a relative path of the institution itself ({@code /…}); anything else is discarded ({@code null}): {@code //host},
+     * {@code /\host}, schemes, spaces or control characters (the browser strips tabs and line breaks and {@code /\t/evil} would be
+     * {@code //evil}), and values longer than {@value #MAX_NEXT} characters. Prevents open redirects.
      *
      * Parameters:
      *
-     *    next - Ruta pedida por el cliente.
+     *    next - Path requested by the client.
      *
      * Returns:
      *
-     *    La misma ruta si es segura; null en otro caso.
+     *    The same path if it is safe; null otherwise.
      */
     static String sanitizeNext(String next) {
         if (next == null || next.isEmpty() || next.length() > MAX_NEXT || next.charAt(0) != '/') return null;
@@ -359,7 +359,7 @@ public class SsoService {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    /** PKCE S256: base64url sin relleno del SHA-256 del verificador. */
+    /** PKCE S256: unpadded base64url of the verifier's SHA-256. */
     private static String challenge(String verifier) {
         try {
             byte[] d = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));

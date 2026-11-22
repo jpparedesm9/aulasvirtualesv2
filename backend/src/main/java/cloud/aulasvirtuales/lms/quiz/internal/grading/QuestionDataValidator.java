@@ -9,14 +9,14 @@ import java.util.Set;
 /**
  * Class: QuestionDataValidator
  *
- * Valida el {@code data} de una pregunta contra los límites de la entrega; los campos de error se nombran {@code data.} seguido de la
- * ruta del campo.
+ * Validates a question's {@code data} against the submission's limits; error fields are named {@code data.} followed by the
+ * field's path.
  */
 public final class QuestionDataValidator {
 
     /**
-     * Tolerancia de la suma de fracciones positivas de MULTI_CHOICE: los repartos de Moodle redondeados a 7 decimales se desvían de 1
-     * en varias unidades del último decimal (1/6 ×6 = 1.0000002; 1/7 ×7 = 0.9999997).
+     * Tolerance of the sum of positive fractions of MULTI_CHOICE: Moodle's splits rounded to 7 decimals deviate from 1
+     * by several units of the last decimal (1/6 ×6 = 1.0000002; 1/7 ×7 = 0.9999997).
      */
     static final BigDecimal SUM_TOLERANCE = new BigDecimal("0.00001");
     private static final int FEEDBACK_MAX = 5000;
@@ -199,7 +199,7 @@ public final class QuestionDataValidator {
         if (md != null && md.length() > FEEDBACK_MAX) errors.add(new FieldError(field, "length"));
     }
 
-    /** De -1 a 1 con hasta 7 decimales. Devuelve si el valor es válido. */
+    /** From -1 to 1 with up to 7 decimals. Returns whether the value is valid. */
     private static boolean fraction(String field, BigDecimal fraction, List<FieldError> errors) {
         if (fraction == null) {
             errors.add(new FieldError(field, "required"));

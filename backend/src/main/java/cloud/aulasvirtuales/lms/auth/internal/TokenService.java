@@ -26,11 +26,11 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: TokenService
  *
- * Emite, rota y revoca las credenciales de sesión. El access token es un JWT RS256 de vida corta con las claims {@code tid} (institución),
- * {@code kind} ({@code user} o {@code platform}) y {@code locale}. El refresh token es opaco (32 bytes aleatorios en Base64 URL); en base
- * solo se guarda su SHA-256, agrupado en una "familia" por inicio de sesión. Cada refresh rota el token: el anterior queda revocado y
- * enlazado a su reemplazo, y presentar uno ya revocado se toma por robo y revoca toda la familia (con una ventana de gracia para carreras
- * legítimas, ver {@link #refresh(String, String, String)}).
+ * Issues, rotates and revokes the session credentials. The access token is a short-lived RS256 JWT with the claims {@code tid} (institution),
+ * {@code kind} ({@code user} or {@code platform}) and {@code locale}. The refresh token is opaque (32 random bytes in Base64 URL); only its
+ * SHA-256 is stored in the database, grouped into a "family" per sign-in. Each refresh rotates the token: the previous one is revoked and
+ * linked to its replacement, and presenting one that is already revoked is taken as theft and revokes the whole family (with a grace window
+ * for legitimate races, see {@link #refresh(String, String, String)}).
  */
 @Service
 public class TokenService {
@@ -38,13 +38,13 @@ public class TokenService {
     /**
      * Class: TokenPair
      *
-     * Par de credenciales entregado al cliente.
+     * Pair of credentials handed to the client.
      *
      * Parameters:
      *
-     *    accessToken      - JWT de acceso.
-     *    refreshToken     - Token de refresco en claro (solo se devuelve aquí; no se puede recuperar después).
-     *    expiresInSeconds - Vida del access token en segundos.
+     *    accessToken      - Access JWT.
+     *    refreshToken     - Refresh token in the clear (only returned here; it cannot be recovered afterwards).
+     *    expiresInSeconds - Lifetime of the access token in seconds.
      */
     public record TokenPair(String accessToken, String refreshToken, long expiresInSeconds) { }
 
@@ -64,22 +64,22 @@ public class TokenService {
     /**
      * Function: issueUserTokens
      *
-     * Abre una sesión nueva (familia nueva de refresh tokens) para un usuario de la institución actual.
+     * Opens a new session (a new family of refresh tokens) for a user of the current institution.
      *
      * Parameters:
      *
-     *    userId    - Usuario autenticado.
-     *    locale    - Idioma que viajará en el token.
-     *    userAgent - Agente de usuario, truncado a 300 caracteres al guardarlo.
-     *    ip        - IP del cliente, truncada a 64 caracteres.
+     *    userId    - Authenticated user.
+     *    locale    - Language that will travel in the token.
+     *    userAgent - User agent, truncated to 300 characters when stored.
+     *    ip        - Client IP, truncated to 64 characters.
      *
      * Returns:
      *
-     *    El par de tokens.
+     *    The token pair.
      *
      * Throws:
      *
-     *    DomainException con {@code TOKEN_INVALID} si el contexto es de plataforma (no hay institución).
+     *    DomainException with {@code TOKEN_INVALID} if the context is the platform one (there is no institution).
      */
     @Transactional
     public TokenPair issueUserTokens(UUID userId, String locale, String userAgent, String ip) {
@@ -91,12 +91,12 @@ public class TokenService {
      *
      * Parameters:
      *
-     *    platformUserId - Administrador de plataforma.
+     *    platformUserId - Platform administrator.
      *
      * Returns:
      *
-     *    Un access token de plataforma (claim {@code tid} igual a {@code TenantContext.PLATFORM}), sin refresh token y con su propia
-     *    duración ({@code platformTokenTtl}).
+     *    A platform access token (claim {@code tid} equal to {@code TenantContext.PLATFORM}), with no refresh token and with its own
+     *    duration ({@code platformTokenTtl}).
      */
     public String issuePlatformToken(UUID platformUserId) {
         return accessToken(platformUserId, TenantContext.PLATFORM, "platform", "es", props.platformTokenTtl());
@@ -105,38 +105,38 @@ public class TokenService {
     /**
      * Function: refresh
      *
-     * Rota un refresh token y emite un par nuevo en la misma familia.
+     * Rotates a refresh token and issues a new pair in the same family.
      *
-     * noRollbackFor: al detectar reutilización (o perder la carrera del claim) la revocación de la familia debe
-     * confirmarse aunque se lance TOKEN_INVALID. Las demás rutas que lanzan tras el claim lo dejan revocado a propósito.
+     * noRollbackFor: when reuse is detected (or the claim race is lost) the family revocation must be
+     * committed even though TOKEN_INVALID is thrown. The other paths that throw after the claim leave it revoked on purpose.
      *
-     * Ventana de gracia (app.auth.refresh-reuse-grace): si el token presentado se rotó hace menos de ese tiempo, es
-     * casi seguro una carrera legítima (dos pestañas, prefetch, temporizador vencido) y no un robo: se responde
-     * TOKEN_INVALID sin revocar la familia, para que el ganador conserve el par nuevo.
+     * Grace window (app.auth.refresh-reuse-grace): if the presented token was rotated less than that time ago, it is
+     * almost certainly a legitimate race (two tabs, prefetch, expired timer) and not theft: TOKEN_INVALID is answered
+     * without revoking the family, so that the winner keeps the new pair.
      *
      * Parameters:
      *
-     *    rawRefresh - Refresh token en claro.
-     *    userAgent  - Agente de usuario del cliente.
-     *    ip         - IP del cliente.
+     *    rawRefresh - Refresh token in the clear.
+     *    userAgent  - Client user agent.
+     *    ip         - Client IP.
      *
      * Returns:
      *
-     *    El par de tokens nuevo.
+     *    The new token pair.
      *
      * Throws:
      *
-     *    DomainException con {@code TOKEN_INVALID} si el token no existe, está revocado o reutilizado, caducó o su cuenta ya no está activa.
+     *    DomainException with {@code TOKEN_INVALID} if the token does not exist, is revoked or reused, expired or its account is no longer active.
      */
     @Transactional(noRollbackFor = DomainException.class)
     public TokenPair refresh(String rawRefresh, String userAgent, String ip) {
         RefreshToken current = refreshTokens.findByTokenHash(hash(rawRefresh))
                 .orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
         Instant now = Instant.now();
-        if (current.isRevoked()) {                       // reutilización → robo probable → revocar toda la familia
+        if (current.isRevoked()) {                       // reuse -> probable theft -> revoke the whole family
             rejectReuse(current, now);
         }
-        if (refreshTokens.claim(current.getId(), now) == 0) {   // perdió la carrera con otro refresh
+        if (refreshTokens.claim(current.getId(), now) == 0) {   // lost the race against another refresh
             rejectReuse(current, now);
         }
         if (current.isExpired(now)) throw new DomainException(ErrorCode.TOKEN_INVALID);
@@ -151,12 +151,12 @@ public class TokenService {
     /**
      * Function: rejectReuse
      *
-     * Siempre lanza TOKEN_INVALID; revoca la familia salvo que la rotación sea más reciente que la gracia.
+     * Always throws TOKEN_INVALID; revokes the family unless the rotation is more recent than the grace.
      */
     private void rejectReuse(RefreshToken current, Instant now) {
         Instant rotatedAt = refreshTokens.findRotatedAt(current.getId()).orElse(null);
-        // Dos hilos toman `now` en momentos distintos: si el ganador selló la rotación después del `now` del perdedor la diferencia sale
-        // negativa. Cuenta como «ahora mismo» (0), no como «antes de la gracia»: con gracia 0 nunca hay gracia y se revoca siempre.
+        // Two threads take `now` at different moments: if the winner stamped the rotation after the loser's `now` the difference comes out
+        // negative. It counts as "right now" (0), not as "before the grace": with grace 0 there is never grace and it always revokes.
         Duration sinceRotation = rotatedAt == null ? null : Duration.between(rotatedAt, now).isNegative() ? Duration.ZERO : Duration.between(rotatedAt, now);
         boolean withinGrace = sinceRotation != null && sinceRotation.compareTo(props.refreshReuseGrace()) < 0;
         if (!withinGrace) refreshTokens.revokeFamily(current.getFamilyId(), now);
@@ -166,11 +166,11 @@ public class TokenService {
     /**
      * Function: revoke
      *
-     * Revoca un refresh token (cierre de sesión). Si no existe no hace nada.
+     * Revokes a refresh token (sign-out). If it does not exist it does nothing.
      *
      * Parameters:
      *
-     *    rawRefresh - Refresh token en claro.
+     *    rawRefresh - Refresh token in the clear.
      */
     @Transactional
     public void revoke(String rawRefresh) {
@@ -180,11 +180,11 @@ public class TokenService {
     /**
      * Function: revokeAllForUser
      *
-     * Revoca todas las sesiones (todas las familias) del usuario; se usa al cambiar o restablecer la contraseña.
+     * Revokes all the user's sessions (all families); used when changing or resetting the password.
      *
      * Parameters:
      *
-     *    userId - Usuario cuyas sesiones se cierran.
+     *    userId - User whose sessions are closed.
      */
     @Transactional
     public void revokeAllForUser(UUID userId) {
@@ -223,11 +223,11 @@ public class TokenService {
      *
      * Parameters:
      *
-     *    raw - Token en claro.
+     *    raw - Token in the clear.
      *
      * Returns:
      *
-     *    SHA-256 en hexadecimal; es lo único que se guarda de un token (de refresco, de recuperación o de confirmación).
+     *    SHA-256 in hexadecimal; it is the only thing stored of a token (refresh, recovery or confirmation).
      */
     public static String hash(String raw) {
         try {

@@ -14,12 +14,12 @@ import org.springframework.stereotype.Component;
 /**
  * Class: SessionTryLock
  *
- * Candado consultivo DE SESIÓN de Postgres, sin espera, para que una tarea programada corra en una sola réplica a la vez (las dos réplicas
- * de {@code app} ejecutan todos los {@code @Scheduled}). Va en una conexión propia mientras dura el trabajo, así que sirve también cuando
- * el trabajo llama a servicios externos fuera de toda transacción (un candado de transacción no serviría). Si otra réplica lo tiene, no se
- * ejecuta nada y devuelve {@code null}. Se suelta antes de devolver la conexión; si no se puede garantizar, la conexión se descarta. Clave:
- * {@code hashtextextended('<módulo>-<tarea>:' || <institución>, 0)}, como el resto de candados del proyecto. Exige una conexión directa o
- * en modo sesión (no un pooler en modo transacción).
+ * Postgres SESSION-level advisory lock, without waiting, so that a scheduled task runs on a single replica at a time (both {@code app}
+ * replicas run every {@code @Scheduled}). It sits on its own connection while the work lasts, so it also works when
+ * the work calls external services outside any transaction (a transaction lock would not do). If another replica holds it, nothing is
+ * run and it returns {@code null}. It is released before returning the connection; if that cannot be guaranteed, the connection is discarded. Key:
+ * {@code hashtextextended('<module>-<task>:' || <institution>, 0)}, like the project's other locks. It requires a direct or
+ * session-mode connection (not a transaction-mode pooler).
  */
 @Component
 public class SessionTryLock {
@@ -28,7 +28,7 @@ public class SessionTryLock {
     /**
      * Constant: UNLOCKED
      *
-     * Sin candado: ejecuta siempre (pruebas que construyen el planificador a mano).
+     * No lock: always runs (tests that build the scheduler by hand).
      */
     public static final SessionTryLock UNLOCKED = new SessionTryLock(null);
 
@@ -40,16 +40,16 @@ public class SessionTryLock {
     /**
      * Function: withTryLock
      *
-     * Ejecuta {@code body} si consigue el candado {@code key}; si no (otra réplica lo tiene, o sin conexión), {@code null} sin ejecutarlo.
+     * Runs {@code body} if it obtains the lock {@code key}; if not (another replica holds it, or no connection), {@code null} without running it.
      *
      * Parameters:
      *
-     *    key  - Clave del candado, con la forma descrita en la clase.
-     *    body - Trabajo a ejecutar mientras se tiene el candado.
+     *    key  - Lock key, shaped as described in the class.
+     *    body - Work to run while holding the lock.
      *
      * Returns:
      *
-     *    Lo que devuelva {@code body}, o null si no se ejecutó (o si {@code body} devuelve null).
+     *    Whatever {@code body} returns, or null if it did not run (or if {@code body} returns null).
      */
     public <T> T withTryLock(String key, Supplier<T> body) {
         if (dataSource == null) return body.get();
@@ -75,16 +75,16 @@ public class SessionTryLock {
     /**
      * Function: runWithTryLock
      *
-     * Como {@link #withTryLock(String, Supplier)} para un trabajo sin resultado.
+     * Like {@link #withTryLock(String, Supplier)} for work without a result.
      *
      * Parameters:
      *
-     *    key  - Clave del candado.
-     *    body - Trabajo a ejecutar.
+     *    key  - Lock key.
+     *    body - Work to run.
      *
      * Returns:
      *
-     *    true si se ejecutó; false si otra réplica tenía el candado.
+     *    true if it ran; false if another replica held the lock.
      */
     public boolean runWithTryLock(String key, Runnable body) {
         return withTryLock(key, () -> { body.run(); return Boolean.TRUE; }) != null;
@@ -110,9 +110,9 @@ public class SessionTryLock {
         }
         try {
             if (clean) c.close();
-            else c.abort(Runnable::run);   // la conexión podría seguir con el candado: nunca vuelve al pool
+            else c.abort(Runnable::run);   // the connection might still hold the lock: it never returns to the pool
         } catch (SQLException ignored) {
-            // nada más que hacer: la conexión ya no se usa
+            // nothing else to do: the connection is no longer used
         }
     }
 }

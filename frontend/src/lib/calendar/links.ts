@@ -5,7 +5,7 @@ const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, '').
 /**
  * Function: googleCalendarHref
  *
- * Enlace «Añadir a Google Calendar» (plantilla con fechas en UTC y el enlace de la sesión o la dirección como lugar).
+ * «Añadir a Google Calendar» link (template with dates in UTC and the session link or the address as the location).
  */
 export function googleCalendarHref(e: EventView): string {
   const q = new URLSearchParams({ action: 'TEMPLATE', text: e.title, dates: `${stamp(e.startsAt)}/${stamp(e.endsAt)}` });

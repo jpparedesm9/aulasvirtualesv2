@@ -30,12 +30,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: PlatformSettingService
  *
- * Implementación de {@link PlatformSettings}. Usa JDBC directo sobre el DataSource (las tablas son globales y sin RLS): no depende del contexto de tenant ni de Hibernate.
+ * Implementation of {@link PlatformSettings}. Uses direct JDBC over the DataSource (the tables are global and without RLS): it does not depend on the tenant context or on Hibernate.
  *
- * La caché guarda un {@code Snapshot} con la versión global ({@code platform_setting_version}): al vencer su vigencia solo se vuelven a
- * leer los valores si la versión cambió, lo que permite que varias réplicas se enteren de un cambio hecho en otra. Un secreto que no se
- * puede descifrar con la clave maestra actual se ignora (se registra solo su nombre) y la vista lo muestra como definido, de modo que el
- * administrador sepa que debe volver a introducirlo.
+ * The cache holds a {@code Snapshot} with the global version ({@code platform_setting_version}): when its validity expires the values are only
+ * reread if the version changed, which lets several replicas find out about a change made on another. A secret that cannot be
+ * decrypted with the current master key is ignored (only its name is logged) and the view shows it as defined, so that the
+ * administrator knows they must enter it again.
  */
 @Service
 public class PlatformSettingService implements PlatformSettings {
@@ -50,7 +50,7 @@ public class PlatformSettingService implements PlatformSettings {
 
     private volatile Snapshot cached;
     private volatile Instant loadedAt = Instant.MIN;
-    /** Claves secretas guardadas cuyo cifrado no se pudo abrir con la clave maestra actual (se omiten del snapshot). */
+    /** Stored secret keys whose encryption could not be opened with the current master key (omitted from the snapshot). */
     private volatile Set<String> undecryptable = Set.of();
 
     @Autowired
@@ -81,7 +81,7 @@ public class PlatformSettingService implements PlatformSettings {
     /**
      * Function: refresh
      *
-     * Relee la versión global; si coincide con la del snapshot conocido lo reutiliza, y si no, recarga y descifra todos los valores.
+     * Rereads the global version; if it matches the known snapshot's it reuses it, and if not, it reloads and decrypts all the values.
      */
     private synchronized Snapshot refresh(Snapshot known) {
         long version = jdbc.sql("select version from platform_setting_version where id = 1").query(Long.class).single();
@@ -97,7 +97,7 @@ public class PlatformSettingService implements PlatformSettings {
                 try {
                     values.put(r.key(), cipher.decrypt(r.key(), r.cipher()));
                 } catch (RuntimeException e) {
-                    // nunca se registra el mensaje ni valores: solo el nombre de la clave
+                    // the message and values are never logged: only the key name
                     broken.add(r.key());
                     log.warn("No se pudo descifrar el ajuste '{}': se ignora y aplica el entorno (reingrese el secreto en el portal)", r.key());
                 }

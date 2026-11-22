@@ -8,21 +8,21 @@ import type { PagoPluxInbox, RegisterNoticeBody } from './types';
 /**
  * File: platform-pagoplux/hooks.ts
  *
- * Hooks de la bandeja de PagoPlux del portal de plataforma: una consulta y las acciones que la modifican. Toda acción que sale bien vuelve
- * a leer la bandeja (`pagoPluxInboxKey`).
+ * Hooks of the PagoPlux inbox of the platform portal: a query and the actions that modify it. Every action that succeeds re-reads
+ * the inbox (`pagoPluxInboxKey`).
  */
 
 /**
  * Constant: STALE
  *
- * Los datos llegan ya cargados por la página de servidor: `staleTime` evita pedirlos otra vez al montar.
+ * The data arrives already loaded by the server page: `staleTime` avoids requesting it again on mount.
  */
 const STALE = 30_000;
 
 /**
  * Function: usePagoPluxInbox
  *
- * Bandeja de avisos y pedidos de PagoPlux que requieren trabajo manual (<PagoPluxInbox>).
+ * Inbox of PagoPlux notices and orders that require manual work (<PagoPluxInbox>).
  */
 export function usePagoPluxInbox(initialData?: PagoPluxInbox) {
   return useQuery({ queryKey: pagoPluxInboxKey, queryFn: platformPagoPluxApi.inbox, initialData, staleTime: STALE });
@@ -31,8 +31,8 @@ export function usePagoPluxInbox(initialData?: PagoPluxInbox) {
 /**
  * Function: useLinkInboxEvent
  *
- * Vincula un aviso sin casar a un pedido. Cada acción que sale bien relee la bandeja antes de resolver: el aviso o el pedido tratado ya no
- * aparece.
+ * Links an unmatched notice to an order. Every action that succeeds re-reads the inbox before resolving: the handled notice or order no
+ * longer appears.
  */
 export function useLinkInboxEvent() {
   return useApiMutation((v: { eventId: string; intentId: string }) => platformPagoPluxApi.link(v.eventId, v.intentId), [pagoPluxInboxKey]);
@@ -40,7 +40,7 @@ export function useLinkInboxEvent() {
 /**
  * Function: useDiscardInboxEvent
  *
- * Descarta un aviso sin casar con una nota.
+ * Discards an unmatched notice with a note.
  */
 export function useDiscardInboxEvent() {
   return useApiMutation((v: { eventId: string; note: string }) => platformPagoPluxApi.discard(v.eventId, v.note), [pagoPluxInboxKey]);
@@ -48,7 +48,7 @@ export function useDiscardInboxEvent() {
 /**
  * Function: useReleaseInboxIntent
  *
- * Libera un pedido en revisión.
+ * Releases an order under review.
  */
 export function useReleaseInboxIntent() {
   return useApiMutation((intentId: string) => platformPagoPluxApi.release(intentId), [pagoPluxInboxKey]);
@@ -56,7 +56,7 @@ export function useReleaseInboxIntent() {
 /**
  * Function: useRegisterQuarantineNotice
  *
- * «Registrar aviso»: el aviso nuevo aparece en «Avisos sin casar» y la fila sale de «Avisos con otro estado» al releer la bandeja.
+ * «Registrar aviso»: the new notice appears in «Avisos sin casar» and the row leaves «Avisos con otro estado» when the inbox is re-read.
  */
 export function useRegisterQuarantineNotice() {
   return useApiMutation((v: { noticeId: string } & RegisterNoticeBody) => {
@@ -64,15 +64,15 @@ export function useRegisterQuarantineNotice() {
     return platformPagoPluxApi.registerNotice(noticeId, body);
   }, [pagoPluxInboxKey]);
 }
-/** «Descartar» una fila de cuarentena: la fila sale de «Avisos con otro estado» al releer la bandeja. */
+/** «Descartar» a quarantine row: the row leaves «Avisos con otro estado» when the inbox is re-read. */
 export function useDiscardQuarantineNotice() {
   return useApiMutation((v: { noticeId: string; note: string }) => platformPagoPluxApi.discardQuarantineNotice(v.noticeId, v.note), [pagoPluxInboxKey]);
 }
-/** «Anular registro»: el aviso sale de «Avisos sin casar» y su fila vuelve a «Avisos con otro estado» al releer la bandeja. */
+/** «Anular registro»: the notice leaves «Avisos sin casar» and its row returns to «Avisos con otro estado» when the inbox is re-read. */
 export function useAnnulRegisteredNotice() {
   return useApiMutation((eventId: string) => platformPagoPluxApi.annulRegisteredNotice(eventId), [pagoPluxInboxKey]);
 }
-/** «Enviar a revisión»: el pedido sale de «atascados» y entra en «Pedidos en revisión» al releer la bandeja. */
+/** «Enviar a revisión»: the order leaves «atascados» and enters «Pedidos en revisión» when the inbox is re-read. */
 export function useSendIntentToReview() {
   return useApiMutation((v: { intentId: string; note: string }) => platformPagoPluxApi.sendToReview(v.intentId, v.note), [pagoPluxInboxKey]);
 }

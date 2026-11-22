@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
 /**
  * Class: AccessTenantInitializer
  *
- * Paso del aprovisionamiento de una institución nueva que crea su árbol de contextos, los roles por defecto y el rol de administrador
- * del primer usuario (ver {@code Permissions.initializeTenant}). Orden 20.
+ * Step of the provisioning of a new institution that creates its context tree, the default roles and the first user's admin role
+ * (see {@code Permissions.initializeTenant}). Order 20.
  */
 @Component
 public class AccessTenantInitializer implements TenantInitializer {

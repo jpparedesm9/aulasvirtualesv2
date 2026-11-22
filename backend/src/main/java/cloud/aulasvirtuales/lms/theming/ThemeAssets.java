@@ -6,13 +6,13 @@ import java.util.UUID;
 /**
  * Interface: ThemeAssets
  *
- * Archivos del tema de la institución actual que otros módulos necesitan (p. ej. el logo en el PDF de un certificado).
+ * Files of the current institution's theme that other modules need (e.g. the logo in a certificate's PDF).
  */
 public interface ThemeAssets {
     /**
      * Function: logoAssetId
      *
-     * Asset del logo del tema de la institución actual; vacío si no tiene.
+     * Logo asset of the current institution's theme; empty if it has none.
      */
     Optional<UUID> logoAssetId();
 }

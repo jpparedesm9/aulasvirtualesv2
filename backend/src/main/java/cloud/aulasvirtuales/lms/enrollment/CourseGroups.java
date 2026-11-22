@@ -11,114 +11,114 @@ import java.util.UUID;
 /**
  * Interface: CourseGroups
  *
- * Paralelos de un curso y la regla de quién ve a qué estudiantes. Es la única fuente de esa regla: ningún otro módulo la reimplementa,
- * y los listados de estudiantes para docentes la consultan aquí. Implementa {@code CourseGroupQueries}.
+ * Parallel groups of a course and the rule of who sees which students. It is the only source of that rule: no other module reimplements it,
+ * and the student listings for teachers query it here. Implements {@code CourseGroupQueries}.
  *
  * About:
  *
- *    - *Restringido*: quien mira tiene su vista limitada a sus paralelos en el curso ({@link #isRestricted}). Sin restricción ve a todos.
- *    - Los métodos «con número fijo de consultas» resuelven la restricción una vez, para pintar listas sin una consulta por fila.
+ *    - *Restricted*: the viewer has their view limited to their own parallel groups in the course ({@link #isRestricted}). Without restriction they see everyone.
+ *    - The «fixed number of queries» methods resolve the restriction once, to render lists without one query per row.
  */
 public interface CourseGroups {
-    /** Paralelos del curso, por orden y nombre. */
+    /** Parallel groups of the course, by order and name. */
     List<GroupRef> of(UUID courseId);
-    /** Paralelos de la persona en el curso. */
+    /** Parallel groups of the person in the course. */
     List<GroupRef> groupsOf(UUID userId, UUID courseId);
-    /** Paralelos por persona, para pintar una lista sin una consulta por fila. */
+    /** Parallel groups per person, to render a list without one query per row. */
     Map<UUID, List<GroupRef>> groupsByUser(UUID courseId, Collection<UUID> userIds);
     /**
      * Function: isRestricted
      *
-     * Indica si la persona tiene su vista limitada a sus paralelos en este curso.
+     * Tells whether the person has their view limited to their own parallel groups in this course.
      *
      * Parameters:
      *
-     *    viewerId - Quien mira.
-     *    courseId - Curso.
+     *    viewerId - The viewer.
+     *    courseId - Course.
      */
     boolean isRestricted(UUID viewerId, UUID courseId);
     /**
      * Function: visibleStudentIds
      *
-     * Estudiantes con matrícula vigente que quien mira puede ver.
+     * Students with a current enrolment that the viewer can see.
      *
      * Parameters:
      *
-     *    viewerId - Quien mira.
-     *    courseId - Curso.
-     *    group    - Filtro: null = todos los visibles, {@link #NO_GROUP} = los que no tienen paralelo, otro valor = ese paralelo.
+     *    viewerId - The viewer.
+     *    courseId - Course.
+     *    group    - Filter: null = all the visible ones, {@link #NO_GROUP} = those without a parallel group, any other value = that parallel group.
      */
     List<UUID> visibleStudentIds(UUID viewerId, UUID courseId, UUID group);
-    /** ¿Puede quien mira ver a este estudiante? */
+    /** Can the viewer see this student? */
     boolean canSeeStudent(UUID viewerId, UUID courseId, UUID studentId);
     /**
      * Function: canSeePerson
      *
-     * Indica si quien mira puede ver a esta persona en el curso, sea cual sea el estado de su matrícula (también suspendida o ya baja).
-     * Sin restricción, siempre; con ella, solo si la persona comparte algún paralelo con quien mira.
+     * Tells whether the viewer can see this person in the course, whatever the state of their enrolment (also suspended or already withdrawn).
+     * Without restriction, always; with it, only if the person shares some parallel group with the viewer.
      */
     boolean canSeePerson(UUID viewerId, UUID courseId, UUID userId);
     /**
      * Function: visiblePeople
      *
-     * De estas personas, las que quien mira ve en las listas del curso, como en la lista de participantes: sin restricción, todas; con
-     * ella, las que comparten algún paralelo con quien mira ({@link #canSeePerson}) y el personal del curso (alguna matrícula con un rol
-     * que no es de estudiante). Resuelve la restricción una vez y responde con un número fijo de consultas, no una por persona.
+     * Of these people, those whom the viewer sees in the course lists, as in the participants list: without restriction, all of them; with
+     * it, those who share some parallel group with the viewer ({@link #canSeePerson}) and the course staff (any enrolment with a role
+     * that is not a student role). Resolves the restriction once and answers with a fixed number of queries, not one per person.
      */
     Set<UUID> visiblePeople(UUID viewerId, UUID courseId, Collection<UUID> userIds);
     /**
      * Function: visibleStudents
      *
-     * Solo estudiantes: de estas personas, las que son estudiantes del curso (rol de arquetipo STUDENT, en cualquier estado de matrícula)
-     * y quien mira ve. Sin restricción, todos los pedidos que sean estudiantes del curso; con restricción, los que comparten algún
-     * paralelo con quien mira.
+     * Students only: of these people, those who are students of the course (STUDENT archetype role, in any enrolment state)
+     * and whom the viewer sees. Without restriction, all the requested ones that are students of the course; with restriction, those who share some
+     * parallel group with the viewer.
      *
-     * A diferencia de {@link #visiblePeople}, sin la excepción del personal (Ruling 14): un estudiante de otro paralelo que además tiene
-     * una matrícula de docente no se ve. Un número fijo de consultas, no una por persona.
+     * Unlike {@link #visiblePeople}, without the staff exception (Ruling 14): a student of another parallel group who also holds
+     * a teacher enrolment is not seen. A fixed number of queries, not one per person.
      */
     Set<UUID> visibleStudents(UUID viewerId, UUID courseId, Collection<UUID> userIds);
     /**
      * Function: seesGroup
      *
-     * Indica si quien mira ve este paralelo: es miembro, es docente no restringido, o es restringido y lo tiene asignado.
+     * Tells whether the viewer sees this parallel group: they are a member, an unrestricted teacher, or restricted and have it assigned.
      */
     boolean seesGroup(UUID viewerId, UUID courseId, UUID groupId);
     /**
      * Function: enrolledWhoSeeGroup
      *
-     * Las personas con matrícula vigente en el curso para las que {@link #seesGroup} es cierto: los miembros del paralelo y el personal
-     * docente (matrícula con rol de arquetipo EDITING_TEACHER o TEACHER) que lo ve. Pensado para avisar a una audiencia con un número
-     * acotado de consultas (miembros, matrículas docentes y el permiso de cada docente, nunca una pregunta por matriculado).
+     * The people with a current enrolment in the course for whom {@link #seesGroup} is true: the members of the parallel group and the teaching
+     * staff (enrolment with an EDITING_TEACHER or TEACHER archetype role) who see it. Meant for notifying an audience with a bounded
+     * number of queries (members, teacher enrolments and each teacher's permission, never one question per enrolled person).
      *
      * Returns:
      *
-     *    Ids de usuario; vacío si el paralelo no es de este curso.
+     *    User ids; empty if the parallel group does not belong to this course.
      */
     List<UUID> enrolledWhoSeeGroup(UUID courseId, UUID groupId);
 
     /**
      * Constant: NO_GROUP
      *
-     * Valor de {@code group} que pide los estudiantes sin paralelo (el UUID nulo, todo ceros).
+     * Value of {@code group} that asks for the students without a parallel group (the nil UUID, all zeros).
      */
     UUID NO_GROUP = new UUID(0L, 0L);
 
     /**
      * Function: parseGroup
      *
-     * Lee el parámetro {@code group} de una petición.
+     * Reads the {@code group} parameter of a request.
      *
      * Parameters:
      *
-     *    group - Valor crudo: ausente o en blanco = todos, {@code none} = sin paralelo, o el id de un paralelo.
+     *    group - Raw value: absent or blank = all, {@code none} = no parallel group, or the id of a parallel group.
      *
      * Returns:
      *
-     *    {@code null} (todos), {@link #NO_GROUP} o el id del paralelo.
+     *    {@code null} (all), {@link #NO_GROUP} or the id of the parallel group.
      *
      * Throws:
      *
-     *    DomainException con {@code VALIDATION} (422) si el valor no es ni {@code none} ni un UUID.
+     *    DomainException with {@code VALIDATION} (422) if the value is neither {@code none} nor a UUID.
      */
     static UUID parseGroup(String group) {
         if (group == null || group.isBlank()) return null;

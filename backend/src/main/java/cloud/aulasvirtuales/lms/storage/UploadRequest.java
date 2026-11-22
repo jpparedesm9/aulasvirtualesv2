@@ -8,8 +8,8 @@ import jakarta.validation.constraints.Size;
 /**
  * Class: UploadRequest
  *
- * Solicitud de subida directa a S3/R2. {@code purpose} nulo equivale a {@link AssetPurpose#BRANDING} (compatibilidad con los
- * clientes anteriores al material de curso); {@link #purposeOrDefault()} aplica ese valor.
+ * Direct upload request to S3/R2. A null {@code purpose} is equivalent to {@link AssetPurpose#BRANDING} (compatibility with
+ * clients prior to course material); {@link #purposeOrDefault()} applies that value.
  */
 public record UploadRequest(@NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
                             @NotBlank(message = "{validation.required}") String contentType,

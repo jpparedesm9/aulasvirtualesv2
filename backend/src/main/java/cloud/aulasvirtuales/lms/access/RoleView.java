@@ -5,15 +5,15 @@ import java.util.UUID;
 /**
  * Class: RoleView
  *
- * Vista pública de un rol de la institución. Los arquetipos de curso son EDITING_TEACHER, TEACHER (sin edición) y STUDENT; son los roles que
- * se pueden asignar al matricular.
+ * Public view of an institution role. The course archetypes are EDITING_TEACHER, TEACHER (non-editing) and STUDENT; these are the roles
+ * that can be assigned on enrollment.
  *
  * Parameters:
  *
- *    id        - Identificador del rol.
- *    code      - Código estable (p. ej. {@code admin}, {@code student}).
- *    name      - Nombre visible.
- *    archetype - Arquetipo del que parte el rol; fija sus permisos por defecto.
+ *    id        - Role identifier.
+ *    code      - Stable code (e.g. {@code admin}, {@code student}).
+ *    name      - Display name.
+ *    archetype - Archetype the role is based on; sets its default permissions.
  */
 public record RoleView(UUID id, String code, String name, String archetype) {
     /**
@@ -21,7 +21,7 @@ public record RoleView(UUID id, String code, String name, String archetype) {
      *
      * Returns:
      *
-     *    true si el arquetipo es EDITING_TEACHER, TEACHER o STUDENT, es decir, si el rol puede asignarse al matricular.
+     *    true if the archetype is EDITING_TEACHER, TEACHER or STUDENT, that is, if the role can be assigned on enrollment.
      */
     public boolean isCourseRole() {
         return "EDITING_TEACHER".equals(archetype) || "TEACHER".equals(archetype) || "STUDENT".equals(archetype);

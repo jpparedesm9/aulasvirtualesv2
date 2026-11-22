@@ -5,32 +5,32 @@ import java.util.UUID;
 /**
  * Interface: MembershipRefunds
  *
- * Reembolso manual de un cobro de membresía de PagoPlux, hecho por el superadministrador fuera de la aplicación (spec 2026-11-18 §4.7: el
- * Plan 1 no reembolsa en PagoPlux). Solo asienta: {@code REFUND} con la comisión devuelta por el mismo camino del libro mayor que el
- * webhook de PayPal, y el pago pasa a {@code REFUNDED} si queda reembolsado entero. No toca el acceso del miembro.
+ * Manual refund of a PagoPlux membership charge, done by the superadministrator outside the application (spec 2026-11-18 §4.7: Plan 1 does
+ * not refund in PagoPlux). It only records: {@code REFUND} with the commission returned through the same ledger path as the PayPal webhook,
+ * and the payment moves to {@code REFUNDED} if it ends up fully refunded. It does not touch the member's access.
  */
 public interface MembershipRefunds {
 
     /**
      * Function: refundManually
      *
-     * Asienta el reembolso de {@code amountCents} (1..lo que queda por reembolsar) del pago, con la referencia externa
-     * {@code "manual:" + reference}: idempotente (la misma referencia del mismo pago asienta una sola vez) y única (otro pago no puede
-     * reutilizarla, 409). 404 si el pago no existe; 422 si no es de membresía de PagoPlux o los datos no son válidos; 409 si el importe
-     * supera lo que queda por reembolsar (sin asientos). Una transacción con la fila del pago bloqueada y la auditoría dentro.
+     * Records the refund of {@code amountCents} (1..what remains to be refunded) of the payment, with the external reference
+     * {@code "manual:" + reference}: idempotent (the same reference for the same payment records only once) and unique (another payment
+     * cannot reuse it, 409). 404 if the payment does not exist; 422 if it is not a PagoPlux membership payment or the data are not valid;
+     * 409 if the amount exceeds what remains to be refunded (no entries). One transaction with the payment row locked and the audit inside.
      *
      * Parameters:
      *
-     *    paymentId   - Pago de membresía de PagoPlux que se reembolsa.
-     *    amountCents - Importe devuelto, entre 1 y lo que queda por reembolsar.
-     *    reference   - Referencia escrita por la persona (1 a 100 caracteres); se guarda como {@code manual:} más la referencia.
-     *    note        - Nota (1 a 500 caracteres).
-     *    actor       - Superadministrador que lo asienta; queda en la auditoría.
+     *    paymentId   - PagoPlux membership payment being refunded.
+     *    amountCents - Amount returned, between 1 and what remains to be refunded.
+     *    reference   - Reference written by the person (1 to 100 characters); stored as {@code manual:} plus the reference.
+     *    note        - Note (1 to 500 characters).
+     *    actor       - Superadministrator who records it; goes into the audit.
      *
      * Throws:
      *
-     *    DomainException - 404 si el pago no existe; 422 si no es de membresía de PagoPlux o los datos no son válidos; 409 si el importe
-     *    supera lo reembolsable o la referencia ya es de otro pago o importe.
+     *    DomainException - 404 if the payment does not exist; 422 if it is not a PagoPlux membership payment or the data are not valid; 409
+     *    if the amount exceeds the refundable amount or the reference already belongs to another payment or amount.
      */
     void refundManually(UUID paymentId, long amountCents, String reference, String note, UUID actor);
 }

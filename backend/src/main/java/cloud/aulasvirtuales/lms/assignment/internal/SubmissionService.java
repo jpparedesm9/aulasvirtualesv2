@@ -25,15 +25,15 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: SubmissionService
  *
- * Entrega del estudiante (un intento por persona, reemplazable hasta que se califica). {@link #submit} es UNA transacción:
- * valida la ventana y el contenido, guarda texto, enlace y archivos, completa el ítem en el progreso y publica
- * {@link AssignmentSubmitted}. Un fallo en cualquier punto no deja nada (los archivos reemplazados solo se borran en esta misma
- * transacción, y su objeto de S3 después del commit).
+ * The student's submission (one attempt per person, replaceable until it is graded). {@link #submit} is ONE transaction:
+ * it validates the window and the content, saves text, link and files, completes the item in progress and publishes
+ * {@link AssignmentSubmitted}. A failure at any point leaves nothing (replaced files are only deleted in this same
+ * transaction, and their S3 object after the commit).
  */
 @Service
 public class SubmissionService {
 
-    /** Tope de caracteres del texto de la entrega (el CHECK de {@code assignment_submission.body_text}). */
+    /** Character cap of the submission text (the {@code assignment_submission.body_text} CHECK). */
     static final int MAX_TEXT_LENGTH = 200_000;
 
     private final AssignmentAccess access;
@@ -60,16 +60,16 @@ public class SubmissionService {
     /**
      * Function: submit
      *
-     * Crea o reemplaza la entrega de quien llama. 404 si la tarea no es visible; 403 si edita el curso o no está matriculado; 409
-     * {@code ASSIGNMENT_CLOSED} fuera de ventana; 409 {@code ASSIGNMENT_LOCKED} si ya está calificada; 422 por contenido inválido.
+     * Creates or replaces the caller's submission. 404 if the assignment is not visible; 403 if they edit the course or are not enrolled; 409
+     * {@code ASSIGNMENT_CLOSED} outside the window; 409 {@code ASSIGNMENT_LOCKED} if already graded; 422 for invalid content.
      */
     @Transactional
     public SubmissionView submit(UUID courseId, UUID itemId, String text, String linkUrl, List<UUID> assetIds) {
         AssignmentAccess.Ctx ctx = access.requireSubmitter(courseId, itemId);
         ctx.course().requireWritable();
         UUID userId = ctx.userId();
-        // Orden de bloqueos (el mismo que el borrado del ítem): ítem (KEY SHARE) → tarea (SHARE) → (tarea, estudiante) → assets.
-        // SHARE en la tarea: una edición simultánea espera a esta entrega, pero las entregas no se serializan entre personas.
+        // Lock order (the same as item deletion): item (KEY SHARE) → assignment (SHARE) → (assignment, student) → assets.
+        // SHARE on the assignment: a concurrent edit waits for this submission, but submissions are not serialized across people.
         if (!configs.lockItemKeyShare(itemId)) throw notFound();
         Config c = configs.findByItemForShare(itemId).filter(x -> x.courseId().equals(courseId)).orElseThrow(SubmissionService::notFound);
         Instant now = clock.now().truncatedTo(ChronoUnit.MICROS);
@@ -89,15 +89,15 @@ public class SubmissionService {
         boolean late = current.map(SubmissionStore.Row::late).orElse(false) || window == Window.LATE;
         UUID id = submissions.upsert(itemId, userId, cleanText, cleanLink, now, late);
         List<UUID> removed = submissions.replaceFiles(id, files);
-        for (UUID assetId : removed) assets.delete(assetId);     // las filas ya no lo referencian; el objeto de S3 sale tras el commit
+        for (UUID assetId : removed) assets.delete(assetId);     // the rows no longer reference it; the S3 object goes after the commit
         progress.activityParticipated(userId, courseId, itemId);
         events.publishEvent(new AssignmentSubmitted(courseId, itemId, userId, late, now));
         return views.of(submissions.find(itemId, userId).orElseThrow());
     }
 
     /**
-     * Texto sin espacios de los bordes o {@code null} si no tiene palabras; con texto no habilitado, más caracteres o más palabras
-     * de las permitidas ⇒ 422.
+     * Text without edge spaces or {@code null} if it has no words; with text not enabled, more characters or more words
+     * than allowed ⇒ 422.
      */
     private static String cleanText(Config c, String text) {
         if (text == null) return null;
@@ -116,8 +116,8 @@ public class SubmissionService {
     }
 
     /**
-     * Cada archivo: único, READY, de propósito {@code ASSIGNMENT_SUBMISSION}, de quien entrega, dentro del tope de la tarea y no
-     * usado por otra entrega. El bloqueo por asset serializa dos entregas que intentan quedarse con el mismo archivo.
+     * Each file: unique, READY, with purpose {@code ASSIGNMENT_SUBMISSION}, owned by the submitter, within the assignment's cap and not
+     * used by another submission. The per-asset lock serializes two submissions trying to claim the same file.
      */
     private void validateFiles(Config c, List<UUID> ids, UUID userId, UUID submissionId) {
         if (ids.isEmpty()) return;

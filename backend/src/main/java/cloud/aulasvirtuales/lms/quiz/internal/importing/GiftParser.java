@@ -16,23 +16,23 @@ import java.util.regex.Pattern;
 /**
  * Class: GiftParser
  *
- * Formato GIFT de Moodle, analizado a mano (Moodle {@code qformat_gift}). Archivo UTF-8 (con o sin BOM); preguntas separadas por
- * líneas en blanco; las líneas que empiezan con {@code //} son comentarios; {@code $CATEGORY: ruta} fija la categoría de las siguientes.
- * Una pregunta: {@code ::título::}, {@code [html|moodle|plain|markdown]} opcional, enunciado y un bloque de respuestas entre llaves:
+ * Moodle GIFT format, parsed by hand (Moodle {@code qformat_gift}). UTF-8 file (with or without BOM); questions separated by
+ * blank lines; lines that start with {@code //} are comments; {@code $CATEGORY: path} sets the category of the following ones.
+ * A question: {@code ::title::}, optional {@code [html|moodle|plain|markdown]}, the question text and a block of answers between braces:
  *
- *   - {@code {}} ensayo; sin llaves, descripción;
- *   - {@code {T}}, {@code {FALSE#mal#bien}} verdadero o falso;
- *   - {@code {=a ~b}} opción única; {@code {~%50%a ~%50%b ~%-100%c}} (sin {@code =}) opción múltiple;
- *   - {@code {=a =b}} respuesta corta; {@code {=x -> y}} emparejar ({@code = -> y} es un distractor);
- *   - {@code {#3.14:0.01}}, {@code {#1..5}} o {@code {#=3.14:0.01 =%50%3.1:0.1}} numérica.
+ *   - {@code {}} essay; without braces, description;
+ *   - {@code {T}}, {@code {FALSE#wrong#right}} true or false;
+ *   - {@code {=a ~b}} single choice; {@code {~%50%a ~%50%b ~%-100%c}} (without {@code =}) multiple choice;
+ *   - {@code {=a =b}} short answer; {@code {=x -> y}} matching ({@code = -> y} is a distractor);
+ *   - {@code {#3.14:0.01}}, {@code {#1..5}} or {@code {#=3.14:0.01 =%50%3.1:0.1}} numerical.
  *
- * {@code %n%} es el porcentaje de la respuesta, {@code #} su retroalimentación y {@code ####} la retroalimentación general. Texto
- * después de las llaves: la pregunta es «palabra que falta» y las llaves se ven como {@code _____}. Escapes: {@code \= \~ \# \{ \} \:},
- * {@code \\} y {@code \n} (salto de línea).
+ * {@code %n%} is the answer's percentage, {@code #} its feedback and {@code ####} the general feedback. Text
+ * after the braces: the question is a "missing word" and the braces are rendered as {@code _____}. Escapes: {@code \= \~ \# \{ \} \:},
+ * {@code \\} and {@code \n} (line break).
  */
 public final class GiftParser {
 
-    /** Marcadores privados que sustituyen a los caracteres escapados mientras se analiza (U+E000…). */
+    /** Private markers that replace the escaped characters while parsing (U+E000…). */
     private static final char[] ESCAPABLE = {'\\', ':', '#', '=', '{', '}', '~'};
     private static final char NEWLINE_MARK = '';
     private static final Pattern FORMAT = Pattern.compile("^\\[(html|moodle|plain|markdown)]", Pattern.CASE_INSENSITIVE);
@@ -71,9 +71,9 @@ public final class GiftParser {
         return out;
     }
 
-    // ------------------------------------------------------------------ lectura y escapes
+    // ------------------------------------------------------------------ reading and escapes
 
-    /** UTF-8 estricto sin BOM, con saltos de línea {@code \n}. */
+    /** Strict UTF-8 without BOM, with {@code \n} line breaks. */
     private static String decode(byte[] content) {
         try {
             String s = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
@@ -85,7 +85,7 @@ public final class GiftParser {
         }
     }
 
-    /** Cambia cada escape por su marcador privado (los marcadores que ya traía el archivo se quitan). */
+    /** Replaces each escape with its private marker (markers the file already carried are removed). */
     private static String protect(String s) {
         StringBuilder out = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {
@@ -110,7 +110,7 @@ public final class GiftParser {
         return out.toString();
     }
 
-    /** Los marcadores vuelven a ser el carácter que escapaban. */
+    /** The markers become the character they escaped again. */
     private static String restore(String s) {
         StringBuilder out = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {
@@ -122,7 +122,7 @@ public final class GiftParser {
         return out.toString();
     }
 
-    // ------------------------------------------------------------------ una pregunta
+    // ------------------------------------------------------------------ one question
 
     private static ImportedQuestion question(int index, String category, String raw) {
         String s = raw.strip();
@@ -175,7 +175,7 @@ public final class GiftParser {
                 simplified);
     }
 
-    /** El tipo y los datos según el bloque de respuestas; {@code type} nulo si no se reconoce. */
+    /** The type and data according to the answers block; {@code type} null if not recognized. */
     private record Answers(QuestionType type, QuestionData data, boolean simplified) { }
 
     private static Answers answers(String a, String format) {
@@ -201,12 +201,12 @@ public final class GiftParser {
         return new Answers(QuestionType.TRUE_FALSE, data, lossy);
     }
 
-    /** Una respuesta del bloque: si empieza con {@code =}, su porcentaje, su texto y su retroalimentación. */
+    /** One answer of the block: whether it starts with {@code =}, its percentage, its text and its feedback. */
     private record Item(boolean correct, BigDecimal fraction, String text, String feedback) { }
 
     /**
-     * Separa en respuestas que empiezan con {@code =} o {@code ~}; el texto antes de la primera se ignora. Solo las primeras
-     * {@value #MAX_ITEMS} (el validador admite 20: con más, la pregunta se omite igual sin construir miles de opciones).
+     * Splits into answers that start with {@code =} or {@code ~}; the text before the first one is ignored. Only the first
+     * {@value #MAX_ITEMS} (the validator accepts 20: with more, the question is skipped anyway without building thousands of options).
      */
     private static List<Item> items(String a) {
         List<Item> out = new ArrayList<>();
@@ -279,7 +279,7 @@ public final class GiftParser {
         return new Answers(QuestionType.MATCHING, new QuestionData.Matching(pairs, distractors), lossy);
     }
 
-    /** {@code valor:tolerancia}, {@code mín..máx}, o varias respuestas con {@code =}; cada una con su {@code #retro}. */
+    /** {@code value:tolerance}, {@code min..max}, or several answers with {@code =}; each with its {@code #feedback}. */
     private static Answers numerical(String a, String format) {
         List<QuestionData.Numerical.NumAnswer> answers = new ArrayList<>();
         boolean lossy = false;
@@ -312,11 +312,11 @@ public final class GiftParser {
         return new Item(true, BigDecimal.ONE, parts[0].strip(), parts.length > 1 ? parts[1] : null);
     }
 
-    // ------------------------------------------------------------------ textos
+    // ------------------------------------------------------------------ texts
 
     private record Text(String md, boolean lossy) { }
 
-    /** Enunciado o retroalimentación: los escapes restaurados y convertido según el formato (GIFT no trae imágenes). */
+    /** Question text or feedback: escapes restored and converted according to the format (GIFT carries no images). */
     private static Text text(String raw, String format) {
         HtmlToMarkdown.Result r = HtmlToMarkdown.fromFormat(restore(raw), format);
         return new Text(r.markdown(), r.simplified() || !r.images().isEmpty());

@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 /**
  * Class: TenantBalance
  *
- * Único punto de C que conoce la API de B («Dependencias de B», punto 2). Se llama dentro de la transacción y bajo el bloqueo del llamante.
+ * The only point of C that knows B's API («Dependencies of B», point 2). It is called inside the transaction and under the caller's lock.
  */
 @Component
 public class TenantBalance {
@@ -16,7 +16,7 @@ public class TenantBalance {
     /**
      * Class: Snapshot
      *
-     * Saldo disponible y pendiente de la institución, en centavos.
+     * The institution's available and pending balance, in cents.
      */
     public record Snapshot(long availableCents, long pendingCents) { }
 
@@ -27,15 +27,15 @@ public class TenantBalance {
     /**
      * Function: of
      *
-     * Lee el saldo del libro mayor de la institución ({@link Ledger#balance}).
+     * Reads the institution's ledger balance ({@link Ledger#balance}).
      *
      * Parameters:
      *
-     *    tenantId - Institución consultada.
+     *    tenantId - Institution queried.
      *
      * Returns:
      *
-     *    El saldo disponible y el pendiente.
+     *    The available and the pending balance.
      */
     public Snapshot of(UUID tenantId) {
         LedgerBalance b = ledger.balance(tenantId);

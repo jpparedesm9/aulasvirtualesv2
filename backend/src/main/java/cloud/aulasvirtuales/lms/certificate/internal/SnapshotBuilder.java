@@ -27,19 +27,19 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: SnapshotBuilder
  *
- * Arma lo que se imprime en un certificado (spec frente C §5.3, §6.2) con los datos actuales: nombre visible y cédula de la persona,
- * nombre, horas, fechas y periodo del curso, nota (solo aprobación), nombre e idioma de la institución, y la plantilla ya resuelta. Los
- * datos que la plantilla apaga quedan nulos. Devuelve a la vez la entrada del renderizador (con las imágenes) y la foto que se guarda en
- * {@code certificate.snapshot} (con los ids de las imágenes, sin sus bytes). Todas las fechas impresas se pasan a día en la zona de la
- * plataforma ({@code app.certificate.zone}), la misma para todos los participantes: nunca la del perfil (Ruling 5).
+ * Builds what is printed on a certificate (spec front C §5.3, §6.2) from current data: the person's display name and national ID,
+ * the course's name, hours, dates and period, the grade (approval only), the institution's name and language, and the already resolved template. Data
+ * the template turns off stays null. It returns at once the renderer's input (with the images) and the snapshot saved in
+ * {@code certificate.snapshot} (with the image ids, without their bytes). All printed dates are converted to a day in the platform's
+ * zone ({@code app.certificate.zone}), the same for every participant: never the profile's (Ruling 5).
  */
 @Component
 class SnapshotBuilder {
 
-    /** Lo actual de la persona, el curso y la institución, antes de aplicar la plantilla. {@code gradePercent}: nula si no hay nota. */
+    /** Current data of the person, the course and the institution, before applying the template. {@code gradePercent}: null if there is no grade. */
     record Facts(String locale, String institutionName, String host, String participantName, String nationalId, String courseName, BigDecimal hours, Instant startAt, Instant endAt, String periodName, Integer gradePercent) { }
 
-    /** La foto guardada: lo impreso, con ids de asset en lugar de imágenes. */
+    /** The saved snapshot: what was printed, with asset ids instead of images. */
     record Printed(String locale, CertificateType type, String institutionName, String participantName, String nationalId,
                    String courseName, BigDecimal hours, LocalDate startDate, LocalDate endDate, Integer gradePercent, String periodName,
                    LocalDate issuedOn, String code, String verificationUrl, String style, String accentColor, UUID logoAssetId,
@@ -47,7 +47,7 @@ class SnapshotBuilder {
 
     record PrintedSignature(UUID assetId, String name, String role) { }
 
-    /** Lo que recibe el renderizador y la foto en JSON. */
+    /** What the renderer receives and the snapshot as JSON. */
     record Built(CertificateSnapshot render, String snapshotJson) { }
 
     private final Courses courses;
@@ -73,16 +73,16 @@ class SnapshotBuilder {
         this.zone = props.zoneId();
     }
 
-    /** Para una emisión nueva: la nota es la oficial de ahora. 404 si el curso no existe o la persona no es una cuenta de la institución. */
+    /** For a new issuance: the grade is the official one as of now. 404 if the course does not exist or the person is not an account of the institution. */
     @Transactional(readOnly = true)
     Facts facts(UUID courseId, UUID userId, CertificateType type) {
         return facts(courseId, userId, type, () -> gradePercent(courseId, userId));
     }
 
     /**
-     * Para regenerar: los datos actuales salvo la nota, que es la impresa al emitir ({@code printedGrade}, de la foto guardada; nula si
-     * no se imprimió). Un certificado emitido no cambia de nota (spec frente E §10 ★, Ruling 33); una nota corregida se refleja
-     * revocando y volviendo a emitir.
+     * For regenerating: current data except the grade, which is the one printed at issuance ({@code printedGrade}, from the saved snapshot; null if
+     * none was printed). An issued certificate does not change its grade (spec front E §10 ★, Ruling 33); a corrected grade is reflected by
+     * revoking and issuing again.
      */
     @Transactional(readOnly = true)
     Facts regenerationFacts(UUID courseId, UUID userId, CertificateType type, Integer printedGrade) {
@@ -101,7 +101,7 @@ class SnapshotBuilder {
                 course.startAt(), course.endAt(), period, type == CertificateType.APPROVAL ? grade.get() : null);
     }
 
-    /** Aplica la plantilla a los datos: lo que ella apaga no se imprime ni se guarda. */
+    /** Applies the template to the data: what it turns off is neither printed nor saved. */
     Built build(Facts f, ResolvedTemplate tpl, CertificateType type, String code, Instant issuedAt) {
         String url = "https://" + f.host() + "/verificar/" + code;
         String nationalId = tpl.showNationalId() ? f.nationalId() : null;
@@ -123,8 +123,8 @@ class SnapshotBuilder {
     }
 
     /**
-     * La nota con la que se imprime la aprobación: la oficial del calificador, solo si es definitiva y existe (si no, no se imprime). El
-     * certificado nunca imprime una nota que el estudiante no ve (spec frente E §5).
+     * The grade with which approval is printed: the grader's official one, only if it is definitive and exists (otherwise it is not printed). The
+     * certificate never prints a grade the student does not see (spec front E §5).
      */
     private Integer gradePercent(UUID courseId, UUID userId) {
         CertificateConfig c = configs.find(courseId).orElseGet(() -> CertificateConfig.disabled(courseId));

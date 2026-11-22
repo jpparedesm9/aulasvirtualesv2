@@ -4,8 +4,8 @@ import { extendTailwindMerge } from 'tailwind-merge';
 /**
  * Constant: twMerge
  *
- * Tokens propios de `styles/tailwind.css` que tailwind-merge debe reconocer para no confundirlos
- * (p. ej. `text-stat` es un tamaño, no un color) y para deduplicar `size-icon` vs `size-6`.
+ * Own tokens from `styles/tailwind.css` that tailwind-merge must recognize so as not to confuse them
+ * (e.g. `text-stat` is a size, not a color) and to deduplicate `size-icon` vs `size-6`.
  */
 const twMerge = extendTailwindMerge({
   extend: {
@@ -22,7 +22,7 @@ const twMerge = extendTailwindMerge({
 /**
  * Function: cn
  *
- * Une clases condicionales (clsx) y resuelve conflictos de Tailwind con los tokens propios (<twMerge>); la última clase gana.
+ * Joins conditional classes (clsx) and resolves Tailwind conflicts with the own tokens (<twMerge>); the last class wins.
  */
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));

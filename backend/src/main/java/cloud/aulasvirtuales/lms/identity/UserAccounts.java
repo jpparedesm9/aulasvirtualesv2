@@ -10,168 +10,168 @@ import org.springframework.data.domain.Pageable;
 /**
  * Interface: UserAccounts
  *
- * API pública del módulo de identidad: cuentas de usuario de la institución del {@code TenantContext} actual. Las cuentas están
- * aisladas por institución (RLS); el correo y el nombre de usuario son únicos dentro de cada una. Estados: PENDING (alta pública sin
- * confirmar; no puede iniciar sesión), ACTIVE y SUSPENDED. Las altas respetan el tope de usuarios del plan mediante
- * {@link UserSlotGuard} y toman el bloqueo de plazas hasta el commit del llamador. Las rutas de alta con contraseña tienen una variante
- * "preparada" ({@link #preparePassword(String)}) para no calcular el hash Argon2, caro a propósito, dentro de una transacción.
+ * Public API of the identity module: user accounts of the institution in the current {@code TenantContext}. Accounts are
+ * isolated per institution (RLS); the email and the username are unique within each one. States: PENDING (unconfirmed public
+ * sign-up; cannot sign in), ACTIVE and SUSPENDED. Sign-ups respect the plan's user cap through
+ * {@link UserSlotGuard} and hold the seat lock until the caller commits. The password sign-up routes have a "prepared" variant
+ * ({@link #preparePassword(String)}) so as not to compute the Argon2 hash, expensive on purpose, inside a transaction.
  */
 public interface UserAccounts {
 
     /**
      * Function: create
      *
-     * Valida la contraseña y calcula su hash dentro de la transacción de quien llama; en un camino concurrido, mejor la variante preparada.
+     * Validates the password and computes its hash inside the caller's transaction; on a busy path, the prepared variant is better.
      *
      * Parameters:
      *
-     *    newUser - Datos de la cuenta, con la contraseña en claro.
+     *    newUser - Account data, with the password in the clear.
      *
      * Returns:
      *
-     *    La cuenta ACTIVE creada.
+     *    The created ACTIVE account.
      *
      * Throws:
      *
-     *    DomainException con {@code CONFLICT} si el correo o el usuario ya existen, {@code PASSWORD_POLICY} si la contraseña incumple la
-     *    política de la institución o {@code PLAN_LIMIT_REACHED} si no caben más usuarios.
+     *    DomainException with {@code CONFLICT} if the email or the username already exist, {@code PASSWORD_POLICY} if the password breaks the
+     *    institution's policy or {@code PLAN_LIMIT_REACHED} if no more users fit.
      */
     UserAccount create(NewUser newUser);
 
     /**
      * Function: create
      *
-     * Como {@link #create(NewUser)} con la contraseña ya preparada: no calcula nada caro ({@code rawPassword} no se mira).
+     * Like {@link #create(NewUser)} with the password already prepared: it computes nothing expensive ({@code rawPassword} is not looked at).
      *
      * Parameters:
      *
-     *    newUser  - Datos de la cuenta.
-     *    password - Contraseña obtenida con {@link #preparePassword(String)}.
+     *    newUser  - Account data.
+     *    password - Password obtained with {@link #preparePassword(String)}.
      *
      * Returns:
      *
-     *    La cuenta ACTIVE creada.
+     *    The created ACTIVE account.
      */
     UserAccount create(NewUser newUser, PreparedPassword password);
 
     /**
      * Function: createPending
      *
-     * Alta pública (membresía, cobros B): como {@link #create} (validación, unicidad, tope del plan) pero la cuenta nace PENDING y no
-     * puede iniciar sesión hasta que se active (primera aprobación de PayPal o confirmación del correo).
+     * Public sign-up (membership, payments B): like {@link #create} (validation, uniqueness, plan cap) but the account is born PENDING and cannot
+     * sign in until it is activated (first PayPal approval or email confirmation).
      *
      * Parameters:
      *
-     *    newUser - Datos de la cuenta, con la contraseña en claro.
+     *    newUser - Account data, with the password in the clear.
      *
      * Returns:
      *
-     *    La cuenta PENDING creada.
+     *    The created PENDING account.
      */
     UserAccount createPending(NewUser newUser);
 
     /**
      * Function: createPending
      *
-     * Como {@link #createPending(NewUser)} con la contraseña ya preparada: no calcula nada caro ({@code rawPassword} no se mira).
+     * Like {@link #createPending(NewUser)} with the password already prepared: it computes nothing expensive ({@code rawPassword} is not looked at).
      *
      * Parameters:
      *
-     *    newUser  - Datos de la cuenta.
-     *    password - Contraseña obtenida con {@link #preparePassword(String)}.
+     *    newUser  - Account data.
+     *    password - Password obtained with {@link #preparePassword(String)}.
      *
      * Returns:
      *
-     *    La cuenta PENDING creada.
+     *    The created PENDING account.
      */
     UserAccount createPending(NewUser newUser, PreparedPassword password);
 
     /**
      * Function: preparePassword
      *
-     * Valida la contraseña con la política de la institución ({@code PASSWORD_POLICY} si no la cumple) y calcula su hash. El hash es
-     * caro a propósito (Argon2: 16 MiB y decenas de milisegundos, con un tope de cálculos a la vez): llámese SIN transacción abierta,
-     * antes de abrir la que guarda el resultado, para no retener una conexión del pool mientras se calcula o se espera turno.
+     * Validates the password against the institution's policy ({@code PASSWORD_POLICY} if it does not comply) and computes its hash. The hash is
+     * expensive on purpose (Argon2: 16 MiB and tens of milliseconds, with a cap on simultaneous computations): call it WITHOUT an open transaction,
+     * before opening the one that stores the result, so as not to hold a pool connection while it is computed or while waiting for a turn.
      *
      * Parameters:
      *
-     *    rawPassword - Contraseña en claro.
+     *    rawPassword - Password in the clear.
      *
      * Returns:
      *
-     *    La contraseña lista para entregar a {@code create}, {@code createPending} o {@link #changePassword}.
+     *    The password ready to hand to {@code create}, {@code createPending} or {@link #changePassword}.
      *
      * Throws:
      *
-     *    DomainException con {@code PASSWORD_POLICY} si no cumple la política.
+     *    DomainException with {@code PASSWORD_POLICY} if it does not comply with the policy.
      */
     PreparedPassword preparePassword(String rawPassword);
 
     /**
      * Function: createWithoutPassword
      *
-     * Alta sin contraseña (carga masiva): valida el formato del usuario, el correo, la unicidad y el idioma de la institución, pasa por
-     * el tope del plan y crea la cuenta ACTIVE con {@code password_hash} nulo. No publica {@link UserCreated}: la bienvenida de la
-     * carga sale por su propia cola. Quien llama pone la transacción: el bloqueo de plazas dura hasta su commit.
+     * Sign-up without a password (bulk upload): validates the username format, the email, the uniqueness and the institution's language, goes through
+     * the plan cap and creates the ACTIVE account with a null {@code password_hash}. It does not publish {@link UserCreated}: the upload's
+     * welcome goes out through its own queue. The caller supplies the transaction: the seat lock lasts until its commit.
      *
      * Parameters:
      *
-     *    newUser - Datos de la cuenta.
+     *    newUser - Account data.
      *
      * Returns:
      *
-     *    La cuenta ACTIVE creada.
+     *    The created ACTIVE account.
      *
      * Throws:
      *
-     *    DomainException con {@code VALIDATION} (error en el campo) si el usuario, el correo, el nombre o el idioma no son válidos,
-     *    {@code CONFLICT} si el correo o el usuario ya existen, o {@code PLAN_LIMIT_REACHED}.
+     *    DomainException with {@code VALIDATION} (field error) if the username, email, name or language are not valid,
+     *    {@code CONFLICT} if the email or the username already exist, or {@code PLAN_LIMIT_REACHED}.
      */
     UserAccount createWithoutPassword(NewUserWithoutPassword newUser);
 
     /**
      * Function: createFromProvider
      *
-     * Alta al entrar con Google o Microsoft: cuenta ACTIVE sin contraseña, usuario generado del correo, tope del plan (sin cupo:
-     * {@code PLAN_LIMIT_REACHED}). No publica {@link UserCreated}: no hay bienvenida con enlace de contraseña.
+     * Sign-up when signing in with Google or Microsoft: ACTIVE account without a password, username generated from the email, plan cap (no room:
+     * {@code PLAN_LIMIT_REACHED}). It does not publish {@link UserCreated}: there is no welcome with a password link.
      *
      * Parameters:
      *
-     *    newUser - Correo, nombre e idioma de la identidad verificada.
+     *    newUser - Email, name and language of the verified identity.
      *
      * Returns:
      *
-     *    La cuenta ACTIVE creada.
+     *    The created ACTIVE account.
      *
      * Throws:
      *
-     *    DomainException con {@code CONFLICT} si el correo ya existe, o {@code PLAN_LIMIT_REACHED} si no hay cupo.
+     *    DomainException with {@code CONFLICT} if the email already exists, or {@code PLAN_LIMIT_REACHED} if there is no room.
      */
     UserAccount createFromProvider(NewUserFromProvider newUser);
 
     /**
      * Function: touchLastLogin
      *
-     * Anota solo {@code last_login_at}: no toca el contador ni el bloqueo por contraseña.
+     * Records only {@code last_login_at}: it does not touch the counter or the password lockout.
      *
      * Parameters:
      *
-     *    userId - Cuenta que entró.
+     *    userId - Account that signed in.
      */
     void touchLastLogin(UUID userId);
 
     /**
      * Function: deleteIfPending
      *
-     * Borra la cuenta solo si sigue PENDING (alta abandonada). Bloquea la fila; {@code true} si la borró.
+     * Deletes the account only if it is still PENDING (abandoned sign-up). Locks the row; {@code true} if it deleted it.
      *
      * Parameters:
      *
-     *    id - Cuenta a borrar.
+     *    id - Account to delete.
      *
      * Returns:
      *
-     *    true si la cuenta estaba PENDING y se borró.
+     *    true if the account was PENDING and was deleted.
      */
     boolean deleteIfPending(UUID id);
 
@@ -180,26 +180,26 @@ public interface UserAccounts {
      *
      * Parameters:
      *
-     *    emailOrUsername - Lo que la persona escribió al entrar. Con una arroba se busca primero por correo y, si no hay, por usuario.
+     *    emailOrUsername - What the person typed when signing in. With an at sign, it looks first by email and, if none, by username.
      *
      * Returns:
      *
-     *    La cuenta, o vacío.
+     *    The account, or empty.
      */
     Optional<UserAccount> findByLogin(String emailOrUsername);
 
     /**
      * Function: findByEmail
      *
-     * Búsqueda solo por correo (sin distinguir mayúsculas) en la institución actual; no cae al usuario como {@link #findByLogin}.
+     * Search by email only (case-insensitive) in the current institution; it does not fall back to the username like {@link #findByLogin}.
      *
      * Parameters:
      *
-     *    email - Correo.
+     *    email - Email.
      *
      * Returns:
      *
-     *    La cuenta, o vacío (también si el correo es null).
+     *    The account, or empty (also if the email is null).
      */
     Optional<UserAccount> findByEmail(String email);
 
@@ -208,11 +208,11 @@ public interface UserAccounts {
      *
      * Parameters:
      *
-     *    id - Identificador de la cuenta.
+     *    id - Account identifier.
      *
      * Returns:
      *
-     *    La cuenta, o vacío si no existe en la institución actual.
+     *    The account, or empty if it does not exist in the current institution.
      */
     Optional<UserAccount> findById(UUID id);
 
@@ -221,11 +221,11 @@ public interface UserAccounts {
      *
      * Parameters:
      *
-     *    pageable - Página; sin orden se ordena por nombre de usuario.
+     *    pageable - Page; with no sort it is ordered by username.
      *
      * Returns:
      *
-     *    Las cuentas de la institución.
+     *    The institution's accounts.
      */
     Page<UserAccount> list(Pageable pageable);
 
@@ -234,59 +234,59 @@ public interface UserAccounts {
      *
      * Parameters:
      *
-     *    ids - Identificadores.
+     *    ids - Identifiers.
      *
      * Returns:
      *
-     *    Las cuentas que existen entre ellos (lista vacía si {@code ids} está vacío).
+     *    The accounts that exist among them (empty list if {@code ids} is empty).
      */
     List<UserAccount> findAllById(Collection<UUID> ids);
 
     /**
      * Function: search
      *
-     * Búsqueda por nombre, usuario o correo (sin distinguir mayúsculas) entre las cuentas no suspendidas.
+     * Search by name, username or email (case-insensitive) among the non-suspended accounts.
      *
      * Parameters:
      *
-     *    query    - Texto a buscar; los comodines se tratan como texto literal.
-     *    pageable - Página.
+     *    query    - Text to search for; wildcards are treated as literal text.
+     *    pageable - Page.
      *
      * Returns:
      *
-     *    Las cuentas coincidentes.
+     *    The matching accounts.
      */
     Page<UserAccount> search(String query, Pageable pageable);
 
     /**
      * Function: neverLoggedIn
      *
-     * Cuentas ACTIVE que nunca han iniciado sesión, con búsqueda opcional por nombre, usuario o correo.
+     * ACTIVE accounts that have never signed in, with optional search by name, username or email.
      *
      * Parameters:
      *
-     *    query    - Texto a buscar.
-     *    pageable - Página.
+     *    query    - Text to search for.
+     *    pageable - Page.
      *
      * Returns:
      *
-     *    Las cuentas coincidentes.
+     *    The matching accounts.
      */
     Page<UserAccount> neverLoggedIn(String query, Pageable pageable);
 
     /**
      * Function: searchIds
      *
-     * Ids de las cuentas cuyo nombre, usuario o correo contienen el texto (máx. {@code limit}).
+     * Ids of the accounts whose name, username or email contain the text (max. {@code limit}).
      *
      * Parameters:
      *
-     *    query - Texto a buscar.
-     *    limit - Máximo de resultados (al menos 1).
+     *    query - Text to search for.
+     *    limit - Maximum results (at least 1).
      *
      * Returns:
      *
-     *    Los identificadores.
+     *    The identifiers.
      */
     List<UUID> searchIds(String query, int limit);
 
@@ -295,88 +295,88 @@ public interface UserAccounts {
      *
      * Returns:
      *
-     *    Ids de todas las cuentas ACTIVE del tenant actual (audiencia de los avisos institucionales).
+     *    Ids of all the ACTIVE accounts of the current tenant (audience of institutional notices).
      */
     List<UUID> activeUserIds();
 
     /**
      * Function: update
      *
-     * Campos nulos = sin cambio; {@code nationalId} en blanco la borra. Salir de SUSPENDED vuelve a ocupar una plaza del plan. Si el
-     * estado cambia publica {@link UserStatusChanged} tras el commit.
+     * Null fields = no change; a blank {@code nationalId} deletes it. Leaving SUSPENDED takes a plan seat again. If the
+     * status changes it publishes {@link UserStatusChanged} after the commit.
      *
      * Parameters:
      *
-     *    id          - Cuenta.
-     *    displayName - Nombre visible.
-     *    locale      - Idioma; debe ser uno de los habilitados en la institución.
-     *    timezone    - Zona IANA; en blanco la deja "sin fijar" (UTC) y UTC explícito se guarda como {@code Etc/UTC}.
-     *    status      - Estado.
-     *    nationalId  - Cédula o documento (hasta 30 caracteres).
+     *    id          - Account.
+     *    displayName - Display name.
+     *    locale      - Language; it must be one of those enabled at the institution.
+     *    timezone    - IANA zone; blank leaves it "unset" (UTC) and an explicit UTC is stored as {@code Etc/UTC}.
+     *    status      - Status.
+     *    nationalId  - National ID or document number (up to 30 characters).
      *
      * Returns:
      *
-     *    La cuenta actualizada.
+     *    The updated account.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND}, {@code VALIDATION} (error en el campo) o {@code PLAN_LIMIT_REACHED}.
+     *    DomainException with {@code NOT_FOUND}, {@code VALIDATION} (field error) or {@code PLAN_LIMIT_REACHED}.
      */
     UserAccount update(UUID id, String displayName, String locale, String timezone, UserAccount.UserStatusView status, String nationalId);
 
     /**
      * Function: verifyPassword
      *
-     * Comprueba la contraseña y, si el hash guardado es de un algoritmo antiguo, lo reemplaza por uno Argon2. No cuenta el intento
-     * (para eso están {@link #recordFailure} y {@link #recordSuccess}).
+     * Checks the password and, if the stored hash is from an old algorithm, replaces it with an Argon2 one. It does not count the attempt
+     * (that is what {@link #recordFailure} and {@link #recordSuccess} are for).
      *
      * Parameters:
      *
-     *    userId      - Cuenta.
-     *    rawPassword - Contraseña en claro.
+     *    userId      - Account.
+     *    rawPassword - Password in the clear.
      *
      * Returns:
      *
-     *    true si coincide; false si no, o si la cuenta no tiene contraseña.
+     *    true if it matches; false if not, or if the account has no password.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si la cuenta no existe.
+     *    DomainException with {@code NOT_FOUND} if the account does not exist.
      */
     boolean verifyPassword(UUID userId, String rawPassword);
 
     /**
      * Function: changePassword
      *
-     * Guarda una contraseña ya preparada con {@link #preparePassword}; {@code NOT_FOUND} si la cuenta no existe.
+     * Stores a password already prepared with {@link #preparePassword}; {@code NOT_FOUND} if the account does not exist.
      *
      * Parameters:
      *
-     *    userId   - Cuenta.
-     *    password - Contraseña preparada.
+     *    userId   - Account.
+     *    password - Prepared password.
      */
     void changePassword(UUID userId, PreparedPassword password);
 
     /**
      * Function: recordFailure
      *
-     * Cuenta un intento fallido de contraseña, en su propia transacción; al llegar al umbral de la política de bloqueo de la
-     * institución la cuenta queda bloqueada un tiempo.
+     * Counts a failed password attempt, in its own transaction; on reaching the threshold of the institution's lockout policy the
+     * account is locked for a while.
      *
      * Parameters:
      *
-     *    userId - Cuenta.
+     *    userId - Account.
      */
     void recordFailure(UUID userId);
 
     /**
      * Function: recordSuccess
      *
-     * Registra un ingreso correcto con contraseña (limpia el contador de fallos), en su propia transacción.
+     * Records a successful password sign-in (clears the failure counter), in its own transaction.
      *
      * Parameters:
      *
-     *    userId - Cuenta.
+     *    userId - Account.
      */
     void recordSuccess(UUID userId);
 }

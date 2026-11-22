@@ -9,18 +9,18 @@ import java.util.function.Supplier;
 /**
  * Class: TenantContext
  *
- * Institución activa del hilo actual (ThreadLocal). La fijan el filtro de resolución de institución o los llamadores que actúan en nombre de
- * una (tareas programadas, eventos) y la consume la capa de persistencia multi-institución, de modo que cada consulta se ejecuta con el
- * aislamiento de la institución vigente. Sin valor significa "plataforma": ver {@link #isPlatform()}.
+ * Active institution of the current thread (ThreadLocal). It is set by the institution-resolution filter or by callers acting on behalf of
+ * one (scheduled tasks, events) and consumed by the multi-institution persistence layer, so that each query runs with the
+ * isolation of the institution in force. No value means "platform": see {@link #isPlatform()}.
  *
- * Al ser un ThreadLocal no se propaga a otros hilos: quien lance trabajo asíncrono debe volver a fijarla con {@link #runAs(UUID, Runnable)}.
+ * Being a ThreadLocal it is not propagated to other threads: whoever launches asynchronous work must set it again with {@link #runAs(UUID, Runnable)}.
  */
 public final class TenantContext {
 
     /**
      * Constant: PLATFORM
      *
-     * Identificador reservado (UUID cero) para el ámbito de plataforma, es decir, sin institución concreta.
+     * Reserved identifier (zero UUID) for the platform scope, that is, with no specific institution.
      */
     public static final UUID PLATFORM = new UUID(0L, 0L);
     private static final ThreadLocal<UUID> CURRENT = new ThreadLocal<>();
@@ -32,7 +32,7 @@ public final class TenantContext {
      *
      * Returns:
      *
-     *    La institución activa, o vacío si el hilo no tiene ninguna.
+     *    The active institution, or empty if the thread has none.
      */
     public static Optional<UUID> current() {
         return Optional.ofNullable(CURRENT.get());
@@ -43,7 +43,7 @@ public final class TenantContext {
      *
      * Returns:
      *
-     *    La institución activa o, si no hay ninguna, {@link #PLATFORM}.
+     *    The active institution or, if there is none, {@link #PLATFORM}.
      */
     public static UUID currentOrPlatform() {
         return current().orElse(PLATFORM);
@@ -52,15 +52,15 @@ public final class TenantContext {
     /**
      * Function: require
      *
-     * Exige que haya una institución activa.
+     * Requires an active institution to exist.
      *
      * Returns:
      *
-     *    La institución activa.
+     *    The active institution.
      *
      * Throws:
      *
-     *    DomainException con {@code TENANT_REQUIRED} (400) si no hay ninguna.
+     *    DomainException with {@code TENANT_REQUIRED} (400) if there is none.
      */
     public static UUID require() {
         return current().orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
@@ -71,7 +71,7 @@ public final class TenantContext {
      *
      * Returns:
      *
-     *    true si no hay institución activa o la activa es {@link #PLATFORM}.
+     *    true if there is no active institution or the active one is {@link #PLATFORM}.
      */
     public static boolean isPlatform() {
         return current().isEmpty() || PLATFORM.equals(CURRENT.get());
@@ -80,11 +80,11 @@ public final class TenantContext {
     /**
      * Function: set
      *
-     * Fija la institución del hilo. Quien la fija en un hilo reutilizable (pool, servlet) debe limpiarla al terminar con {@link #clear()}.
+     * Sets the thread's institution. Whoever sets it on a reusable thread (pool, servlet) must clear it when done with {@link #clear()}.
      *
      * Parameters:
      *
-     *    tenantId - Institución a fijar; null equivale a {@link #clear()}.
+     *    tenantId - Institution to set; null is equivalent to {@link #clear()}.
      */
     public static void set(UUID tenantId) {
         if (tenantId == null) CURRENT.remove(); else CURRENT.set(tenantId);
@@ -93,7 +93,7 @@ public final class TenantContext {
     /**
      * Function: clear
      *
-     * Quita la institución del hilo actual.
+     * Removes the institution from the current thread.
      */
     public static void clear() {
         CURRENT.remove();
@@ -102,16 +102,16 @@ public final class TenantContext {
     /**
      * Function: runAs
      *
-     * Ejecuta la acción con otra institución y restaura la anterior (aunque la acción lance una excepción).
+     * Runs the action under another institution and restores the previous one (even if the action throws an exception).
      *
      * Parameters:
      *
-     *    tenantId - Institución con la que corre la acción; null limpia el contexto durante la acción.
-     *    action   - Trabajo a ejecutar.
+     *    tenantId - Institution the action runs under; null clears the context during the action.
+     *    action   - Work to run.
      *
      * Returns:
      *
-     *    Lo que devuelva la acción.
+     *    Whatever the action returns.
      */
     public static <T> T runAs(UUID tenantId, Supplier<T> action) {
         UUID previous = CURRENT.get();
@@ -126,12 +126,12 @@ public final class TenantContext {
     /**
      * Function: runAs
      *
-     * Variante de {@link #runAs(UUID, Supplier)} para una acción sin resultado.
+     * Variant of {@link #runAs(UUID, Supplier)} for an action without a result.
      *
      * Parameters:
      *
-     *    tenantId - Institución con la que corre la acción.
-     *    action   - Trabajo a ejecutar.
+     *    tenantId - Institution the action runs under.
+     *    action   - Work to run.
      */
     public static void runAs(UUID tenantId, Runnable action) {
         runAs(tenantId, () -> { action.run(); return null; });

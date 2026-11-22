@@ -8,8 +8,8 @@ import java.util.List;
 /**
  * Class: DefaultRoles
  *
- * Roles y permisos iniciales de cada institución. La migración V9 aplica estos mismos valores a las instituciones que ya
- * existían: cualquier cambio aquí exige una migración equivalente.
+ * Initial roles and permissions of each institution. Migration V9 applies these same values to the institutions that
+ * already existed: any change here requires an equivalent migration.
  */
 final class DefaultRoles {
     private DefaultRoles() { }
@@ -17,15 +17,15 @@ final class DefaultRoles {
     /**
      * Class: Def
      *
-     * Definición de un rol por defecto.
+     * Definition of a default role.
      *
      * Parameters:
      *
-     *    code         - Código estable del rol.
-     *    name         - Nombre visible.
-     *    archetype    - Arquetipo.
-     *    sortOrder    - Orden de presentación.
-     *    capabilities - Permisos que recibe en el nodo raíz.
+     *    code         - Stable role code.
+     *    name         - Display name.
+     *    archetype    - Archetype.
+     *    sortOrder    - Display order.
+     *    capabilities - Permissions it receives at the root node.
      */
     record Def(String code, String name, String archetype, int sortOrder, List<String> capabilities) { }
 
@@ -34,11 +34,11 @@ final class DefaultRoles {
      *
      * Parameters:
      *
-     *    archetype - Arquetipo.
+     *    archetype - Archetype.
      *
      * Returns:
      *
-     *    Permisos por defecto del arquetipo (los del rol por defecto que lo tiene); vacío si no es uno de los cinco.
+     *    Default permissions of the archetype (those of the default role that has it); empty if it is not one of the five.
      */
     static List<String> capabilitiesOf(String archetype) {
         return ALL.stream().filter(d -> d.archetype().equals(archetype)).findFirst().map(Def::capabilities).orElse(List.of());

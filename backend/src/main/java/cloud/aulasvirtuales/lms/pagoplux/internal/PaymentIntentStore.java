@@ -19,10 +19,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: PaymentIntentStore
  *
- * Pedidos de pago ({@code payment_intent}, tabla global sin RLS; spec §4.2 y §4.5). Las transiciones de estado que la liquidación decide
- * fuera de toda transacción ({@link #startSettling}, {@link #markPaid}, {@link #markReview}) son una transacción corta propia
- * ({@code REQUIRES_NEW}, como {@code PayPalEventStore}): quedan firmes aunque la transacción del llamador se deshaga después, p. ej. con
- * el 409 que sigue a un reclamo repetido. El resto escribe con {@code REQUIRED}.
+ * Payment orders ({@code payment_intent}, global table without RLS; spec §4.2 and §4.5). The state transitions that the settlement decides
+ * outside any transaction ({@link #startSettling}, {@link #markPaid}, {@link #markReview}) are their own short transaction
+ * ({@code REQUIRES_NEW}, like {@code PayPalEventStore}): they stay firm even if the caller's transaction is rolled back afterwards, e.g.
+ * with the 409 that follows a repeated claim. The rest writes with {@code REQUIRED}.
  */
 @Component
 public class PaymentIntentStore {
@@ -30,9 +30,9 @@ public class PaymentIntentStore {
     /**
      * Class: Intent
      *
-     * Una fila de {@code payment_intent}. {@code status} es uno de {@code PENDING}, {@code CLAIMED}, {@code SETTLING}, {@code PAID},
-     * {@code EXPIRED} o {@code REVIEW}; {@code payerIdHash} es el HMAC de la identificación (nunca el número); {@code paymentRef} es el
-     * {@code billing_payment.id} una vez pagado.
+     * A {@code payment_intent} row. {@code status} is one of {@code PENDING}, {@code CLAIMED}, {@code SETTLING}, {@code PAID},
+     * {@code EXPIRED} or {@code REVIEW}; {@code payerIdHash} is the identification's HMAC (never the number); {@code paymentRef} is the
+     * {@code billing_payment.id} once paid.
      */
     public record Intent(UUID id, UUID tenantId, UUID payerUserId, String purpose, String purposeRef, int amountCents, int base0Cents, int base12Cents,
                          String description, String payerIdHash, String status, String transactionId, UUID paymentRef, Instant expiresAt, Instant claimedAt,
@@ -41,16 +41,16 @@ public class PaymentIntentStore {
     /**
      * Enum: ClaimResult
      *
-     * Resultado de reclamar un {@code id_transaccion} para un pedido.
+     * Result of claiming an {@code id_transaccion} for an order.
      */
     public enum ClaimResult {
-        /** El pedido pasó a {@code CLAIMED} con esa transacción. */
+        /** The order moved to {@code CLAIMED} with that transaction. */
         CLAIMED,
-        /** El pedido ya tenía esa misma transacción (reclamo repetido, o el aviso ya la había asignado): no se toca nada. */
+        /** The order already had that same transaction (repeated claim, or the notice had already assigned it): nothing is touched. */
         SAME_CLAIM,
-        /** La transacción pertenece a otro pedido (spec §4.5: el servicio deja este pedido en {@code REVIEW} y responde 409). */
+        /** The transaction belongs to another order (spec §4.5: the service leaves this order in {@code REVIEW} and answers 409). */
         TRANSACTION_TAKEN,
-        /** El pedido no existe, o su estado o su transacción no admiten el reclamo. */
+        /** The order does not exist, or its state or its transaction do not admit the claim. */
         NOT_CLAIMABLE
     }
 
@@ -59,13 +59,14 @@ public class PaymentIntentStore {
     /**
      * Constant: MATCH_WINDOW
      *
-     * Cuánto antes del pago pudo crearse el pedido que se casa sin reclamo (spec §4.5).
+     * How much earlier than the payment the order matched without a claim could have been created (spec §4.5).
      */
     private static final Duration MATCH_WINDOW = Duration.ofHours(24);
     /**
-     * Pedidos con que se puede casar un aviso (spec §4.5): abiertos (los estados que acepta {@link #assignTransaction}), sin transacción o
-     * con la del propio aviso, del mismo monto, creados antes del pago y no más de {@link #MATCH_WINDOW} antes. Una sola definición para el
-     * casado automático ({@link #candidates}, que además exige la identificación) y para la bandeja ({@link #inboxCandidates}).
+     * Orders a notice can be matched with (spec §4.5): open (the states that {@link #assignTransaction} accepts), without a transaction or
+     * with the notice's own, of the same amount, created before the payment and no more than {@link #MATCH_WINDOW} before. A single
+     * definition for the automatic match ({@link #candidates}, which also requires the identification) and for the inbox
+     * ({@link #inboxCandidates}).
      */
     private static final String LINKABLE = """
             status IN ('PENDING','CLAIMED','EXPIRED','REVIEW') AND (transaction_id IS NULL OR transaction_id = :tx)
@@ -92,11 +93,12 @@ public class PaymentIntentStore {
     /**
      * Function: insert
      *
-     * Alta del pedido con el estado y las fechas que trae el registro; sin {@code createdAt}/{@code updatedAt} rigen los valores por defecto de la tabla.
+     * Creates the order with the state and dates the record carries; without {@code createdAt}/{@code updatedAt} the table's defaults
+     * apply.
      *
      * Parameters:
      *
-     *    i - El pedido a guardar.
+     *    i - The order to store.
      */
     @Transactional
     public void insert(Intent i) {
@@ -125,24 +127,25 @@ public class PaymentIntentStore {
     /**
      * Function: claim
      *
-     * Reclama el {@code id_transaccion} para el pedido (spec §4.5): lo asigna si el pedido sigue {@code PENDING} o {@code EXPIRED} y aún no
-     * tiene transacción. Un {@code id_transaccion} pertenece a un solo pedido: si ya es de otro, {@code TRANSACTION_TAKEN}; si es de este
-     * mismo pedido (en cualquier estado, incluso ya pagado), {@code SAME_CLAIM}. Los reclamos de una misma transacción se serializan con un
-     * cerrojo de aviso de la base, de modo que el perdedor de una carrera recibe {@code TRANSACTION_TAKEN} y no un fallo del índice único.
-     * Una transacción nula o en blanco es un error del llamador ({@link IllegalArgumentException}; el servicio responde antes 422).
+     * Claims the {@code id_transaccion} for the order (spec §4.5): assigns it if the order is still {@code PENDING} or {@code EXPIRED} and
+     * does not yet have a transaction. An {@code id_transaccion} belongs to a single order: if it is already another's,
+     * {@code TRANSACTION_TAKEN}; if it is this same order's (in any state, even already paid), {@code SAME_CLAIM}. Claims of the same
+     * transaction are serialized with a database advisory lock, so the loser of a race receives {@code TRANSACTION_TAKEN} and not a
+     * unique-index failure. A null or blank transaction is a caller error ({@link IllegalArgumentException}; the service answers 422
+     * earlier).
      *
      * Parameters:
      *
-     *    id            - Pedido que reclama.
-     *    transactionId - {@code id_transaccion} de PagoPlux.
+     *    id            - Order that claims.
+     *    transactionId - PagoPlux {@code id_transaccion}.
      *
      * Returns:
      *
-     *    {@code CLAIMED}, {@code SAME_CLAIM}, {@code TRANSACTION_TAKEN} o {@code NOT_CLAIMABLE}.
+     *    {@code CLAIMED}, {@code SAME_CLAIM}, {@code TRANSACTION_TAKEN} or {@code NOT_CLAIMABLE}.
      *
      * Throws:
      *
-     *    IllegalArgumentException - Si la transacción es nula o está en blanco.
+     *    IllegalArgumentException - If the transaction is null or blank.
      */
     @Transactional
     public ClaimResult claim(UUID id, String transactionId) {
@@ -158,25 +161,25 @@ public class PaymentIntentStore {
     /**
      * Function: assignTransaction
      *
-     * Asigna el {@code id_transaccion} de un aviso a un pedido que aún no tiene ninguno, sin reclamo del navegador: el casado automático
-     * (spec §4.5) y la vinculación desde la bandeja del portal. Acepta {@code PENDING} (pasa a {@code CLAIMED}, así un pedido con
-     * transacción ya no caduca), {@code CLAIMED} sin transacción, {@code EXPIRED} y {@code REVIEW} (estos conservan su estado: liquidarlos es
-     * decisión del servicio). Mismas respuestas y mismo cerrojo que {@link #claim}: {@code CLAIMED} si la asignó, {@code SAME_CLAIM} si ya era
-     * suya, {@code TRANSACTION_TAKEN} si es de otro pedido y {@code NOT_CLAIMABLE} si el pedido no existe, ya tiene otra o se está liquidando
-     * o está pagado.
+     * Assigns a notice's {@code id_transaccion} to an order that does not have one yet, without a browser claim: the automatic match (spec
+     * §4.5) and the linking from the portal's inbox. It accepts {@code PENDING} (moves to {@code CLAIMED}, so an order with a transaction
+     * no longer expires), {@code CLAIMED} without a transaction, {@code EXPIRED} and {@code REVIEW} (these keep their state: settling them
+     * is the service's decision). Same answers and same lock as {@link #claim}: {@code CLAIMED} if it assigned it, {@code SAME_CLAIM} if it
+     * was already its own, {@code TRANSACTION_TAKEN} if it belongs to another order and {@code NOT_CLAIMABLE} if the order does not exist,
+     * already has another one or is being settled or is paid.
      *
      * Parameters:
      *
-     *    id            - Pedido al que se asigna.
-     *    transactionId - {@code id_transaccion} del aviso.
+     *    id            - Order it is assigned to.
+     *    transactionId - The notice's {@code id_transaccion}.
      *
      * Returns:
      *
-     *    El mismo {@link ClaimResult} que {@link #claim}.
+     *    The same {@link ClaimResult} as {@link #claim}.
      *
      * Throws:
      *
-     *    IllegalArgumentException - Si la transacción es nula o está en blanco.
+     *    IllegalArgumentException - If the transaction is null or blank.
      */
     @Transactional
     public ClaimResult assignTransaction(UUID id, String transactionId) {
@@ -194,8 +197,8 @@ public class PaymentIntentStore {
     /**
      * Function: lockAndCheckOwner
      *
-     * Serializa las asignaciones de una misma transacción con un cerrojo de aviso de la transacción en curso (el perdedor de una carrera
-     * ve al ganador y no choca con el índice único) y responde si ya tiene dueño. Una transacción vacía es un error del llamador.
+     * Serializes the assignments of one same transaction with a transaction-level advisory lock (the loser of a race sees the winner and
+     * does not hit the unique index) and answers whether it already has an owner. An empty transaction is a caller error.
      */
     private Optional<ClaimResult> lockAndCheckOwner(UUID id, String transactionId) {
         if (transactionId == null || transactionId.isBlank()) throw new IllegalArgumentException("transactionId vacío");
@@ -207,16 +210,17 @@ public class PaymentIntentStore {
     /**
      * Function: startSettling
      *
-     * Quien obtiene {@code true} es el único que liquida el pedido (spec §4.5): pasa a {@code SETTLING} desde un estado abierto, incluidos
-     * {@code EXPIRED} y {@code REVIEW} (el dinero recibido siempre se asienta). Ya {@code SETTLING} o {@code PAID} devuelve {@code false}.
+     * Whoever gets {@code true} is the only one that settles the order (spec §4.5): it moves to {@code SETTLING} from an open state,
+     * including {@code EXPIRED} and {@code REVIEW} (money received is always recorded). Already {@code SETTLING} or {@code PAID} returns
+     * {@code false}.
      *
      * Parameters:
      *
-     *    id - Pedido a liquidar.
+     *    id - Order to settle.
      *
      * Returns:
      *
-     *    Verdadero si este llamador obtuvo el derecho a liquidar.
+     *    True if this caller obtained the right to settle.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean startSettling(UUID id) {
@@ -227,17 +231,17 @@ public class PaymentIntentStore {
     /**
      * Function: markPaid
      *
-     * {@code SETTLING → PAID} con el pago resultante; {@code false} si el pedido no estaba en liquidación. La nota se conserva como historial.
+     * {@code SETTLING → PAID} with the resulting payment; {@code false} if the order was not in settlement. The note is kept as history.
      *
      * Parameters:
      *
-     *    id         - Pedido liquidado.
-     *    paymentRef - {@code billing_payment.id} que devolvió {@code fulfill}.
-     *    paidAt     - Hora del pago.
+     *    id         - Order settled.
+     *    paymentRef - {@code billing_payment.id} returned by {@code fulfill}.
+     *    paidAt     - Payment time.
      *
      * Returns:
      *
-     *    Verdadero si el pedido estaba en {@code SETTLING}.
+     *    True if the order was in {@code SETTLING}.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean markPaid(UUID id, UUID paymentRef, Instant paidAt) {
@@ -248,8 +252,8 @@ public class PaymentIntentStore {
     /**
      * Function: markReview
      *
-     * Pasa a revisión con el motivo; conserva el {@code id_transaccion} (un aviso válido posterior aún puede liquidarlo). Nunca deshace un
-     * pedido {@code SETTLING} o {@code PAID}: ahí no hace nada.
+     * Moves to review with the reason; keeps the {@code id_transaccion} (a later valid notice can still settle it). It never undoes a
+     * {@code SETTLING} or {@code PAID} order: there it does nothing.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markReview(UUID id, String note) {
@@ -260,30 +264,30 @@ public class PaymentIntentStore {
     /**
      * Constant: MANUAL_REVIEW_PREFIX
      *
-     * Prefijo de la nota que deja {@link #sendClaimedToReview}: una revisión que pidió una persona de la plataforma, no un desajuste automático.
+     * Prefix of the note left by {@link #sendClaimedToReview}: a review requested by a platform person, not an automatic mismatch.
      */
     public static final String MANUAL_REVIEW_PREFIX = "REVISIÓN MANUAL: ";
 
     /**
      * Function: sendClaimedToReview
      *
-     * «Enviar a revisión» desde la bandeja (ola 2, R6): un pedido {@code CLAIMED} reclamado antes de {@code claimedBefore} (la misma
-     * condición con que {@link #stuck} lo lista: el reclamo o, sin él, la creación) pasa a {@code REVIEW} con la nota que escribió la
-     * persona precedida de {@value #MANUAL_REVIEW_PREFIX}. Un solo {@code UPDATE} condicional: si el aviso llega justo antes y el pedido ya
-     * está {@code SETTLING} o {@code PAID}, o aún no cumple el plazo, o ya está en revisión, no toca nada y devuelve {@code false}; nunca
-     * degrada una liquidación. Conserva el {@code id_transaccion} y el reclamo: un aviso {@code PAGADO} posterior aún lo liquida
-     * ({@link #startSettling} admite {@code REVIEW}), y desde revisión se puede liberar la transacción ({@link #releaseTransaction}). Al
-     * salir de {@code CLAIMED} deja de bloquear nuevos pagos de su referencia ({@link #inProgress}).
+     * «Send to review» from the inbox (wave 2, R6): a {@code CLAIMED} order claimed before {@code claimedBefore} (the same condition with
+     * which {@link #stuck} lists it: the claim or, without one, the creation) moves to {@code REVIEW} with the note the person wrote
+     * preceded by {@value #MANUAL_REVIEW_PREFIX}. A single conditional {@code UPDATE}: if the notice arrives just before and the order is
+     * already {@code SETTLING} or {@code PAID}, or does not yet meet the deadline, or is already in review, it touches nothing and returns
+     * {@code false}; it never downgrades a settlement. It keeps the {@code id_transaccion} and the claim: a later {@code PAGADO} notice can
+     * still settle it ({@link #startSettling} admits {@code REVIEW}), and from review the transaction can be released
+     * ({@link #releaseTransaction}). On leaving {@code CLAIMED} it stops blocking new payments for its reference ({@link #inProgress}).
      *
      * Parameters:
      *
-     *    id            - Pedido {@code CLAIMED}.
-     *    claimedBefore - Solo pasa si se reclamó antes de este instante.
-     *    note          - Nota de la persona; se guarda con el prefijo {@value #MANUAL_REVIEW_PREFIX}.
+     *    id            - {@code CLAIMED} order.
+     *    claimedBefore - It only moves if it was claimed before this instant.
+     *    note          - Person's note; stored with the prefix {@value #MANUAL_REVIEW_PREFIX}.
      *
      * Returns:
      *
-     *    Verdadero si el pedido pasó a {@code REVIEW}.
+     *    True if the order moved to {@code REVIEW}.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean sendClaimedToReview(UUID id, Instant claimedBefore, String note) {
@@ -296,8 +300,8 @@ public class PaymentIntentStore {
     /**
      * Function: noteSettling
      *
-     * Anota el último error de una liquidación a medias sin cambiar el estado (sigue {@code SETTLING} para el reintento). Solo la clase
-     * de la excepción, nunca su mensaje: podría llevar datos. No toca un pedido en otro estado.
+     * Notes the last error of a half-done settlement without changing the state (it stays {@code SETTLING} for the retry). Only the
+     * exception's class, never its message: it could carry data. It does not touch an order in another state.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void noteSettling(UUID id, String note) {
@@ -308,18 +312,18 @@ public class PaymentIntentStore {
     /**
      * Function: reviewSettling
      *
-     * {@code SETTLING → REVIEW} cuando el consumidor rechazó el efecto con un conflicto de negocio permanente (spec §4.5, Ruling 9): el
-     * dinero está recibido y decide una persona desde la bandeja. {@code note} es solo el código del error. Conserva la transacción.
-     * {@code false} si el pedido no estaba en liquidación. Distinto de {@link #markReview}, que nunca degrada un {@code SETTLING}.
+     * {@code SETTLING → REVIEW} when the consumer rejected the effect with a permanent business conflict (spec §4.5, Ruling 9): the money
+     * is received and a person decides from the inbox. {@code note} is only the error code. It keeps the transaction. {@code false} if the
+     * order was not in settlement. Different from {@link #markReview}, which never downgrades a {@code SETTLING}.
      *
      * Parameters:
      *
-     *    id   - Pedido en liquidación.
-     *    note - Código del error del consumidor.
+     *    id   - Order in settlement.
+     *    note - Consumer's error code.
      *
      * Returns:
      *
-     *    Verdadero si estaba en {@code SETTLING} y pasó a {@code REVIEW}.
+     *    True if it was in {@code SETTLING} and moved to {@code REVIEW}.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean reviewSettling(UUID id, String note) {
@@ -330,8 +334,8 @@ public class PaymentIntentStore {
     /**
      * Function: retakeSettling
      *
-     * Retoma un {@code SETTLING} sin movimiento desde antes de {@code olderThan} para reintentar su liquidación: quien obtiene {@code true}
-     * reintenta, y como renueva {@code updated_at}, un segundo reintento simultáneo no lo vuelve a tomar.
+     * Resumes a {@code SETTLING} with no movement since before {@code olderThan} to retry its settlement: whoever gets {@code true}
+     * retries, and since it renews {@code updated_at}, a second simultaneous retry does not take it again.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean retakeSettling(UUID id, Instant olderThan) {
@@ -342,15 +346,15 @@ public class PaymentIntentStore {
     /**
      * Function: expireOlderThan
      *
-     * Caduca los {@code PENDING} cuyo plazo ya venció (un pedido reclamado o en liquidación espera su aviso). Devuelve cuántos.
+     * Expires the {@code PENDING} orders whose deadline has passed (a claimed or settling order waits for its notice). Returns how many.
      *
      * Parameters:
      *
-     *    now - Instante de referencia: caducan los de {@code expires_at} menor o igual.
+     *    now - Reference instant: those with {@code expires_at} less than or equal expire.
      *
      * Returns:
      *
-     *    Cuántos pedidos pasaron a {@code EXPIRED}.
+     *    How many orders moved to {@code EXPIRED}.
      */
     @Transactional
     public int expireOlderThan(Instant now) {
@@ -360,7 +364,7 @@ public class PaymentIntentStore {
     /**
      * Function: stuckSettling
      *
-     * Los {@code SETTLING} sin movimiento desde antes de {@code olderThan}: la liquidación quedó a medias y hay que reintentarla.
+     * The {@code SETTLING} orders with no movement since before {@code olderThan}: the settlement was left half done and must be retried.
      */
     @Transactional(readOnly = true)
     public List<Intent> stuckSettling(Instant olderThan) {
@@ -371,23 +375,23 @@ public class PaymentIntentStore {
     /**
      * Function: candidates
      *
-     * Los pedidos con que casar un aviso sin reclamo (spec §4.5): mismo monto e identificación, creados antes del pago y no más de 24 h
-     * antes, en toda la base (sin filtrar por institución: dos instituciones con el mismo pagador e importe son una ambigüedad real), sin
-     * transacción o con la de este mismo aviso, en {@code PENDING}, {@code CLAIMED}, {@code EXPIRED} o {@code REVIEW}. El conjunto es
-     * monótono: caducar o pasar a revisión no saca a un pedido de él; solo sale el que tomó OTRA transacción (o se liquida, con ella). Así un
-     * aviso ambiguo nunca se vuelve casable porque otro candidato caducó (el reintento y las repeticiones lo reevalúan durante 24 h). Solo el
-     * servicio decide si hay uno solo.
+     * The orders to match a notice with, without a claim (spec §4.5): same amount and identification, created before the payment and no
+     * more than 24 h before, across the whole database (not filtered by institution: two institutions with the same payer and amount are a
+     * real ambiguity), without a transaction or with this same notice's, in {@code PENDING}, {@code CLAIMED}, {@code EXPIRED} or
+     * {@code REVIEW}. The set is monotonic: expiring or moving to review does not take an order out of it; only one that took ANOTHER
+     * transaction (or is settled, with it) leaves. This way an ambiguous notice never becomes matchable because another candidate expired
+     * (the retry and repetitions re-evaluate it for 24 h). Only the service decides whether there is a single one.
      *
      * Parameters:
      *
-     *    amountCents   - Monto del aviso en centavos.
-     *    payerIdHash   - HMAC de la identificación del aviso.
-     *    paidAt        - Hora del pago.
-     *    transactionId - Transacción del aviso.
+     *    amountCents   - Notice's amount in cents.
+     *    payerIdHash   - HMAC of the notice's identification.
+     *    paidAt        - Payment time.
+     *    transactionId - Notice's transaction.
      *
      * Returns:
      *
-     *    Los candidatos, el más antiguo primero.
+     *    The candidates, oldest first.
      */
     @Transactional(readOnly = true)
     public List<Intent> candidates(int amountCents, String payerIdHash, Instant paidAt, String transactionId) {
@@ -399,8 +403,8 @@ public class PaymentIntentStore {
     /**
      * Function: inboxCandidates
      *
-     * Los pedidos que la bandeja del portal ofrece para vincular un aviso sin casar: los mismos que {@link #candidates} pero de cualquier
-     * pagador (el superadministrador decide la identificación), el más reciente primero y a lo sumo {@code limit}.
+     * The orders the portal's inbox offers for linking an unmatched notice: the same as {@link #candidates} but for any payer (the
+     * superadministrator decides the identification), most recent first and at most {@code limit}.
      */
     @Transactional(readOnly = true)
     public List<Intent> inboxCandidates(int amountCents, Instant paidAt, String transactionId, int limit) {
@@ -412,9 +416,9 @@ public class PaymentIntentStore {
     /**
      * Function: stuck
      *
-     * Pedidos atascados para la bandeja (solo lectura): {@code CLAIMED} reclamados antes de {@code claimedBefore} (el aviso no llega y un
-     * pedido reclamado no caduca) y {@code SETTLING} reclamados (o creados, si no tienen reclamo) antes de {@code settlingBefore} (la
-     * liquidación falla una y otra vez; el reintento renueva {@code updated_at}, así que no sirve de referencia). El más antiguo primero.
+     * Stuck orders for the inbox (read-only): {@code CLAIMED} claimed before {@code claimedBefore} (the notice does not arrive and a
+     * claimed order does not expire) and {@code SETTLING} claimed (or created, if they have no claim) before {@code settlingBefore} (the
+     * settlement fails again and again; the retry renews {@code updated_at}, so it is useless as a reference). Oldest first.
      */
     @Transactional(readOnly = true)
     public List<Intent> stuck(Instant claimedBefore, Instant settlingBefore, int limit) {
@@ -429,7 +433,7 @@ public class PaymentIntentStore {
     /**
      * Function: createdLastHourForRef
      *
-     * Como {@link #createdLastHour} pero de un solo {@code (propósito, referencia)} de la institución: el tope por referencia.
+     * Like {@link #createdLastHour} but of a single institution's {@code (purpose, reference)}: the cap per reference.
      */
     @Transactional(readOnly = true)
     public List<Instant> createdLastHourForRef(UUID tenantId, String purpose, String purposeRef, int limit) {
@@ -442,9 +446,9 @@ public class PaymentIntentStore {
     /**
      * Function: inProgress
      *
-     * El pedido en curso más reciente de un {@code (propósito, referencia)} de la institución: {@code CLAIMED} o {@code SETTLING}, creado
-     * dentro de la ventana de casado ({@link #MATCH_WINDOW}, 24 h). {@code PENDING} no cuenta (un Paybox cerrado sin pagar se reintenta) y
-     * un reclamado más antiguo tampoco (aparece en {@link #stuck}). Solo lectura: no toca ningún tope.
+     * The most recent order in progress of an institution's {@code (purpose, reference)}: {@code CLAIMED} or {@code SETTLING}, created
+     * within the match window ({@link #MATCH_WINDOW}, 24 h). {@code PENDING} does not count (a Paybox closed without paying is retried) and
+     * an older claimed one does not either (it appears in {@link #stuck}). Read-only: it touches no cap.
      */
     @Transactional(readOnly = true)
     public Optional<UUID> inProgress(UUID tenantId, String purpose, String purposeRef) {
@@ -460,8 +464,8 @@ public class PaymentIntentStore {
     /**
      * Function: createdLastHour
      *
-     * Instantes de creación (más antiguo primero, hasta {@code limit}) de los pedidos de la institución con alguno de esos propósitos en la
-     * última hora: el tope por institución y hora cuenta filas, así vale entre réplicas (como el de checkouts de PayPal).
+     * Creation instants (oldest first, up to {@code limit}) of the institution's orders with any of those purposes in the last hour: the
+     * cap per institution per hour counts rows, so it holds across replicas (like the PayPal checkout one).
      */
     @Transactional(readOnly = true)
     public List<Instant> createdLastHour(UUID tenantId, Collection<String> purposes, int limit) {
@@ -474,27 +478,28 @@ public class PaymentIntentStore {
     /**
      * Constant: RELEASED_NOTE
      *
-     * Nota que deja {@link #releaseTransaction} en el pedido liberado.
+     * Note that {@link #releaseTransaction} leaves on the released order.
      */
     public static final String RELEASED_NOTE = "RELEASED";
 
     /**
      * Function: releaseTransaction
      *
-     * Libera desde la bandeja la transacción de un pedido en {@code REVIEW} (reclamo ajeno: tomó el {@code id_transaccion} de otro
-     * pagador y el aviso se cerró en revisión con él). En UNA transacción propia: el pedido pierde la transacción y sigue {@code REVIEW}
-     * con la nota {@value #RELEASED_NOTE}, y los avisos {@code PAGADO} de esa transacción casados con él se reabren ({@code processed_at} e
-     * {@code intent_id} nulos) para volver a la bandeja sin casar; los de otro estado quedan cerrados (no son dinero que vincular). Atómico a propósito: liberar el pedido sin reabrir el aviso lo dejaría
-     * cerrado y casado con un pedido que ya no tiene su transacción, sin forma de vincularlo. Nunca toca un pedido {@code SETTLING} ni
-     * {@code PAID}. Devuelve la transacción liberada; vacío si el pedido no existe, no está en {@code REVIEW} o no tiene transacción.
+     * Releases from the inbox the transaction of an order in {@code REVIEW} (foreign claim: it took another payer's {@code id_transaccion}
+     * and the notice was closed in review with it). In ONE transaction of its own: the order loses the transaction and stays {@code REVIEW}
+     * with the note {@value #RELEASED_NOTE}, and the {@code PAGADO} notices of that transaction matched with it are reopened
+     * ({@code processed_at} and {@code intent_id} null) to go back to the inbox unmatched; those of another state stay closed (they are not
+     * money to link). Atomic on purpose: releasing the order without reopening the notice would leave it closed and matched with an order
+     * that no longer has its transaction, with no way to link it. It never touches a {@code SETTLING} or {@code PAID} order. Returns the
+     * released transaction; empty if the order does not exist, is not in {@code REVIEW} or has no transaction.
      *
      * Parameters:
      *
-     *    id - Pedido en revisión.
+     *    id - Order in review.
      *
      * Returns:
      *
-     *    La transacción liberada, o vacío.
+     *    The released transaction, or empty.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<String> releaseTransaction(UUID id) {
@@ -512,7 +517,7 @@ public class PaymentIntentStore {
     /**
      * Function: inReview
      *
-     * Bandeja de revisión: lo último que cambió primero.
+     * Review inbox: whatever changed last first.
      */
     @Transactional(readOnly = true)
     public List<Intent> inReview(int limit) {

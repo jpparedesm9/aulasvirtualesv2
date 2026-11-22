@@ -9,7 +9,7 @@ import java.util.Set;
 /**
  * Class: Graders
  *
- * Corrección por tipo, spec §5: funciones puras con {@code BigDecimal}. El resultado está en [0, 1] con 7 decimales.
+ * Grading by type, spec §5: pure functions using {@code BigDecimal}. The result is in [0, 1] with 7 decimals.
  */
 public final class Graders {
 
@@ -20,26 +20,26 @@ public final class Graders {
     /**
      * Function: fraction
      *
-     * Corrige una respuesta con la regla de su tipo (spec §5).
+     * Grades a response with the rule of its type (spec §5).
      *
      * About:
      *
-     *    - SINGLE_CHOICE: la fracción de la opción elegida (una selección múltiple no vale).
-     *    - MULTI_CHOICE: suma de las fracciones elegidas.
-     *    - SHORT_ANSWER: la primera respuesta aceptada que coincide, aunque una posterior valga más.
-     *    - NUMERICAL: la primera respuesta cuyo margen absoluto (inclusivo) contiene el valor.
-     *    - MATCHING: aciertos sobre enunciados; los distractores no cuentan.
-     *    - ORDERING: elementos en su posición correcta sobre el total.
+     *    - SINGLE_CHOICE: the fraction of the chosen option (a multiple selection is not valid).
+     *    - MULTI_CHOICE: sum of the chosen fractions.
+     *    - SHORT_ANSWER: the first accepted answer that matches, even if a later one is worth more.
+     *    - NUMERICAL: the first answer whose absolute margin (inclusive) contains the value.
+     *    - MATCHING: hits over statements; distractors do not count.
+     *    - ORDERING: items in their correct position over the total.
      *
      * Parameters:
      *
-     *    type     - Tipo de la pregunta.
-     *    data     - Datos de la pregunta; deben ser del tipo (si no, {@code IllegalArgumentException}).
-     *    response - Respuesta de la persona.
+     *    type     - Type of the question.
+     *    data     - Question data; they must match the type (otherwise {@code IllegalArgumentException}).
+     *    response - The person's response.
      *
      * Returns:
      *
-     *    La fracción en [0, 1] con 7 decimales, o vacío si el tipo no se corrige solo ({@code ESSAY}, {@code DESCRIPTION}).
+     *    The fraction in [0, 1] with 7 decimals, or empty if the type is not graded automatically ({@code ESSAY}, {@code DESCRIPTION}).
      */
     public static Optional<BigDecimal> fraction(QuestionType type, QuestionData data, Response response) {
         return switch (type) {
@@ -83,7 +83,7 @@ public final class Graders {
         return response instanceof Response.Chosen c && c.optionIds() != null ? c.optionIds() : Set.of();
     }
 
-    /** La fracción de la opción elegida, nunca menos de 0. Una selección múltiple en una de respuesta única no vale. */
+    /** The fraction of the chosen option, never less than 0. A multiple selection on a single-answer question is not valid. */
     private static BigDecimal single(QuestionData.Choice data, Response response) {
         Set<String> ids = chosen(response);
         if (ids.size() != 1) return BigDecimal.ZERO;
@@ -91,7 +91,7 @@ public final class Graders {
         return data.options().stream().filter(o -> o.id().equals(id)).findFirst().map(o -> nz(o.fraction())).orElse(BigDecimal.ZERO);
     }
 
-    /** Suma de las fracciones elegidas, acotada a [0, 1]. Un id que ya no existe no suma. */
+    /** Sum of the chosen fractions, clamped to [0, 1]. An id that no longer exists adds nothing. */
     private static BigDecimal multi(QuestionData.Choice data, Response response) {
         Set<String> ids = chosen(response);
         return data.options().stream().filter(o -> ids.contains(o.id())).map(o -> nz(o.fraction())).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -106,7 +106,7 @@ public final class Graders {
         return response instanceof Response.Text t && t.value() != null ? t.value() : "";
     }
 
-    /** La primera respuesta aceptada que coincide, aunque una posterior valga más. */
+    /** The first accepted answer that matches, even if a later one is worth more. */
     private static BigDecimal shortAnswer(QuestionData.ShortAnswer data, Response response) {
         String value = text(response);
         if (value.isBlank()) return BigDecimal.ZERO;
@@ -116,7 +116,7 @@ public final class Graders {
         return BigDecimal.ZERO;
     }
 
-    /** La primera respuesta cuyo margen absoluto (inclusivo) contiene el valor. */
+    /** The first answer whose absolute margin (inclusive) contains the value. */
     private static BigDecimal numerical(QuestionData.Numerical data, Response response) {
         Optional<BigDecimal> parsed = NumberParse.parse(text(response));
         if (parsed.isEmpty()) return BigDecimal.ZERO;
@@ -126,7 +126,7 @@ public final class Graders {
         return BigDecimal.ZERO;
     }
 
-    /** Aciertos sobre enunciados; los distractores no cuentan. */
+    /** Hits over statements; distractors do not count. */
     private static BigDecimal matching(QuestionData.Matching data, Response response) {
         if (!(response instanceof Response.Matched m) || m.pairIdToAnswer() == null) return BigDecimal.ZERO;
         int correct = 0;
@@ -137,7 +137,7 @@ public final class Graders {
         return ratio(correct, data.pairs().size());
     }
 
-    /** Elementos en su posición correcta sobre el total. */
+    /** Items in their correct position over the total. */
     private static BigDecimal ordering(QuestionData.Ordering data, Response response) {
         if (!(response instanceof Response.Ordered o) || o.itemIds() == null) return BigDecimal.ZERO;
         List<String> ids = o.itemIds();

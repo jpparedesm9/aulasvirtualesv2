@@ -27,10 +27,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: DomainService
  *
- * Administración de los dominios propios de la institución en contexto. Un dominio propio nace PENDING con un token y pasa a VERIFIED
- * cuando la institución publica en el DNS un TXT {@code _aulasvirtuales-verify.HOST} con el valor {@code av-verify=...}. Solo un dominio
- * VERIFIED tiene dueño (índice único parcial): varias instituciones pueden reclamar el mismo sin verificar. Los cambios descartan las
- * cachés de host tras el commit.
+ * Administration of the custom domains of the institution in context. A custom domain is born PENDING with a token and becomes VERIFIED
+ * when the institution publishes a TXT {@code _aulasvirtuales-verify.HOST} in DNS with the value {@code av-verify=...}. Only a VERIFIED
+ * domain has an owner (partial unique index): several institutions may claim the same one unverified. Changes discard the host
+ * caches after the commit.
  */
 @Service
 @Transactional
@@ -66,7 +66,7 @@ public class DomainService {
      *
      * Returns:
      *
-     *    Los dominios de la institución actual, del más antiguo al más reciente.
+     *    The current institution's domains, from the oldest to the most recent.
      */
     @Transactional(readOnly = true)
     public List<DomainView> list() {
@@ -78,16 +78,16 @@ public class DomainService {
      *
      * Parameters:
      *
-     *    rawHostname - Dominio propio tal como lo escribió el usuario.
+     *    rawHostname - Custom domain as the user typed it.
      *
      * Returns:
      *
-     *    El dominio creado en estado PENDING, con su token de verificación.
+     *    The domain created in PENDING state, with its verification token.
      *
      * Throws:
      *
-     *    DomainException con {@code DOMAIN_INVALID} si la sintaxis es inválida o cuelga del dominio base, o {@code DOMAIN_TAKEN} si ya
-     *    está verificado por otra institución o esta ya lo tiene.
+     *    DomainException with {@code DOMAIN_INVALID} if the syntax is invalid or it hangs off the base domain, or {@code DOMAIN_TAKEN} if it is already
+     *    verified by another institution or this one already has it.
      */
     public DomainView addCustom(String rawHostname) {
         String hostname = HostNormalizer.normalize(rawHostname);
@@ -96,8 +96,8 @@ public class DomainService {
             throw new DomainException(ErrorCode.DOMAIN_INVALID, rawHostname == null ? "" : rawHostname.trim());
         }
         UUID tenantId = TenantContext.require();
-        // Solo un dominio VERIFIED tiene dueño: el reclamo sin verificar de otro tenant no reserva el hostname (cada uno
-        // recibe su token y lo verifica quien controla el DNS). Este tenant tampoco repite un reclamo que ya tiene.
+        // Only a VERIFIED domain has an owner: another tenant's unverified claim does not reserve the hostname (each one
+        // gets its token and whoever controls the DNS verifies it). This tenant does not repeat a claim it already has either.
         if (domains.findVerifiedByHostname(hostname).isPresent() || domains.existsByTenantIdAndHostname(tenantId, hostname)) {
             throw new DomainException(ErrorCode.DOMAIN_TAKEN, hostname);
         }
@@ -106,31 +106,31 @@ public class DomainService {
             TenantDomain d = domains.saveAndFlush(TenantDomain.custom(tenant, hostname, provisioning.generateVerificationToken()));
             return DomainView.of(d);
         } catch (DataIntegrityViolationException e) {
-            throw new DomainException(ErrorCode.DOMAIN_TAKEN, hostname);   // carrera: este tenant lo añadió entre la comprobación y el insert
+            throw new DomainException(ErrorCode.DOMAIN_TAKEN, hostname);   // race: this tenant added it between the check and the insert
         }
     }
 
     /**
      * Function: verify
      *
-     * Comprueba en el DNS que el TXT de verificación contiene el token y marca el dominio como verificado. Si ya lo estaba lo devuelve
-     * tal cual.
+     * Checks in DNS that the verification TXT contains the token and marks the domain as verified. If it already was, it returns it
+     * as is.
      *
-     * La consulta DNS (bloqueante, con timeouts de varios segundos) se hace fuera de toda transacción para no
-     * retener una conexión del pool: lectura corta, DNS, y escritura corta.
+     * The DNS query (blocking, with timeouts of several seconds) is made outside any transaction so as not to
+     * hold a pool connection: short read, DNS, and short write.
      *
      * Parameters:
      *
-     *    id - Dominio de la institución actual.
+     *    id - Domain of the current institution.
      *
      * Returns:
      *
-     *    El dominio ya verificado.
+     *    The now verified domain.
      *
      * Throws:
      *
-     *    DomainException con {@code DOMAIN_VERIFICATION_FAILED} si el TXT no está o el DNS falla (sigue PENDING), {@code DOMAIN_TAKEN} si
-     *    otra institución lo verificó antes, o {@code NOT_FOUND} si el dominio no es de esta institución.
+     *    DomainException with {@code DOMAIN_VERIFICATION_FAILED} if the TXT is not there or DNS fails (it stays PENDING), {@code DOMAIN_TAKEN} if
+     *    another institution verified it first, or {@code NOT_FOUND} if the domain does not belong to this institution.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DomainView verify(UUID id) {
@@ -147,7 +147,7 @@ public class DomainService {
         try {
             ok = dns.txtRecords(name).stream().anyMatch(v -> v.trim().equals(p.token()));
         } catch (DnsLookupException e) {
-            throw new DomainException(ErrorCode.DOMAIN_VERIFICATION_FAILED, name);   // fallo de DNS: sigue PENDING
+            throw new DomainException(ErrorCode.DOMAIN_VERIFICATION_FAILED, name);   // DNS failure: it stays PENDING
         }
         if (!ok) throw new DomainException(ErrorCode.DOMAIN_VERIFICATION_FAILED, name);   // sigue PENDING
         try {
@@ -155,32 +155,32 @@ public class DomainService {
                 TenantDomain d = owned(id);
                 if (!d.isVerified()) {
                     d.markVerified();
-                    domains.flush();              // el índice único parcial decide si otro tenant ya verificó este hostname
+                    domains.flush();              // the partial unique index decides whether another tenant already verified this hostname
                 }
                 resolver.evictAfterCommit(tenantId);
                 return DomainView.of(d);
             });
         } catch (DataIntegrityViolationException e) {
-            throw new DomainException(ErrorCode.DOMAIN_TAKEN, p.hostname());   // el hostname ya está verificado por otro tenant
+            throw new DomainException(ErrorCode.DOMAIN_TAKEN, p.hostname());   // the hostname is already verified by another tenant
         }
     }
 
     /**
      * Function: setPrimary
      *
-     * Marca un dominio verificado como principal (el que se usa en los enlaces de correo) y desmarca el anterior.
+     * Marks a verified domain as primary (the one used in email links) and unmarks the previous one.
      *
      * Parameters:
      *
-     *    id - Dominio de la institución actual.
+     *    id - Domain of the current institution.
      *
      * Returns:
      *
-     *    El dominio principal.
+     *    The primary domain.
      *
      * Throws:
      *
-     *    DomainException con {@code DOMAIN_NOT_VERIFIED} si no está verificado, o {@code CONFLICT} si hubo una carrera con otro cambio.
+     *    DomainException with {@code DOMAIN_NOT_VERIFIED} if it is not verified, or {@code CONFLICT} if there was a race with another change.
      */
     public DomainView setPrimary(UUID id) {
         TenantDomain target = owned(id);
@@ -189,11 +189,11 @@ public class DomainService {
             if (d.isPrimary() && !d.getId().equals(target.getId())) d.setPrimary(false);
         }
         try {
-            domains.flush();                  // libera el índice único parcial antes de marcar el nuevo primario
+            domains.flush();                  // frees the partial unique index before marking the new primary
             target.setPrimary(true);
             domains.flush();
         } catch (DataIntegrityViolationException e) {
-            throw new DomainException(ErrorCode.CONFLICT);   // carrera con otro setPrimary del mismo tenant
+            throw new DomainException(ErrorCode.CONFLICT);   // race with another setPrimary of the same tenant
         }
         resolver.evictAfterCommit(TenantContext.require());
         return DomainView.of(target);
@@ -204,11 +204,11 @@ public class DomainService {
      *
      * Parameters:
      *
-     *    id - Dominio de la institución actual.
+     *    id - Domain of the current institution.
      *
      * Throws:
      *
-     *    DomainException con {@code CONFLICT} si es el principal o el subdominio de la plataforma.
+     *    DomainException with {@code CONFLICT} if it is the primary one or the platform subdomain.
      */
     public void remove(UUID id) {
         TenantDomain d = owned(id);
@@ -220,22 +220,22 @@ public class DomainService {
     /**
      * Function: isTlsAllowed
      *
-     * Decisión para el TLS bajo demanda del proxy: solo se pide certificado para hosts que son nuestros.
+     * Decision for the proxy's on-demand TLS: a certificate is only requested for hosts that are ours.
      *
      * Parameters:
      *
-     *    rawHostname - Host por el que llega la conexión TLS.
+     *    rawHostname - Host the TLS connection arrives through.
      *
      * Returns:
      *
-     *    true si es el dominio base, un subdominio de un solo nivel bajo él, o un dominio propio VERIFIED.
+     *    true if it is the base domain, a single-level subdomain under it, or a VERIFIED custom domain.
      */
     @Transactional(readOnly = true)
     public boolean isTlsAllowed(String rawHostname) {
         String h = HostNormalizer.normalize(rawHostname);
         if (!hostnames.isValid(h)) return false;
         if (h.equals(props.baseDomain())) return true;
-        // Solo UN nivel bajo el dominio base (<slug>.base): a.b.base permitiría órdenes ACME ilimitadas vía TLS bajo demanda.
+        // Only ONE level under the base domain (<slug>.base): a.b.base would allow unlimited ACME orders through on-demand TLS.
         String suffix = "." + props.baseDomain();
         if (h.endsWith(suffix)) {
             String label = h.substring(0, h.length() - suffix.length());

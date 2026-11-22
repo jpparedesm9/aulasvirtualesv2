@@ -6,9 +6,9 @@ import java.util.List;
 /**
  * Class: Node
  *
- * Nodo del árbol de cálculo: una categoría (con método y hijos) o un ítem puntuable (con su celda). {@code weight} es el porcentaje
- * (0.00–100.00) cuando el padre es {@code PERCENT}; es {@code null} bajo {@code SUM} y en la raíz. Los ítems cualitativos no entran
- * en el árbol.
+ * Node of the calculation tree: a category (with a method and children) or a gradable item (with its cell). {@code weight} is the
+ * percentage (0.00–100.00) when the parent is {@code PERCENT}; it is {@code null} under {@code SUM} and at the root. Qualitative
+ * items do not enter the tree.
  */
 public record Node(String id, Method method, BigDecimal weight, List<Node> children, CellValue cell) {
     public enum Method { SUM, PERCENT }

@@ -1,43 +1,43 @@
 /**
  * File: scorm/protocol.ts
  *
- * Mensajes `postMessage` entre la página del aula y la contenedora (`/player/<token>`). El frontend copia este archivo tal cual (Tarea 12):
- * si cambia aquí, cambia allí.
+ * `postMessage` messages between the classroom page and the container (`/player/<token>`). The frontend copies this file as-is (Task 12):
+ * if it changes here, it changes there.
  *
- * - La contenedora solo acepta mensajes con `event.origin` igual al origen del aula firmado en el token y `event.source === window.parent`,
- *   y siempre envía con `postMessage(mensaje, origenDelAula)`.
- * - Al arrancar envía `ready`; el aula responde con `init`. `navigate` cambia de módulo (antes se envía lo pendiente del anterior).
- * - `seq`: el aula manda el `seq` guardado del módulo; la contenedora suma 1 en cada `commit` o `terminate` que envía.
- * - `changes`: los elementos CMI que el módulo cambió con `SetValue`/`LMSSetValue` desde el envío anterior (el último valor de cada uno).
- * - En `REVIEW` y `PREVIEW` no se envía `commit` y `terminate` va con `changes` vacío: el aula nunca guarda fuera de `NORMAL`.
- * - `error`: `load` (el inicio no es una ruta válida del paquete), `api` (la API SCORM no arrancó) o `missing` (el archivo de inicio no
- *   está en el paquete: la contenedora lo sondea con `HEAD` al abrir el módulo y responde 404).
+ * - The container only accepts messages whose `event.origin` equals the classroom origin signed in the token and `event.source === window.parent`,
+ *   and always sends with `postMessage(message, classroomOrigin)`.
+ * - On startup it sends `ready`; the classroom replies with `init`. `navigate` switches module (what is pending from the previous one is sent first).
+ * - `seq`: the classroom sends the module's saved `seq`; the container adds 1 on each `commit` or `terminate` it sends.
+ * - `changes`: the CMI elements the module changed with `SetValue`/`LMSSetValue` since the previous send (the last value of each).
+ * - In `REVIEW` and `PREVIEW` no `commit` is sent and `terminate` goes with empty `changes`: the classroom never saves outside `NORMAL`.
+ * - `error`: `load` (the start is not a valid package path), `api` (the SCORM API did not start) or `missing` (the start file is not
+ *   in the package: the container probes it with `HEAD` when opening the module and gets a 404).
  */
 /**
  * Type: ScormVersion
  *
- * Versión del estándar del paquete.
+ * Version of the package's standard.
  */
 export type ScormVersion = '1.2' | '2004';
 /**
  * Type: LaunchMode
  *
- * Modo de lanzamiento: solo en `NORMAL` el aula guarda lo que haga el módulo.
+ * Launch mode: only in `NORMAL` does the classroom save what the module does.
  */
 export type LaunchMode = 'NORMAL' | 'REVIEW' | 'PREVIEW';
 
 /**
  * Interface: LoadMessage
  *
- * Del aula a la contenedora.
+ * From the classroom to the container.
  */
 export interface LoadMessage {
   type: 'init' | 'navigate';
   version: ScormVersion;
   mode: LaunchMode;
-  /** `launchPath`: el inicio relativo al paquete (`href` con sus `parameters`), tal como lo da el lanzamiento. */
+  /** `launchPath`: the start relative to the package (`href` with its `parameters`), as the launch provides it. */
   sco: { id: string; launchPath: string };
-  /** El CMI de lanzamiento, plano (`elemento → valor`). */
+  /** The launch CMI, flat (`element → value`). */
   cmi: Record<string, string>;
   seq: number;
 }
@@ -47,7 +47,7 @@ export type ToPlayer = LoadMessage;
 /**
  * Type: ToAula
  *
- * De la contenedora al aula.
+ * From the container to the classroom.
  */
 export type ToAula =
   | { type: 'ready' }
@@ -57,7 +57,7 @@ export type ToAula =
 /**
  * Function: isToPlayer
  *
- * ¿Es `data` un mensaje del aula bien formado?
+ * Is `data` a well-formed message from the classroom?
  */
 export function isToPlayer(data: unknown): data is ToPlayer {
   if (typeof data !== 'object' || data === null) return false;

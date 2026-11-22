@@ -1,20 +1,20 @@
 /**
  * File: user-import/types.ts
  *
- * Contrato de la carga masiva de usuarios: vista previa y trabajo de importación.
+ * Contract of the bulk user upload: preview and import job.
  */
 
 /**
  * Type: PreviewOutcome
  *
- * Lo que pasaría con una fila en la vista previa: cuenta nueva, cuenta que ya existe (solo se asigna) o error.
+ * What would happen to a row in the preview: new account, an account that already exists (it is only assigned) or error.
  */
 export type PreviewOutcome = 'CREATE' | 'EXISTING' | 'ERROR';
 
 /**
  * Interface: PreviewRow
  *
- * Una fila de la vista previa; `problems` y `notes` son claves (`userImport.problems.<clave>`, `userImport.notes.<clave>`).
+ * A row of the preview; `problems` and `notes` are keys (`userImport.problems.<key>`, `userImport.notes.<key>`).
  */
 export interface PreviewRow {
   line: number;
@@ -28,7 +28,7 @@ export interface PreviewRow {
 /**
  * Interface: PreviewSummary
  *
- * `freeSeats` nulo = el plan no tiene tope; `fits` = las cuentas nuevas caben en los cupos libres de ahora.
+ * `freeSeats` null = the plan has no cap; `fits` = the new accounts fit in the currently free seats.
  */
 export interface PreviewSummary {
   newAccounts: number;
@@ -46,8 +46,8 @@ export type ImportStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
 /**
  * Interface: UserImportJob
  *
- * Un trabajo de carga. `welcomesDelivered` son las bienvenidas entregadas al servicio de correo (no «recibidas»); `error` es una clave de
- * `userImport.problems` (p. ej. `launcher-gone`) cuando el trabajo termina en `FAILED`.
+ * An upload job. `welcomesDelivered` are the welcomes handed to the mail service (not «received»); `error` is a key of
+ * `userImport.problems` (e.g. `launcher-gone`) when the job ends in `FAILED`.
  */
 export interface UserImportJob {
   id: string;
@@ -72,6 +72,6 @@ export interface UserImportJob {
 /**
  * Function: isActiveImport
  *
- * Un trabajo sigue en marcha mientras está `PENDING` o `RUNNING`.
+ * A job is still running while it is `PENDING` or `RUNNING`.
  */
 export const isActiveImport = (s: ImportStatus) => s === 'PENDING' || s === 'RUNNING';

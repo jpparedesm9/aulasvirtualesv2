@@ -31,18 +31,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: MeetingService
  *
- * Entrada a la reunión de un evento (spec 2026-11-03 §4.3). Sin transacción envolvente, como {@code createRemoteUpload}: la única
- * transacción es la del creador de la reunión, que bloquea la fila del evento mientras llama a RealtimeKit (ver
- * {@link #ensureMeeting}); quien espera a que otro la cree no retiene ninguna conexión. El token del participante viaja solo en la
- * respuesta: ni se guarda ni se escribe en ningún log (tampoco la respuesta de RealtimeKit).
+ * Entry to an event's meeting (spec 2026-11-03 §4.3). No enclosing transaction, like {@code createRemoteUpload}: the only
+ * transaction is the meeting creator's, which locks the event row while it calls RealtimeKit (see
+ * {@link #ensureMeeting}); whoever waits for another to create it holds no connection. The participant's token travels only in the
+ * response: it is neither stored nor written to any log (nor is RealtimeKit's response).
  */
 @Service
 public class MeetingService {
     private static final Logger log = LoggerFactory.getLogger(MeetingService.class);
     /**
-     * Constants: límites de max_seconds
+     * Constants: max_seconds limits
      *
-     * Límites de {@code max_seconds} en RealtimeKit (spec §2.2): {@code MIN_SECONDS} y {@code MAX_SECONDS}.
+     * Limits of {@code max_seconds} in RealtimeKit (spec §2.2): {@code MIN_SECONDS} and {@code MAX_SECONDS}.
      */
     private static final long MIN_SECONDS = 60, MAX_SECONDS = 86_400;
     private static final long BUSY_RETRY_MILLIS = 200;
@@ -50,11 +50,11 @@ public class MeetingService {
     /**
      * Class: MeetingJoin
      *
-     * Credenciales de entrada. {@code role}: {@code HOST} o {@code PARTICIPANT}. {@code expiresAt}: fin de la ventana de entrada,
-     * cuando vence el token. El {@code toString} oculta el token.
+     * Entry credentials. {@code role}: {@code HOST} or {@code PARTICIPANT}. {@code expiresAt}: end of the entry window,
+     * when the token expires. {@code toString} hides the token.
      */
     public record MeetingJoin(String token, String role, Instant expiresAt, String title, boolean recordingAllowed) {
-        /** Spring MVC escribe el valor devuelto en el log (DEBUG): el token no puede salir en el texto del registro. */
+        /** Spring MVC writes the returned value to the log (DEBUG): the token must not appear in the log text. */
         @Override
         public String toString() { return "MeetingJoin[token=****, role=" + role + ", expiresAt=" + expiresAt + ", title=" + title + ", recordingAllowed=" + recordingAllowed + "]"; }
     }
@@ -75,35 +75,35 @@ public class MeetingService {
     /**
      * Function: join
      *
-     * Registra la entrada de la persona actual a la reunión del evento y devuelve el token de participante de RealtimeKit.
+     * Records the current person's entry to the event's meeting and returns the RealtimeKit participant token.
      *
-     * Orden de las comprobaciones: el evento debe ser visible para quien llama y tener reunión en línea (si no,
-     * MEETING_NOT_AVAILABLE); el módulo de reuniones debe estar habilitado (MEETINGS_NOT_ENABLED); debe quedar cupo mensual de
-     * minutos (solo corta si los cupos se imponen); y la hora debe estar dentro de la ventana de entrada (MEETING_CLOSED con
-     * {@code opensAt} y {@code closesAt}). Quien puede editar el evento entra con el preset de anfitrión; el resto, de participante.
-     * La reunión se crea en la primera entrada ({@link #ensureMeeting}). Cada entrada, también un reingreso, se registra para medir
-     * minutos por participante y la asistencia del certificado, y en eventos de curso publica {@link MeetingJoined}.
+     * Order of the checks: the event must be visible to the caller and have an online meeting (otherwise
+     * MEETING_NOT_AVAILABLE); the meetings module must be enabled (MEETINGS_NOT_ENABLED); there must be monthly minutes
+     * quota left (it only cuts if quotas are enforced); and the time must be inside the entry window (MEETING_CLOSED with
+     * {@code opensAt} and {@code closesAt}). Whoever can edit the event enters with the host preset; the rest, as participants.
+     * The meeting is created on the first entry ({@link #ensureMeeting}). Every entry, also a re-entry, is recorded to measure
+     * minutes per participant and the certificate's attendance, and for course events it publishes {@link MeetingJoined}.
      *
-     * Sin transacción envolvente ({@code NOT_SUPPORTED}).
+     * No enclosing transaction ({@code NOT_SUPPORTED}).
      *
      * Parameters:
      *
-     *    eventId - Evento con reunión en línea.
+     *    eventId - Event with an online meeting.
      *
      * Returns:
      *
-     *    Token, rol, fin de la ventana, título y si la grabación está permitida por el plan.
+     *    Token, role, end of the window, title and whether the plan allows recording.
      *
      * Throws:
      *
-     *    DomainException MEETING_PROVIDER_ERROR si RealtimeKit rechaza la entrada.
+     *    DomainException MEETING_PROVIDER_ERROR if RealtimeKit rejects the entry.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public MeetingJoin join(UUID eventId) {
         EventStore.Row e = events.require(eventId, access.viewer());
         if (e.meetingProvider() == null) throw new DomainException(ErrorCode.MEETING_NOT_AVAILABLE);
         if (!materials.meetingsEnabled()) throw new DomainException(ErrorCode.MEETINGS_NOT_ENABLED);
-        entitlements.requireMeetingMinutes();   // cupo mensual de minutos (ADR-0101); solo corta si los cupos se imponen
+        entitlements.requireMeetingMinutes();   // monthly minutes quota (ADR-0101); it only cuts if quotas are enforced
         RealtimeKitConfig cfg = config.require();
         Instant now = clock.now(), opens = e.meetingOpensAt(), closes = e.meetingClosesAt();
         if (now.isBefore(opens) || now.isAfter(closes)) {
@@ -115,14 +115,14 @@ public class MeetingService {
             UUID meetingId = e.meetingId() != null ? e.meetingId() : ensureMeeting(cfg, eventId, now);
             String token = client.addParticipant(cfg, new AddParticipant(meetingId, userId, displayName(userId), null,
                     host ? cfg.presetHost() : cfg.presetParticipant(), closes));
-            // para medir minutos × participantes al terminar (ADR-0101) y la asistencia del certificado (por evento, spec frente C §4.2)
+            // to measure minutes × participants at the end (ADR-0101) and the certificate's attendance (per event, spec track C §4.2)
             store.recordJoin(TenantContext.require(), eventId, meetingId, userId);
-            // un acto de la persona en un evento de curso (certificado: asistencia); sin transacción envolvente, el oyente abre la suya
+            // an act by the person in a course event (certificate: attendance); no enclosing transaction, the listener opens its own
             if (e.courseId() != null) publisher.publishEvent(new MeetingJoined(eventId, e.courseId(), userId));
             log.info("Entrada a la reunión del evento {} (usuario {}, rol {})", eventId, userId, host ? "HOST" : "PARTICIPANT");
             return new MeetingJoin(token, host ? "HOST" : "PARTICIPANT", closes, e.title(), entitlements.recordingAllowed(TenantContext.require()));
         } catch (RealtimeKitException ex) {
-            // solo el motivo corto y el estado HTTP: la excepción no lleva cuerpos ni tokens
+            // only the short reason and the HTTP status: the exception carries no bodies or tokens
             log.warn("RealtimeKit rechazó la entrada al evento {} ({})", eventId, ex.getMessage());
             throw new DomainException(ErrorCode.MEETING_PROVIDER_ERROR);
         }
@@ -131,14 +131,14 @@ public class MeetingService {
     /**
      * Function: ensureMeeting
      *
-     * Devuelve la reunión del evento, creándola si aún no existe. Solo UNA entrada la crea: la que logra bloquear la fila del evento
-     * ({@code FOR UPDATE SKIP LOCKED}) y llama a RealtimeKit con esa transacción abierta (deliberado: el bloqueo es lo que garantiza una sola
-     * reunión, y solo el creador retiene una conexión del pool durante la llamada REST, acotada por los tiempos del cliente). Las demás ven
-     * la fila ocupada, NO esperan dentro de la base de datos y duermen fuera de toda transacción hasta que el {@code meeting_id} aparece
-     * (o vence el plazo: {@code requestTimeout + 5 s}, 502). Si la creación falla se revierte y no queda {@code meeting_id}.
-     * Aceptado: si RealtimeKit llegó a crear la reunión pero el commit o {@code setMeeting} falla (o el cliente agota el tiempo después de que
-     * RealtimeKit la creó), la reunión queda huérfana y la siguiente entrada crea otra; el coste está acotado por {@code max_seconds}
-     * (la grabación no empieza sola).
+     * Returns the event's meeting, creating it if it does not exist yet. Only ONE entry creates it: the one that manages to lock the event row
+     * ({@code FOR UPDATE SKIP LOCKED}) and calls RealtimeKit with that transaction open (deliberate: the lock is what guarantees a single
+     * meeting, and only the creator holds a pool connection during the REST call, bounded by the client's timeouts). The others see
+     * the row busy, do NOT wait inside the database and sleep outside any transaction until the {@code meeting_id} appears
+     * (or the deadline expires: {@code requestTimeout + 5 s}, 502). If creation fails it is rolled back and no {@code meeting_id} is left.
+     * Accepted: if RealtimeKit did manage to create the meeting but the commit or {@code setMeeting} fails (or the client times out after
+     * RealtimeKit created it), the meeting is orphaned and the next entry creates another; the cost is bounded by {@code max_seconds}
+     * (recording does not start by itself).
      */
     private UUID ensureMeeting(RealtimeKitConfig cfg, UUID id, Instant now) {
         UUID tenantId = TenantContext.require();
@@ -148,7 +148,7 @@ public class MeetingService {
             if (current.meetingId() != null) return current.meetingId();
             UUID meetingId = tx.execute(s -> {
                 Optional<EventStore.Row> locked = store.tryLockForMeeting(id);
-                if (locked.isEmpty()) return null;   // ocupada por otro creador (o borrada: el siguiente find lo distingue)
+                if (locked.isEmpty()) return null;   // busy with another creator (or deleted: the next find tells them apart)
                 EventStore.Row row = locked.get();
                 if (row.meetingId() != null) return row.meetingId();
                 long seconds = Math.clamp(Duration.between(now, row.meetingClosesAt()).getSeconds(), MIN_SECONDS, MAX_SECONDS);

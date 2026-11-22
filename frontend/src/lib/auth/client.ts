@@ -4,8 +4,8 @@ import { useEffect } from 'react';
 /**
  * File: client.ts
  *
- * Renovación de sesión en el navegador: refresh único por pestaña y entre pestañas, refresco proactivo antes de que caduque el
- * access token y redirección a /login. Módulo client-safe: no importar `server-only` ni nada que lea secretos.
+ * Session renewal in the browser: a single refresh per tab and across tabs, proactive refresh before the access token
+ * expires, and redirect to /login. Client-safe module: do not import `server-only` or anything that reads secrets.
  *
  * See Also:
  *
@@ -15,29 +15,29 @@ import { useEffect } from 'react';
 /**
  * Variable: inflight
  *
- * Refresh en vuelo de esta pestaña (single-flight); se vacía al terminar.
+ * In-flight refresh of this tab (single-flight); cleared when it finishes.
  */
 let inflight: Promise<boolean> | null = null;
 
 /**
  * Constant: LOCK_NAME
  *
- * Nombre del Web Lock compartido entre pestañas del mismo origen.
+ * Name of the Web Lock shared across tabs of the same origin.
  */
 const LOCK_NAME = 'av-refresh';
-/** Si al entrar en el lock el access ya dura más que esto, otra pestaña acaba de refrescar: no se rota de nuevo. */
+/** If, on entering the lock, the access still lasts longer than this, another tab has just refreshed: do not rotate again. */
 const FRESH_SECONDS = 120;
-/** Un fetch colgado dentro del lock lo retendría para todas las pestañas: se aborta a los 10 s. */
+/** A hung fetch inside the lock would hold it for all tabs: it is aborted after 10 s. */
 const LOCK_FETCH_TIMEOUT_MS = 10_000;
 
 /**
  * Function: postRefresh
  *
- * `POST /bff/auth/refresh` (el BFF rota el refresh token y reescribe las cookies).
+ * `POST /bff/auth/refresh` (the BFF rotates the refresh token and rewrites the cookies).
  *
  * Returns:
  *
- *    `true` si el BFF respondió ok; `false` en cualquier fallo (incluido el timeout de 10 s).
+ *    `true` if the BFF answered ok; `false` on any failure (including the 10 s timeout).
  */
 async function postRefresh(): Promise<boolean> {
   return fetch('/bff/auth/refresh', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', signal: AbortSignal.timeout(LOCK_FETCH_TIMEOUT_MS) })
@@ -48,11 +48,11 @@ async function postRefresh(): Promise<boolean> {
 /**
  * Function: alreadyFresh
  *
- * ¿Otra pestaña ya renovó el access? (cookie compartida: /bff/auth/session refleja el último refresh).
+ * Did another tab already renew the access? (shared cookie: /bff/auth/session reflects the latest refresh).
  *
  * Returns:
  *
- *    `true` si hay sesión y `exp` supera ahora + `FRESH_SECONDS`; `false` en cualquier otro caso o error.
+ *    `true` if there is a session and `exp` exceeds now + `FRESH_SECONDS`; `false` in any other case or on error.
  */
 async function alreadyFresh(): Promise<boolean> {
   try {
@@ -68,14 +68,14 @@ async function alreadyFresh(): Promise<boolean> {
 /**
  * Function: refreshOnce
  *
- * Un único refresh en vuelo por pestaña (promesa compartida) y, entre pestañas, serializado con Web Locks: el backend revoca
- * la familia de refresh tokens ante reutilización (fuera de la ventana de gracia del backend), así que dos pestañas con la misma
- * cookie no deben rotar a la vez. Dentro del lock, si otra pestaña ya renovó (exp > ahora + 120 s) se omite el POST. Sin `navigator.locks`
- * (navegadores antiguos, jsdom) solo rige el single-flight de la pestaña.
+ * A single in-flight refresh per tab (shared promise) and, across tabs, serialized with Web Locks: the backend revokes
+ * the family of refresh tokens on reuse (outside the backend's grace window), so two tabs with the same
+ * cookie must not rotate at the same time. Inside the lock, if another tab already renewed (exp > now + 120 s) the POST is skipped. Without `navigator.locks`
+ * (old browsers, jsdom) only the tab's single-flight applies.
  *
  * Returns:
  *
- *    Promesa que resuelve `true` si la sesión quedó renovada y `false` si no (nunca rechaza).
+ *    Promise that resolves `true` if the session was renewed and `false` if not (never rejects).
  */
 export function refreshOnce(): Promise<boolean> {
   if (!inflight) {
@@ -93,18 +93,18 @@ export function refreshOnce(): Promise<boolean> {
 /**
  * Function: __resetRefreshForTests
  *
- * Solo para tests: descarta el refresh en vuelo.
+ * For tests only: discards the in-flight refresh.
  */
 export function __resetRefreshForTests(): void { inflight = null; }
 
 /**
  * Function: redirectToLogin
  *
- * Lleva a `/login?next=<ruta actual>` con navegación completa.
+ * Goes to `/login?next=<current path>` with a full navigation.
  */
 export function redirectToLogin(): void {
   const next = encodeURIComponent(location.pathname + location.search);
-  // Navegación completa a propósito (sin router): descarta el estado de cliente de una sesión muerta.
+  // Full navigation on purpose (no router): discards the client state of a dead session.
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   location.assign(`/login?next=${next}`);
 }
@@ -112,28 +112,28 @@ export function redirectToLogin(): void {
 /**
  * Constant: LEAD_SECONDS
  *
- * Margen antes de `exp` con el que se programa el refresco proactivo.
+ * Margin before `exp` with which the proactive refresh is scheduled.
  */
 const LEAD_SECONDS = 60;
-/** Suelo del temporizador: evita un bucle de refrescos si el access dura menos que el margen. */
+/** Timer floor: avoids a refresh loop if the access lasts less than the margin. */
 const MIN_DELAY_MS = 1_000;
-/** ±5 s aleatorios: las pestañas abiertas a la vez no disparan el refresh en el mismo instante. */
+/** ±5 s random: tabs opened at the same time do not fire the refresh at the same instant. */
 const JITTER_MS = 5_000;
 
 /**
  * Function: scheduleProactiveRefresh
  *
- * Refresco proactivo: cuando quedan < 60 s de access, refresca una vez. `onDone` solo se llama si el refresco tuvo éxito. Devuelve el cancelador.
- * El temporizador lleva un jitter de ±5 s y un suelo de 1 s.
+ * Proactive refresh: when < 60 s of access remain, it refreshes once. `onDone` is only called if the refresh succeeded. Returns the canceller.
+ * The timer carries a ±5 s jitter and a 1 s floor.
  *
  * Parameters:
  *
- *    exp    - `exp` del access en segundos Unix; `null` no programa nada.
- *    onDone - Se llama tras un refresco exitoso.
+ *    exp    - `exp` of the access in Unix seconds; `null` schedules nothing.
+ *    onDone - Called after a successful refresh.
  *
  * Returns:
  *
- *    Función que cancela el temporizador.
+ *    Function that cancels the timer.
  */
 export function scheduleProactiveRefresh(exp: number | null, onDone?: () => void): () => void {
   if (!exp) return () => undefined;
@@ -146,8 +146,8 @@ export function scheduleProactiveRefresh(exp: number | null, onDone?: () => void
 /**
  * Function: useSessionKeepAlive
  *
- * Mantiene viva la sesión de una pestaña abierta: lee `exp` del BFF, refresca antes de caducar y se reprograma.
- * Sin red o sin sesión no hace nada: <apiFetch> se encarga del refresh reactivo tras un 401. Lo usan los shells de tenant y plataforma.
+ * Keeps the session of an open tab alive: reads `exp` from the BFF, refreshes before it expires and reschedules itself.
+ * Without network or without a session it does nothing: <apiFetch> takes care of the reactive refresh after a 401. Used by the tenant and platform shells.
  */
 export function useSessionKeepAlive(): void {
   useEffect(() => {
@@ -160,7 +160,7 @@ export function useSessionKeepAlive(): void {
         const s = (await res.json()) as { authenticated?: boolean; exp?: number | null };
         if (cancelled || !s.authenticated) return;
         cancel = scheduleProactiveRefresh(s.exp ?? null, () => { if (!cancelled) void arm(); });
-      } catch { /* sin red: apiFetch se encarga del refresh reactivo */ }
+      } catch { /* no network: apiFetch takes care of the reactive refresh */ }
     };
     void arm();
     return () => { cancelled = true; cancel(); };

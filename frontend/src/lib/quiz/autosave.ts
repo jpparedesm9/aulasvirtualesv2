@@ -9,43 +9,43 @@ export {
 /**
  * File: quiz/autosave.ts
  *
- * Autoguardado de un intento (spec frente E entrega 2 §7, «Responder»). Sin React ni DOM: `send`, `storage` y los temporizadores se
- * inyectan, así que se prueba con temporizadores falsos.
+ * Autosave of an attempt (spec frente E delivery 2 §7, «Responder»). No React or DOM: `send`, `storage` and the timers are
+ * injected, so it is tested with fake timers.
  *
- * - Cada pregunta espera `delayMs` (800 ms) tras el último cambio y sale sola, con su `seq` siguiente; una pregunta nunca tiene dos
- *   envíos en vuelo: un cambio durante el envío sale al terminar este. Reintentar el mismo envío repite su `seq` (no lo sube): así un
- *   reintento tardío nunca gana a un cambio posterior.
- * - Lo no confirmado se guarda en `storage` (`quiz:<attemptId>:<position>`): sin red (o 5xx, 429) se reintenta con espera creciente
- *   (1 s, 2 s, 4 s… hasta 30 s) o ya con `retryNow()` (al volver la conexión); al recargar, `restore()` lo recupera y `retryNow()` lo
- *   reenvía. Con la sesión caída (401, 403) se conserva y se sigue reintentando (estado `auth`); con otro rechazo (404…) se conserva
- *   sin reintentar solo (`error`). Solo se borra al confirmarse, en un conflicto, con un 422 (la respuesta no vale) o al cerrarse.
- * - `dispose()` lo apaga del todo (ni temporizadores ni reintentos): lo no confirmado sigue en `storage` para la próxima instancia.
- * - 409 `QUIZ_STALE_ANSWER` (otra pestaña guardó un `seq` mayor): gana el servidor. Se adopta su respuesta y su `seq` y se emite
- *   `conflict`; nunca se pisa en silencio. Si el servidor tiene la misma respuesta (el envío había llegado), cuenta como guardado.
- * - 409 `QUIZ_ATTEMPT_CLOSED` o `COURSE_READ_ONLY`: el intento ya no admite cambios. Se vacía la cola y `storage` y se emite `closed`.
- * - Privacidad (equipos compartidos del colegio): cada entrada lleva la hora en que se escribió (`at`); `restore()` ignora y borra las de
- *   más de 24 h (y las sin hora), y `pruneQuizStorage` barre las de todos los intentos. La pantalla borra las de un intento que ya no
- *   está en curso (`clearAttemptStorage`) y el cierre de sesión todas (`clearAllQuizStorage`). Al entrar no se borra nada: con la sesión
- *   caída a mitad del examen (`auth`) lo no confirmado debe sobrevivir a volver a entrar.
+ * - Each question waits `delayMs` (800 ms) after the last change and goes out on its own, with its next `seq`; a question never has two
+ *   sends in flight: a change during a send goes out when it finishes. Retrying the same send repeats its `seq` (it does not raise it): this way a late
+ *   retry never beats a later change.
+ * - What is unconfirmed is stored in `storage` (`quiz:<attemptId>:<position>`): without a network (or 5xx, 429) it is retried with growing wait
+ *   (1 s, 2 s, 4 s… up to 30 s) or right away with `retryNow()` (when the connection returns); on reload, `restore()` recovers it and `retryNow()`
+ *   resends it. With the session down (401, 403) it is kept and retrying continues (state `auth`); with another rejection (404…) it is kept
+ *   without retrying on its own (`error`). It is only deleted on confirmation, on a conflict, on a 422 (the answer is not valid) or on closing.
+ * - `dispose()` shuts it down completely (no timers or retries): what is unconfirmed stays in `storage` for the next instance.
+ * - 409 `QUIZ_STALE_ANSWER` (another tab saved a higher `seq`): the server wins. Its answer and its `seq` are adopted and
+ *   `conflict` is emitted; it is never silently overwritten. If the server has the same answer (the send had arrived), it counts as saved.
+ * - 409 `QUIZ_ATTEMPT_CLOSED` or `COURSE_READ_ONLY`: the attempt no longer admits changes. The queue and `storage` are emptied and `closed` is emitted.
+ * - Privacy (shared school computers): each entry carries the time it was written (`at`); `restore()` ignores and deletes those older than
+ *   24 h (and those without a time), and `pruneQuizStorage` sweeps those of all attempts. The screen deletes those of an attempt that is no longer
+ *   in progress (`clearAttemptStorage`) and logout all of them (`clearAllQuizStorage`). Nothing is deleted on entering: with the session
+ *   down in the middle of the exam (`auth`) what is unconfirmed must survive signing in again.
  */
 
 /**
  * Type: AutosaveStatus
  *
- * Estado de guardado de una pregunta: `pending` (cambio en espera), `saving`, `saved`, `unsaved` (sin red o error del servidor, se
- * reintenta), `auth` (sesión caída o sin permiso, se conserva y se reintenta) y `error` (rechazo que no se reintenta solo).
+ * Save status of a question: `pending` (change waiting), `saving`, `saved`, `unsaved` (no network or server error, it is
+ * retried), `auth` (session down or no permission, it is kept and retried) and `error` (rejection that is not retried on its own).
  */
 export type AutosaveStatus = 'pending' | 'saving' | 'saved' | 'unsaved' | 'auth' | 'error';
 /**
  * Type: ClosedCode
  *
- * Códigos de error con los que el servidor indica que el intento ya no admite cambios.
+ * Error codes with which the server indicates that the attempt no longer admits changes.
  */
 export type ClosedCode = 'QUIZ_ATTEMPT_CLOSED' | 'COURSE_READ_ONLY';
 /**
  * Type: AutosaveEvent
  *
- * Eventos del autoguardado: cambio de estado de una pregunta, conflicto (gana la respuesta y el `seq` del servidor) o cierre del intento.
+ * Autosave events: a question's status change, a conflict (the server's answer and `seq` win) or the attempt closing.
  */
 export type AutosaveEvent =
   | { type: 'status'; position: number; status: AutosaveStatus }
@@ -58,38 +58,38 @@ export interface AutosaveTimers { setTimeout: (fn: () => void, ms: number) => un
 /**
  * Interface: AutosaveOptions
  *
- * Dependencias de <createAutosave>, todas inyectables para poder probarlo sin React ni DOM.
+ * Dependencies of <createAutosave>, all injectable so it can be tested without React or DOM.
  */
 export interface AutosaveOptions {
   attemptId: string;
   send: (position: number, body: AnswerInput) => Promise<unknown>;
-  /** `localStorage`; nulo (o si falla, p. ej. en navegación privada) no guarda nada en el navegador. */
+  /** `localStorage`; null (or if it fails, e.g. in private browsing) stores nothing in the browser. */
   storage?: AutosaveStorage | null;
-  /** El `seq` que el servidor tiene de cada pregunta (la vista del intento). */
+  /** The `seq` the server has for each question (the attempt view). */
   seqs: Record<number, number>;
   delayMs?: number;
   timers?: AutosaveTimers;
-  /** Reloj (ms) para la hora de cada entrada; por defecto `Date.now`. */
+  /** Clock (ms) for the time of each entry; `Date.now` by default. */
   now?: () => number;
 }
 
 /**
  * Interface: Autosave
  *
- * Instancia de autoguardado de un intento.
+ * Autosave instance of an attempt.
  */
 export interface Autosave {
   change: (position: number, response: QuizResponse | null) => void;
-  /** Manda ya lo que esperaba y se resuelve cuando no queda nada en vuelo (lo que falle queda «sin guardar»). */
+  /** Sends right now what was waiting and resolves when nothing remains in flight (whatever fails stays «sin guardar»). */
   flush: () => Promise<void>;
-  /** Reintenta ya lo que quedó sin guardar (al volver la conexión). */
+  /** Retries right now what was left unsaved (when the connection returns). */
   retryNow: () => void;
   /**
-   * Lo que quedó en el navegador de una visita anterior y el servidor no tiene, para mostrarlo. No manda nada (sirve al preparar el
-   * estado inicial): queda «sin confirmar» y sale con `retryNow()`.
+   * What was left in the browser from a previous visit and the server does not have, to show it. It sends nothing (it serves when preparing the
+   * initial state): it stays «sin confirmar» and goes out with `retryNow()`.
    */
   restore: () => Record<number, QuizResponse | null>;
-  /** Preguntas con cambios aún no confirmados. */
+  /** Questions with changes not yet confirmed. */
   pending: () => number[];
   on: (listener: (event: AutosaveEvent) => void) => () => void;
   dispose: () => void;
@@ -98,10 +98,10 @@ export interface Autosave {
 /**
  * Constant: MAX_RETRY_MS
  *
- * Tope de la espera entre reintentos (1 s, 2 s, 4 s… hasta 30 s).
+ * Cap of the wait between retries (1 s, 2 s, 4 s… up to 30 s).
  */
 const MAX_RETRY_MS = 30_000;
-/** Los del entorno, leídos en cada llamada (así los temporizadores falsos de las pruebas también valen). */
+/** The environment's, read on every call (so the tests' fake timers also work). */
 const globalTimers: AutosaveTimers = {
   setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout: (id) => globalThis.clearTimeout(id as ReturnType<typeof setTimeout>),
@@ -111,15 +111,15 @@ const CLOSED: ReadonlySet<string> = new Set<ClosedCode>(['QUIZ_ATTEMPT_CLOSED', 
 /**
  * Interface: Slot
  *
- * Estado interno de una pregunta: su `seq`, el cambio aún no enviado (`draft`), el último envío sin confirmar (`unconfirmed`), su
- * temporizador y el envío en vuelo.
+ * Internal state of a question: its `seq`, the change not yet sent (`draft`), the last unconfirmed send (`unconfirmed`), its
+ * timer and the send in flight.
  */
 interface Slot {
-  /** Último `seq` usado o visto en el servidor. */
+  /** Last `seq` used or seen on the server. */
   seq: number;
-  /** El último cambio, si aún no se mandó. */
+  /** The last change, if not yet sent. */
   draft?: { response: QuizResponse | null };
-  /** El último envío, si no se confirmó (para reintentar con el mismo `seq`; sin `seq` si aún no salió). */
+  /** The last send, if not confirmed (to retry with the same `seq`; without `seq` if it has not gone out yet). */
   unconfirmed?: { response: QuizResponse | null; seq?: number };
   timer?: unknown;
   inflight?: Promise<void>;
@@ -129,7 +129,7 @@ interface Slot {
 /**
  * Function: sameResponse
  *
- * Igualdad estructural de dos respuestas (JSON con las claves en el mismo orden que las manda el servidor no está garantizado).
+ * Structural equality of two responses (JSON with keys in the same order as the server sends them is not guaranteed).
  */
 export function sameResponse(a: QuizResponse | null | undefined, b: QuizResponse | null | undefined): boolean {
   return JSON.stringify(normalize(a ?? null)) === JSON.stringify(normalize(b ?? null));
@@ -147,31 +147,31 @@ function normalize(r: QuizResponse | null): unknown {
 /**
  * Function: transient
  *
- * El servidor no respondió (red caída, 5xx, 429): se reintenta.
+ * The server did not respond (network down, 5xx, 429): it is retried.
  */
 const transient = (e: unknown) => !isApiError(e) || e.status >= 500 || e.status === 0 || e.status === 429;
 /**
  * Function: auth
  *
- * Sesión caída o sin permiso (p. ej. expiró a mitad del examen): se conserva y se reintenta tras volver a entrar.
+ * Session down or no permission (e.g. it expired in the middle of the exam): it is kept and retried after signing in again.
  */
 const auth = (e: unknown) => isApiError(e) && (e.status === 401 || e.status === 403);
 
 /**
  * Function: createAutosave
  *
- * Crea el autoguardado de un intento: agrupa los cambios de cada pregunta, los manda con un `seq` creciente, guarda lo no confirmado en
- * el navegador y reintenta. Las reglas completas (conflictos 409, cierre del intento, privacidad de lo guardado) están en el encabezado
- * de este archivo.
+ * Creates the autosave of an attempt: it groups each question's changes, sends them with an increasing `seq`, stores what is unconfirmed in
+ * the browser and retries. The complete rules (409 conflicts, attempt closing, privacy of what is stored) are in the header
+ * of this file.
  *
  * Parameters:
  *
- *    options - <AutosaveOptions>: intento, función de envío, almacenamiento, `seq` del servidor por pregunta y, opcionalmente, retardo
- *              (800 ms), temporizadores y reloj.
+ *    options - <AutosaveOptions>: attempt, send function, storage, the server's `seq` per question and, optionally, delay
+ *              (800 ms), timers and clock.
  *
  * Returns:
  *
- *    Un <Autosave> con `change`, `flush`, `retryNow`, `restore`, `pending`, `on` y `dispose`.
+ *    An <Autosave> with `change`, `flush`, `retryNow`, `restore`, `pending`, `on` and `dispose`.
  */
 export function createAutosave({ attemptId, send, storage = null, seqs, delayMs = 800, timers = globalTimers, now = Date.now }: AutosaveOptions): Autosave {
   const slots = new Map<number, Slot>();
@@ -219,7 +219,7 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
       body = { response: s.draft.response, seq: ++s.seq };
       s.draft = undefined;
     } else if (s.unconfirmed) {
-      // Reintento del mismo envío: el mismo `seq` (si el primero llegó, el servidor responde 409 con lo mismo y cuenta como guardado).
+      // Retry of the same send: the same `seq` (if the first one arrived, the server answers 409 with the same thing and it counts as saved).
       body = { response: s.unconfirmed.response, seq: s.unconfirmed.seq ?? ++s.seq };
       s.seq = Math.max(s.seq, body.seq);
     } else return;
@@ -244,7 +244,7 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
             if (!s.draft) { forget(position); status(position, 'saved'); }
             return;
           }
-          // Gana el servidor: también se descarta un cambio hecho mientras tanto (se hizo sin saber del otro).
+          // The server wins: a change made in the meantime is also discarded (it was made without knowing about the other).
           clearTimer(s);
           s.draft = undefined;
           forget(position);
@@ -258,12 +258,12 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
           return;
         }
         if (isApiError(e) && e.status === 422) {
-          // La respuesta no vale (no debería pasar: la pantalla solo manda formas válidas): reintentarla no sirve.
+          // The answer is not valid (it should not happen: the screen only sends valid shapes): retrying it is useless.
           s.unconfirmed = undefined;
           if (!s.draft) { forget(position); status(position, 'error'); }
           return;
         }
-        // Otro rechazo (404…): no se reintenta solo, pero la única copia de la respuesta se conserva (sale con `retryNow`).
+        // Another rejection (404…): it is not retried on its own, but the only copy of the answer is kept (it goes out with `retryNow`).
         if (!s.draft) status(position, 'error');
       },
     ).finally(() => {
@@ -285,7 +285,7 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
 
     async flush() {
       for (const [position, s] of slots) if (s.draft || (s.unconfirmed && !s.inflight)) sendNow(position);
-      // Un cambio hecho durante un envío sale al terminar este: se espera hasta que no quede nada en vuelo.
+      // A change made during a send goes out when it finishes: it waits until nothing remains in flight.
       let inflight = [...slots.values()].map((s) => s.inflight).filter(Boolean);
       while (inflight.length) {
         await Promise.all(inflight);
@@ -308,9 +308,9 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
         try { raw = storage.getItem(key(position)); } catch { raw = null; }
         if (raw == null) continue;
         const saved = freshEntry(raw, now());
-        // Vieja (más de 24 h), sin hora o ilegible: no se recupera y se borra.
+        // Old (more than 24 h), without a time or unreadable: it is not recovered and is deleted.
         if (!saved) { forget(position); continue; }
-        // Con un `seq` que el servidor ya alcanzó, lo suyo es igual o más nuevo (este envío llegó, u otra pestaña escribió después).
+        // With a `seq` the server has already reached, its content is equal or newer (this send arrived, or another tab wrote later).
         if (typeof saved.seq === 'number' && saved.seq <= serverSeq) { forget(position); continue; }
         out[position] = saved.response;
         slot(position).unconfirmed = { response: saved.response, seq: saved.seq };

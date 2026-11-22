@@ -3,40 +3,40 @@ package cloud.aulasvirtuales.lms.ai;
 /**
  * Interface: AiGateway
  *
- * Única puerta hacia los proveedores de IA. Bloquea: respeta cola, respaldo y caché. Requiere contexto de institución.
+ * Single entry point to the AI providers. Blocking: it honours the queue, fallbacks and the cache. Requires an institution context.
  *
- * *No llamar a {@link #chat} ni a {@link #embed} dentro de una transacción abierta* (lanzan {@link IllegalStateException}).
- * El lease de cupo toma su propia conexión del pool para una transacción corta al adquirir y otra al liberar; una transacción
- * del llamador retendría una segunda conexión durante toda la llamada al proveedor (segundos), y con muchos hilos en paralelo
- * agotaría el pool. Lee lo que necesites, cierra la transacción, llama a la IA y abre otra para guardar el resultado.
+ * *Do not call {@link #chat} or {@link #embed} inside an open transaction* (they throw {@link IllegalStateException}).
+ * The capacity lease takes its own pool connection for a short transaction on acquire and another on release; a caller
+ * transaction would hold a second connection for the whole provider call (seconds), and with many threads in parallel
+ * it would exhaust the pool. Read what you need, close the transaction, call the AI and open another one to save the result.
  */
 public interface AiGateway {
     /**
      * Function: chat
      *
-     * Envía una conversación al modelo asignado a la sección de la petición.
+     * Sends a conversation to the model assigned to the request's slot.
      *
      * Throws:
      *
-     *    IllegalStateException si hay una transacción activa en el hilo.
+     *    IllegalStateException if a transaction is active on the thread.
      */
     ChatResponse chat(ChatRequest request);
 
     /**
      * Function: embed
      *
-     * Calcula los vectores de los textos con el modelo de la sección EMBEDDING.
+     * Computes the vectors of the texts with the model of the EMBEDDING slot.
      *
      * Throws:
      *
-     *    IllegalStateException si hay una transacción activa en el hilo.
+     *    IllegalStateException if a transaction is active on the thread.
      */
     EmbeddingResponse embed(EmbeddingRequest request);
 
     /**
      * Function: status
      *
-     * Qué secciones están utilizables y qué proveedores tienen credenciales.
+     * Which slots are usable and which providers have credentials.
      */
     AiStatus status();
 }

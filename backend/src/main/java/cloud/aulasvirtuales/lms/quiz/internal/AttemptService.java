@@ -52,29 +52,29 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: AttemptService
  *
- * El intento (spec §7): empezar o retomar, guardar respuestas por secuencia, marcar, enviar y revisar, y la vista previa del personal.
+ * The attempt (spec §7): start or resume, save answers by sequence, flag, submit and review, and the staff preview.
  *
- * Orden de bloqueos, el mismo en todas las escrituras: {@code course_item FOR KEY SHARE} (el borrado del ítem toma
- * {@code FOR UPDATE}) → al empezar, {@code quiz_activity FOR SHARE} (la estructura y la configuración la toman {@code FOR UPDATE}) y un
- * bloqueo asesor por persona → la fila del intento {@code FOR UPDATE}. Toda escritura del estudiante pasa por
- * {@code requireWritable} (409 {@code COURSE_READ_ONLY}); leer un intento vencido lo envía igual, como la tarea periódica.
+ * Lock order, the same in every write: {@code course_item FOR KEY SHARE} (deleting the item takes
+ * {@code FOR UPDATE}) → on start, {@code quiz_activity FOR SHARE} (structure and configuration take it {@code FOR UPDATE}) and an
+ * advisory lock per person → the attempt row {@code FOR UPDATE}. Every student write goes through
+ * {@code requireWritable} (409 {@code COURSE_READ_ONLY}); reading an expired attempt submits it just the same, like the periodic task.
  *
- * Un intento vencido ({@code now > deadline_at}) no admite respuestas (409 {@code QUIZ_ATTEMPT_CLOSED}) y se envía con lo guardado,
- * con la hora límite como hora de envío; ese envío se confirma aunque la respuesta se rechace.
+ * An expired attempt ({@code now > deadline_at}) accepts no answers (409 {@code QUIZ_ATTEMPT_CLOSED}) and is submitted with what was
+ * saved, with the deadline as the submission time; that submission is committed even if the answer is rejected.
  */
 @Service
 public class AttemptService {
 
-    /** El intento empezado ({@code created}) o retomado. */
+    /** The attempt started ({@code created}) or resumed. */
     public record Started(UUID attemptId, boolean created) { }
 
-    /** Un intento en la vista del estudiante; {@code grade} solo si la revisión deja ver la nota y está calificado. */
+    /** An attempt in the student's view; {@code grade} only if the review lets the grade be seen and it is graded. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MyAttempt(UUID id, int number, String state, Instant startedAt, Instant submittedAt, BigDecimal grade) { }
 
     /**
-     * El cuestionario para el estudiante, con su excepción aplicada. {@code attemptsAllowed} nulo = ilimitados; {@code attemptsUsed}
-     * cuenta también el que está en curso. {@code bestGrade}, según el método, solo si la revisión deja ver la nota.
+     * The quiz for the student, with their exception applied. Null {@code attemptsAllowed} = unlimited; {@code attemptsUsed}
+     * also counts the one in progress. {@code bestGrade}, according to the method, only if the review lets the grade be seen.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MeView(Window window, Instant opensAt, Instant closesAt, Integer timeLimitMinutes, Integer attemptsAllowed,
@@ -109,12 +109,12 @@ public class AttemptService {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    // ------------------------------------------------------------------ el estudiante
+    // ------------------------------------------------------------------ the student
 
     /**
      * Function: me
      *
-     * Antes de contestar envía el intento en curso si ya venció: nunca sale como {@code inProgressAttemptId} y cuenta en la nota.
+     * Before answering, submits the attempt in progress if it has already expired: it never comes out as {@code inProgressAttemptId} and it counts toward the grade.
      */
     public MeView me(UUID courseId, UUID itemId) {
         Ctx ctx = access.requireAttempter(courseId);
@@ -143,9 +143,9 @@ public class AttemptService {
     /**
      * Function: start
      *
-     * Empieza o retoma el intento del estudiante. Comprueba en el orden de spec §7: estudiante (403), ítem visible (404), curso
-     * escribible (409), ventana (409 {@code QUIZ_NOT_OPEN}), intentos (409 {@code QUIZ_NO_ATTEMPTS_LEFT}) y clave (403
-     * {@code QUIZ_PASSWORD}; tras 10 fallos en un minuto, 429 {@code RATE_LIMITED}: {@link QuizPasswordThrottle}); retomar el que está en curso no vuelve a mirar ventana, intentos ni clave.
+     * Starts or resumes the student's attempt. Checks in the order of spec §7: student (403), visible item (404), writable course
+     * (409), window (409 {@code QUIZ_NOT_OPEN}), attempts (409 {@code QUIZ_NO_ATTEMPTS_LEFT}) and password (403
+     * {@code QUIZ_PASSWORD}; after 10 failures in a minute, 429 {@code RATE_LIMITED}: {@link QuizPasswordThrottle}); resuming the one in progress does not look at window, attempts or password again.
      */
     public Started start(UUID courseId, UUID itemId, String password) {
         Ctx ctx = access.requireAttempter(courseId);
@@ -155,7 +155,7 @@ public class AttemptService {
         return tx.execute(s -> begin(ctx, itemId, password, false));
     }
 
-    /** La vista previa del personal ({@code course:update} o {@code assignment:grade}; el resto, 404): sin ventana, intentos ni clave. */
+    /** The staff preview ({@code course:update} or {@code assignment:grade}; everyone else, 404): no window, attempts or password. */
     public Started preview(UUID courseId, UUID itemId) {
         QuizAccess.Staff staff = access.requireStaff(courseId);
         materials.activityItem(courseId, itemId, ItemKind.QUIZ).orElseThrow(QuizInput::notFound);
@@ -164,7 +164,7 @@ public class AttemptService {
         return tx.execute(s -> begin(new Ctx(staff.course(), staff.userId()), itemId, null, true));
     }
 
-    /** El intento propio: en curso, sin nada de la clave; enviado, la revisión. Si venció, primero lo envía. */
+    /** The person's own attempt: in progress, with nothing from the answer key; submitted, the review. If it expired, it is submitted first. */
     public AttemptView get(UUID courseId, UUID itemId, UUID attemptId) {
         return tx.execute(s -> {
             Ctx ctx = access.requireCourse(courseId);
@@ -178,7 +178,7 @@ public class AttemptService {
     /**
      * Function: answer
      *
-     * Guarda la respuesta de una pregunta si {@code seq} es mayor que la guardada; si no, 409 {@code QUIZ_STALE_ANSWER} con la actual.
+     * Saves a question's answer if {@code seq} is greater than the saved one; otherwise, 409 {@code QUIZ_STALE_ANSWER} with the current one.
      */
     public void answer(UUID courseId, UUID itemId, UUID attemptId, int position, JsonNode body) {
         QuizInput in = new QuizInput(body);
@@ -213,7 +213,7 @@ public class AttemptService {
         }
     }
 
-    /** Marca o desmarca una pregunta para revisar. */
+    /** Flags or unflags a question for review. */
     public void flag(UUID courseId, UUID itemId, UUID attemptId, int position, JsonNode body) {
         QuizInput in = new QuizInput(body);
         if (in.requireObject("body") && !in.present("flagged")) in.error("flagged", "required");
@@ -228,8 +228,8 @@ public class AttemptService {
     /**
      * Function: submit
      *
-     * Envía el intento con lo guardado y lo corrige; idempotente: uno ya enviado devuelve su revisión, también en un curso de solo
-     * lectura (reintentar no escribe nada).
+     * Submits the attempt with what was saved and grades it; idempotent: one already submitted returns its review, also in a read-only
+     * course (retrying writes nothing).
      */
     public AttemptView submit(UUID courseId, UUID itemId, UUID attemptId) {
         return tx.execute(s -> {
@@ -242,7 +242,7 @@ public class AttemptService {
         });
     }
 
-    // ------------------------------------------------------------------ empezar
+    // ------------------------------------------------------------------ start
 
     private Started begin(Ctx ctx, UUID itemId, String password, boolean preview) {
         UUID courseId = ctx.course().id();
@@ -253,9 +253,9 @@ public class AttemptService {
         Instant now = now();
         Optional<Attempt> open = store.inProgressForUpdate(itemId, me);
         if (open.isPresent() && open.get().preview() == preview) return new Started(open.get().id(), false);
-        // Una vista previa nunca se vuelve intento real ni al revés (comparten «uno en curso por persona»): una vista previa olvidada
-        // (de cuando la persona era del personal) se envía y no cuenta; un intento real en curso no se toca desde la vista previa. El 409 lleva
-        // su id para que la pantalla ofrezca abrirlo (la persona lo envía ella misma): sin eso nadie podía cerrarlo desde la interfaz.
+        // A preview never becomes a real attempt or the other way round (they share «one in progress per person»): a forgotten preview
+        // (from when the person was staff) is submitted and does not count; a real attempt in progress is not touched from the preview. The 409 carries
+        // its id so the screen can offer to open it (the person submits it themselves): without that nobody could close it from the interface.
         if (open.isPresent() && !open.get().preview()) {
             throw new DomainException(ErrorCode.CONFLICT).withProperty("attemptId", open.get().id());
         }
@@ -269,7 +269,7 @@ public class AttemptService {
                 throw new DomainException(ErrorCode.QUIZ_NO_ATTEMPTS_LEFT);
             }
             if (c.password() != null) {
-                // Diez claves equivocadas en un minuto (esa persona, ese cuestionario): 429 hasta que se libere, también con la buena.
+                // Ten wrong passwords in a minute (that person, that quiz): 429 until it is released, even with the right one.
                 UUID tenant = TenantContext.require();
                 passwords.check(tenant, me, itemId);
                 if (!QuizRules.passwordMatches(c.password(), password)) {
@@ -289,10 +289,10 @@ public class AttemptService {
         return new Started(id, true);
     }
 
-    /** Una casilla con su pregunta elegida. */
+    /** A slot with its chosen question. */
     private record Placed(Slot slot, BankQuestion question) { }
 
-    /** La pregunta de cada casilla: las fijas tal cual y las de azar con {@link QuestionPicker}; en el orden de la estructura. */
+    /** The question of each slot: fixed ones as they are and random ones with {@link QuestionPicker}; in structure order. */
     private List<Placed> pickQuestions(UUID itemId, UUID me) {
         List<Slot> slots = quizzes.slots(itemId).stream().map(QuizStore.SlotRow::slot).toList();
         Set<UUID> fixed = new LinkedHashSet<>();
@@ -318,9 +318,9 @@ public class AttemptService {
     /**
      * Function: layout
      *
-     * El orden y las páginas del intento. Páginas: {@code ALL} una; {@code EACH} una por pregunta; {@code MANUAL} las de la estructura
-     * (renumeradas desde 1). Barajar preguntas mezcla dentro de cada página (con {@code EACH}, todas), así los saltos manuales siguen
-     * teniendo sentido. Cada pregunta guarda su foto y el orden de sus opciones.
+     * The order and pages of the attempt. Pages: {@code ALL} one; {@code EACH} one per question; {@code MANUAL} those of the structure
+     * (renumbered from 1). Shuffling questions mixes within each page (with {@code EACH}, all of them), so manual breaks still
+     * make sense. Each question stores its snapshot and the order of its options.
      */
     private List<NewQuestion> layout(Config c, List<Placed> placed) {
         List<List<Placed>> groups = new ArrayList<>();
@@ -350,9 +350,9 @@ public class AttemptService {
         return out;
     }
 
-    // ------------------------------------------------------------------ enviar
+    // ------------------------------------------------------------------ submit
 
-    /** En su propia transacción: envía con lo guardado el intento en curso de la persona si ya venció (antes de empezar o retomar). */
+    /** In its own transaction: submits, with what was saved, the person's attempt in progress if it has already expired (before starting or resuming). */
     private void settleOverdue(UUID itemId, UUID userId) {
         tx.executeWithoutResult(s -> {
             if (!store.lockItemKeyShare(itemId)) return;
@@ -364,10 +364,10 @@ public class AttemptService {
     /**
      * Function: submitBySystem
      *
-     * El envío automático de la tarea periódica ({@link QuizJobs}), en su propia transacción: bloquea ítem e intento y, si sigue en
-     * curso, lo envía con lo guardado como {@link #finish} (la hora límite como hora de envío si venció; una vista previa sin eventos).
-     * Sin permisos ni {@code requireWritable}: así se envían también los intentos de un curso de solo lectura (spec §7). Devuelve si
-     * lo envió (falso si ya no existe o ya se envió: idempotente).
+     * The automatic submission by the periodic task ({@link QuizJobs}), in its own transaction: locks item and attempt and, if it is
+     * still in progress, submits it with what was saved as {@link #finish} (the deadline as the submission time if it expired; a preview with no events).
+     * No permissions or {@code requireWritable}: this way the attempts of a read-only course are also submitted (spec §7). Returns whether
+     * it submitted it (false if it no longer exists or was already submitted: idempotent).
      */
     boolean submitBySystem(UUID attemptId, Instant now) {
         return Boolean.TRUE.equals(tx.execute(s -> {
@@ -379,7 +379,7 @@ public class AttemptService {
         }));
     }
 
-    /** Bloquea (ítem y luego intento) y, si sigue en curso, lo envía; devuelve el intento como queda. */
+    /** Locks (item, then attempt) and, if it is still in progress, submits it; returns the attempt as it ends up. */
     private Attempt lockAndFinish(Attempt a, Instant now) {
         if (!store.lockItemKeyShare(a.itemId())) throw QuizInput.notFound();
         Attempt locked = store.findForUpdate(a.id()).orElseThrow(QuizInput::notFound);
@@ -391,9 +391,9 @@ public class AttemptService {
     /**
      * Function: finish
      *
-     * Corrige con {@link Graders} y deja el intento {@code GRADED}, o {@code NEEDS_GRADING} si tiene ensayos. Los puntos de cada pregunta
-     * son su fracción por su puntaje. Si no es de vista previa: completa el ítem en el progreso y publica {@link QuizAttemptSubmitted}
-     * (y {@link QuizGradeChanged} si queda calificado). Quien llama ya tiene el intento bloqueado y en curso.
+     * Grades with {@link Graders} and leaves the attempt {@code GRADED}, or {@code NEEDS_GRADING} if it has essays. Each question's points
+     * are its fraction times its score. If it is not a preview: completes the item in progress tracking and publishes {@link QuizAttemptSubmitted}
+     * (and {@link QuizGradeChanged} if it ends up graded). The caller already has the attempt locked and in progress.
      */
     private void finish(Attempt a, Instant now) {
         Instant at = a.overdue(now) ? a.deadlineAt() : now;
@@ -421,7 +421,7 @@ public class AttemptService {
         if (!manual) events.publishEvent(new QuizGradeChanged(a.courseId(), a.itemId(), a.userId(), at));
     }
 
-    // ------------------------------------------------------------------ escrituras sobre un intento en curso
+    // ------------------------------------------------------------------ writes on an attempt in progress
 
     @FunctionalInterface
     private interface Write<T> { T apply(Attempt locked, Instant now); }
@@ -429,8 +429,8 @@ public class AttemptService {
     /**
      * Function: write
      *
-     * Una escritura del dueño sobre su intento en curso: dueño (404), curso escribible (409), bloqueos, y si ya no está en curso o venció
-     * (en ese caso lo envía, y el envío se confirma), 409 {@code QUIZ_ATTEMPT_CLOSED} después de la transacción.
+     * A write by the owner on their attempt in progress: owner (404), writable course (409), locks, and if it is no longer in progress or has expired
+     * (in that case it submits it, and the submission is committed), 409 {@code QUIZ_ATTEMPT_CLOSED} after the transaction.
      */
     private <T> T write(UUID courseId, UUID itemId, UUID attemptId, Write<T> work) {
         record Result<T>(boolean closed, T value) { }
@@ -452,7 +452,7 @@ public class AttemptService {
         return r.value();
     }
 
-    // ------------------------------------------------------------------ ayudas
+    // ------------------------------------------------------------------ helpers
 
     private AttemptView view(Attempt a, Instant now) {
         Config c = quizzes.find(a.itemId()).orElseThrow(QuizInput::notFound);
@@ -460,7 +460,7 @@ public class AttemptService {
         return views.of(a, store.questions(a.id()), shown, c.maxPoints(), now);
     }
 
-    /** El intento de quien pregunta, de este cuestionario y curso; si no, 404 (no revela que existe). */
+    /** The asker's attempt, of this quiz and course; otherwise, 404 (it does not reveal that it exists). */
     private Attempt owned(Ctx ctx, UUID itemId, UUID attemptId) {
         return store.find(attemptId).filter(a -> a.courseId().equals(ctx.course().id()) && a.itemId().equals(itemId)
                 && a.userId().equals(ctx.userId())).orElseThrow(QuizInput::notFound);
@@ -479,7 +479,7 @@ public class AttemptService {
         return quizzes.override(itemId, userId).map(QuizStore.OverrideRow::toRule).orElse(null);
     }
 
-    /** ¿Pasó ya el cierre efectivo de la persona? */
+    /** Has the person's effective closing already passed? */
     private static boolean closed(Config c, QuizRules.Override o, Instant now) {
         return QuizRules.window(c.settings(), o, now) == Window.CLOSED;
     }

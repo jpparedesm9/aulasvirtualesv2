@@ -3,29 +3,29 @@ import { COOKIE, THIRTY_DAYS, clearCookieOptions, cookieOptions, type CookieOpts
 /**
  * File: session.ts
  *
- * Lectura, creación y serialización de las cookies de sesión (`av_at`, `av_rt`, `av_kind`). Sin dependencias de servidor: lo usan
- * el proxy y los route handlers del BFF.
+ * Reading, creation and serialization of the session cookies (`av_at`, `av_rt`, `av_kind`). Free of server dependencies: used by
+ * the proxy and the BFF route handlers.
  */
 
 /**
  * Interface: SessionCookies
  *
- * Cookies de sesión leídas de una petición; `kind` es `null` si falta o no es `USER`/`PLATFORM`.
+ * Session cookies read from a request; `kind` is `null` if it is missing or is not `USER`/`PLATFORM`.
  */
 export interface SessionCookies { access: string | null; refresh: string | null; kind: 'USER' | 'PLATFORM' | null }
 
 /**
  * Function: parseCookies
  *
- * Analiza la cabecera `Cookie`. Si un nombre se repite gana el primero; un valor mal codificado se deja en crudo (nunca lanza).
+ * Parses the `Cookie` header. If a name repeats the first one wins; a badly encoded value is left raw (never throws).
  *
  * Parameters:
  *
- *    header - Valor de `Cookie` o `null`.
+ *    header - Value of `Cookie` or `null`.
  *
  * Returns:
  *
- *    Mapa nombre → valor.
+ *    Name → value map.
  */
 export function parseCookies(header: string | null): Map<string, string> {
   const map = new Map<string, string>();
@@ -35,7 +35,7 @@ export function parseCookies(header: string | null): Map<string, string> {
     if (i < 0) continue;
     const raw = part.slice(i + 1).trim();
     let value = raw;
-    try { value = decodeURIComponent(raw); } catch { /* cookie malformada: se usa en crudo, nunca lanza */ }
+    try { value = decodeURIComponent(raw); } catch { /* malformed cookie: used raw, never throws */ }
     const name = part.slice(0, i).trim();
     if (!map.has(name)) map.set(name, value);
   }
@@ -45,7 +45,7 @@ export function parseCookies(header: string | null): Map<string, string> {
 /**
  * Function: readSession
  *
- * Extrae las cookies de sesión de una petición (<SessionCookies>).
+ * Extracts the session cookies from a request (<SessionCookies>).
  */
 export function readSession(req: Request): SessionCookies {
   const c = parseCookies(req.headers.get('cookie'));
@@ -56,27 +56,27 @@ export function readSession(req: Request): SessionCookies {
 /**
  * Interface: TokenResponse
  *
- * Respuesta de login/refresh del backend; `refreshToken` es `null` para plataforma.
+ * Login/refresh response from the backend; `refreshToken` is `null` for platform.
  */
 export interface TokenResponse { accessToken: string; refreshToken: string | null; tokenType: string; expiresIn: number }
 
 /**
  * Function: sessionCookies
  *
- * Cookies tras login/refresh. Plataforma: sin refresh.
+ * Cookies after login/refresh. Platform: no refresh.
  *
- * `av_at` vive `expiresIn` segundos; `av_kind` vive 30 días para un usuario y lo mismo que el access para plataforma; `av_rt` vive
- * 30 días y solo se emite si hay `refreshToken`.
+ * `av_at` lives `expiresIn` seconds; `av_kind` lives 30 days for a user and the same as the access for platform; `av_rt` lives
+ * 30 days and is only issued if there is a `refreshToken`.
  *
  * Parameters:
  *
- *    t      - Tokens del backend.
- *    kind   - Tipo de sesión.
- *    secure - Atributo `Secure` (`COOKIE_SECURE`).
+ *    t      - Backend tokens.
+ *    kind   - Session type.
+ *    secure - `Secure` attribute (`COOKIE_SECURE`).
  *
  * Returns:
  *
- *    Lista de <CookieOpts> para <applyCookies>.
+ *    List of <CookieOpts> for <applyCookies>.
  */
 export function sessionCookies(t: TokenResponse, kind: 'USER' | 'PLATFORM', secure: boolean): CookieOpts[] {
   const out = [
@@ -90,7 +90,7 @@ export function sessionCookies(t: TokenResponse, kind: 'USER' | 'PLATFORM', secu
 /**
  * Function: clearSessionCookies
  *
- * Expira `av_at`, `av_rt` y `av_kind` (no toca `av_locale` ni `av_sso`).
+ * Expires `av_at`, `av_rt` and `av_kind` (it does not touch `av_locale` or `av_sso`).
  */
 export function clearSessionCookies(secure: boolean): CookieOpts[] {
   return [clearCookieOptions(COOKIE.access, secure), clearCookieOptions(COOKIE.refresh, secure), clearCookieOptions(COOKIE.kind, secure)];
@@ -99,7 +99,7 @@ export function clearSessionCookies(secure: boolean): CookieOpts[] {
 /**
  * Function: serializeCookie
  *
- * Valor de `Set-Cookie`: nombre y valor codificados, `Path`, `Max-Age`, `SameSite`, y `HttpOnly`/`Secure` según los atributos.
+ * `Set-Cookie` value: encoded name and value, `Path`, `Max-Age`, `SameSite`, and `HttpOnly`/`Secure` according to the attributes.
  */
 export function serializeCookie(o: CookieOpts): string {
   const parts = [`${o.name}=${encodeURIComponent(o.value)}`, `Path=${o.path}`, `Max-Age=${o.maxAge}`, `SameSite=${o.sameSite === 'strict' ? 'Strict' : 'Lax'}`];
@@ -111,7 +111,7 @@ export function serializeCookie(o: CookieOpts): string {
 /**
  * Function: applyCookies
  *
- * Añade un `Set-Cookie` por cookie a la respuesta y la devuelve.
+ * Adds one `Set-Cookie` per cookie to the response and returns it.
  */
 export function applyCookies(res: Response, cookies: CookieOpts[]): Response {
   for (const c of cookies) res.headers.append('Set-Cookie', serializeCookie(c));

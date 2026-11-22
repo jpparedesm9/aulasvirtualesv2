@@ -3,12 +3,12 @@ package cloud.aulasvirtuales.lms.withdrawal.internal;
 /**
  * Enum: WithdrawalStatus
  *
- * Estados de una solicitud (spec C §3). REQUESTED y APPROVED son «abiertos»: a lo sumo uno por institución.
+ * States of a request (spec C §3). REQUESTED and APPROVED are «open»: at most one per institution.
  *
- * Transiciones que implementa {@link WithdrawalService}:
+ * Transitions implemented by {@link WithdrawalService}:
  *
- * - REQUESTED a APPROVED (aprueba el portal), a REJECTED (rechaza el portal) o a CANCELLED (cancela la institución).
- * - APPROVED a PAID (con la referencia del pago externo) o a REJECTED (el «fallo de pago»).
+ * - REQUESTED to APPROVED (approved by the portal), to REJECTED (rejected by the portal) or to CANCELLED (cancelled by the institution).
+ * - APPROVED to PAID (with the external payment's reference) or to REJECTED (the «payment failure»).
  */
 public enum WithdrawalStatus {
     REQUESTED, APPROVED, PAID, REJECTED, CANCELLED;
@@ -16,7 +16,7 @@ public enum WithdrawalStatus {
     /**
      * Function: open
      *
-     * Verdadero si la solicitud sigue abierta (REQUESTED o APPROVED).
+     * True if the request is still open (REQUESTED or APPROVED).
      */
     public boolean open() { return this == REQUESTED || this == APPROVED; }
 }

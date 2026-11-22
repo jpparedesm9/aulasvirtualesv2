@@ -22,15 +22,15 @@ import org.springframework.stereotype.Component;
 /**
  * Class: QuizAccess
  *
- * Autorización de los cuestionarios por curso; única fuente de la regla en este módulo, como {@code AssignmentAccess} para las
- * tareas. Sin capacidades nuevas: el banco, configurar y recalificar piden {@code course:update}; el informe y calificar,
- * {@code assignment:grade} (403 en ambos casos; curso inexistente o de otra institución, 404). Rendir exige matrícula vigente sin
- * poder editar ni calificar. Las escrituras llaman además a {@link CourseView#requireWritable()} (409 {@code COURSE_READ_ONLY}).
+ * Authorization of quizzes by course; the single source of the rule in this module, like {@code AssignmentAccess} for assignments. No new
+ * capabilities: the bank, configuring and regrading ask for {@code course:update}; the report and grading, {@code assignment:grade}
+ * (403 in both cases; nonexistent course or one from another institution, 404). Taking a quiz requires a current enrolment without being
+ * able to edit or grade. Writes additionally call {@link CourseView#requireWritable()} (409 {@code COURSE_READ_ONLY}).
  */
 @Component
 public class QuizAccess {
 
-    /** Quién pregunta y el curso. */
+    /** Who is asking and the course. */
     public record Ctx(CourseView course, UUID userId) { }
 
     private final Courses courses;
@@ -45,17 +45,17 @@ public class QuizAccess {
         this.groups = groups;
     }
 
-    /** {@code course:update} en el curso: banco de preguntas, configuración, excepciones y recalificar. */
+    /** {@code course:update} on the course: question bank, configuration, exceptions and regrading. */
     public Ctx requireEdit(UUID courseId) {
         return require(courseId, Capabilities.COURSE_UPDATE);
     }
 
-    /** Personal del curso que ve la configuración: puede editarla ({@code course:update}) y/o calificar ({@code assignment:grade}). */
+    /** Course staff who see the configuration: they can edit it ({@code course:update}) and/or grade ({@code assignment:grade}). */
     public record Staff(CourseView course, UUID userId, boolean canEdit, boolean canGrade) { }
 
     /**
-     * El personal del curso: {@code course:update} o {@code assignment:grade}. Cualquier otra persona recibe 404, como si el curso no
-     * existiera (los estudiantes tienen su propia vista del cuestionario).
+     * The course staff: {@code course:update} or {@code assignment:grade}. Anyone else gets 404, as if the course did not exist
+     * (students have their own view of the quiz).
      */
     public Staff requireStaff(UUID courseId) {
         CourseView course = courses.find(courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -66,14 +66,14 @@ public class QuizAccess {
         return new Staff(course, me, edit, grade);
     }
 
-    /** {@code assignment:grade} en el curso: informe, calificar a mano y CSV. */
+    /** {@code assignment:grade} on the course: report, manual grading and CSV. */
     Ctx requireGrade(UUID courseId) {
         return require(courseId, Capabilities.ASSIGNMENT_GRADE);
     }
 
     /**
-     * ¿Puede rendir? Matrícula vigente de estudiante (rol de arquetipo STUDENT) en el curso y sin {@code course:update} ni
-     * {@code assignment:grade} (el personal no rinde: usa la vista previa).
+     * Can they take it? A current student enrolment (role of archetype STUDENT) in the course and without {@code course:update} or
+     * {@code assignment:grade} (staff do not take it: they use the preview).
      */
     boolean canAttempt(UUID courseId, UUID userId) {
         Optional<CourseView> course = courses.find(courseId);
@@ -86,7 +86,7 @@ public class QuizAccess {
                 && !permissions.has(userId, Capabilities.ASSIGNMENT_GRADE, node);
     }
 
-    /** Quien rinde (spec §7, comprobación 1): el curso (404 si no existe) y {@link #canAttempt}; si no, 403. */
+    /** Whoever takes the quiz (spec §7, check 1): the course (404 if it does not exist) and {@link #canAttempt}; otherwise 403. */
     Ctx requireAttempter(UUID courseId) {
         CourseView course = courses.find(courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         UUID me = AuthenticatedPrincipal.current().userId();
@@ -94,25 +94,25 @@ public class QuizAccess {
         return new Ctx(course, me);
     }
 
-    /** El curso (404 si no existe) y quien pregunta, sin más permisos: para sus propios intentos, que se comprueban por dueño. */
+    /** The course (404 if it does not exist) and whoever asks, with no further permissions: for their own attempts, which are checked by owner. */
     Ctx requireCourse(UUID courseId) {
         CourseView course = courses.find(courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         return new Ctx(course, AuthenticatedPrincipal.current().userId());
     }
 
-    /** ¿Tiene {@code userId} {@code course:update} en el nodo de un curso? (p. ej. los cursos de los que se puede copiar). */
+    /** Does {@code userId} have {@code course:update} on a course's node? (e.g. the courses that can be copied from). */
     boolean canEdit(UUID userId, long courseNodeId) {
         return permissions.has(userId, Capabilities.COURSE_UPDATE, courseNodeId);
     }
 
-    /** De estas personas, los estudiantes del curso que {@code viewer} puede ver ({@link CourseGroups#visibleStudents}). */
+    /** Of these people, the course's students that {@code viewer} can see ({@link CourseGroups#visibleStudents}). */
     Set<UUID> visibleStudents(UUID viewer, UUID courseId, Collection<UUID> userIds) {
         return groups.visibleStudents(viewer, courseId, userIds);
     }
 
     /**
-     * De {@code visible} (ya filtradas por {@link #visibleStudents}), las del paralelo pedido ({@link CourseGroups#parseGroup}): nulo =
-     * todas, {@link CourseGroups#NO_GROUP} = las que no tienen paralelo, otro valor = las de ese paralelo.
+     * Of {@code visible} (already filtered by {@link #visibleStudents}), those in the requested section ({@link CourseGroups#parseGroup}): null =
+     * all, {@link CourseGroups#NO_GROUP} = those with no section, any other value = those in that section.
      */
     Set<UUID> inGroup(UUID courseId, Set<UUID> visible, UUID group) {
         if (group == null || visible.isEmpty()) return visible;
@@ -126,7 +126,7 @@ public class QuizAccess {
         return out;
     }
 
-    /** ¿Es un estudiante con matrícula vigente del curso que {@code viewer} puede ver ({@link CourseGroups#canSeeStudent})? */
+    /** Is this a student with a current enrolment in the course that {@code viewer} can see ({@link CourseGroups#canSeeStudent})? */
     boolean canSeeStudent(UUID viewer, UUID courseId, UUID studentId) {
         return groups.canSeeStudent(viewer, courseId, studentId);
     }

@@ -4,20 +4,20 @@ import type { ThemeTokens } from '@/lib/theme/schema';
 /**
  * File: types.ts
  *
- * Tipos compartidos de institución, tema, usuario actual y errores del backend.
+ * Shared types for institution, theme, current user and backend errors.
  */
 
 /**
  * Type: TenantStatus
  *
- * Estado de una institución en el backend.
+ * Status of an institution in the backend.
  */
 export type TenantStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED';
 
 /**
  * Interface: TenantInfo
  *
- * Institución resuelta por host (`GET /api/public/tenant`).
+ * Institution resolved by host (`GET /api/public/tenant`).
  */
 export interface TenantInfo {
   id: string;
@@ -27,7 +27,7 @@ export interface TenantInfo {
   defaultLocale: string;
   supportedLocales: string[];
   primaryHostname: string;
-  /** Ajustes libres del tenant (`TenantInfo.settings` del backend); `PUT /api/tenant/settings` los reemplaza. */
+  /** Free-form tenant settings (`TenantInfo.settings` of the backend); `PUT /api/tenant/settings` replaces them. */
   settings?: Record<string, unknown>;
   storage: { publicBaseUrl: string; uploadOrigin: string };
 }
@@ -35,7 +35,7 @@ export interface TenantInfo {
 /**
  * Interface: ResolvedTheme
  *
- * Tema efectivo de la institución (`GET /api/public/theme`): tokens ya fusionados con los overrides, logos y CSS propio.
+ * Effective theme of the institution (`GET /api/public/theme`): tokens already merged with the overrides, logos and custom CSS.
  */
 export interface ResolvedTheme {
   themeCode: string;
@@ -49,7 +49,7 @@ export interface ResolvedTheme {
 /**
  * Interface: MeResponse
  *
- * Usuario actual (`GET /api/auth/me`): `kind` distingue usuario de institución de usuario de plataforma; `capabilities` alimenta
+ * Current user (`GET /api/auth/me`): `kind` distinguishes an institution user from a platform user; `capabilities` feeds
  * <hasCapability>.
  */
 export interface MeResponse {
@@ -58,21 +58,21 @@ export interface MeResponse {
   email: string;
   displayName: string;
   locale: string;
-  /** Zona IANA del perfil ("UTC" por defecto); con ella se formatean las fechas (i18n/request.ts). */
+  /** IANA zone of the profile ("UTC" by default); dates are formatted with it (i18n/request.ts). */
   timezone: string;
   roles: string[];
   capabilities: string[];
-  /** Derecho del plan de la institución; nulo para usuarios de plataforma (no pertenecen a una institución). */
+  /** Entitlement of the institution's plan; null for platform users (they do not belong to an institution). */
   entitlement: Entitlement | null;
-  /** Cédula o documento del propio usuario, de solo lectura; nula si no tiene o si es de plataforma. */
+  /** The user's own national ID or document, read-only; null if they have none or if they are a platform user. */
   nationalId: string | null;
 }
 
 /**
  * Interface: Problem
  *
- * RFC 9457 tal como lo emite el backend (ProblemAdvice). Además de los campos estándar, `code` identifica el error de dominio y
- * el resto de propiedades opcionales son datos específicos de cada código (cuotas, retiros, PagoPlux, reuniones...). Ver <parseProblem>.
+ * RFC 9457 as emitted by the backend (ProblemAdvice). Besides the standard fields, `code` identifies the domain error and
+ * the remaining optional properties are data specific to each code (quotas, withdrawals, PagoPlux, meetings...). See <parseProblem>.
  */
 export interface Problem {
   type?: string;
@@ -81,33 +81,33 @@ export interface Problem {
   detail?: string;
   code?: string;
   errors?: { field: string; message: string }[];
-  /** Clave del ajuste que falló la validación (422 de /platform/settings/*), p. ej. `meetings.realtimekit.app_id`. */
+  /** Key of the setting that failed validation (422 of /platform/settings/*), e.g. `meetings.realtimekit.app_id`. */
   field?: string;
-  /** Lo que falta para activar PagoPlux (PAGOPLUX_INCOMPLETE): claves de ajuste y, si no está definida, `app.pagoplux.hash-pepper`. */
+  /** What is missing to activate PagoPlux (PAGOPLUX_INCOMPLETE): setting keys and, if it is not defined, `app.pagoplux.hash-pepper`. */
   missing?: string[];
-  /** Propiedades de dominio de la cuota/subida de material (QUOTA_EXCEEDED, UPLOAD_TOO_LARGE). */
+  /** Domain properties of the material quota/upload (QUOTA_EXCEEDED, UPLOAD_TOO_LARGE). */
   availableBytes?: number;
   limitBytes?: number;
   maxBytes?: number;
-  /** Reembolso manual de PagoPlux (409/422 de `POST /api/platform/payments/{id}/manual-refund`): motivo (`REFERENCE_TAKEN` —la referencia ya es de otro pago o de otro importe—, `EXCEEDS_REFUNDABLE`, `NOT_PAGOPLUX_MEMBERSHIP`, `TENANT_MISMATCH`; y `PAGOPLUX_PREPAID` del checkout de PayPal) y lo que queda por reembolsar. */
+  /** Manual PagoPlux refund (409/422 of `POST /api/platform/payments/{id}/manual-refund`): reason (`REFERENCE_TAKEN` —the reference already belongs to another payment or to another amount—, `EXCEEDS_REFUNDABLE`, `NOT_PAGOPLUX_MEMBERSHIP`, `TENANT_MISMATCH`; and `PAGOPLUX_PREPAID` from the PayPal checkout) and what remains to be refunded. */
   reason?: string;
   refundableCents?: number;
-  /** Checkout de PayPal rechazado por un plan PagoPlux prepago vigente (409 BILLING_STATE, `reason` `PAGOPLUX_PREPAID`): fin del periodo pagado. */
+  /** PayPal checkout rejected by a current prepaid PagoPlux plan (409 BILLING_STATE, `reason` `PAGOPLUX_PREPAID`): end of the paid period. */
   periodEnd?: string;
-  /** Retiros (WITHDRAWAL_INSUFFICIENT, WITHDRAWAL_BELOW_MIN). */
+  /** Withdrawals (WITHDRAWAL_INSUFFICIENT, WITHDRAWAL_BELOW_MIN). */
   availableCents?: number;
   minCents?: number;
-  /** Propiedades de dominio de PLAN_LIMIT_REACHED (tope de usuarios del plan, al crear un usuario). */
+  /** Domain properties of PLAN_LIMIT_REACHED (the plan's user cap, when creating a user). */
   maxUsers?: number;
   used?: number;
   planCode?: string;
-  /** Segundos de espera de un 429 `RATE_LIMITED`: del cuerpo, o de la cabecera `Retry-After` si el cuerpo no lo trae (`parseProblem`). */
+  /** Seconds to wait for a 429 `RATE_LIMITED`: from the body, or from the `Retry-After` header if the body does not carry it (`parseProblem`). */
   retryAfterSeconds?: number;
-  /** Propiedades de dominio de MEETING_CLOSED (ventana de la reunión, ISO UTC). */
+  /** Domain properties of MEETING_CLOSED (meeting window, ISO UTC). */
   opensAt?: string;
   closesAt?: string;
-  /** CONFLICT de la vista previa de un cuestionario: el intento real propio que sigue en curso (la pantalla ofrece abrirlo). */
+  /** CONFLICT of a quiz preview: the user's own real attempt that is still in progress (the screen offers to open it). */
   attemptId?: string;
-  /** 409 `PAYMENT_IN_PROGRESS` al crear un pedido de PagoPlux: el pedido ya reclamado o liquidándose de la misma referencia (`/pagar` lo reanuda). */
+  /** 409 `PAYMENT_IN_PROGRESS` when creating a PagoPlux order: the order already claimed or being settled for the same reference (`/pagar` resumes it). */
   intentId?: string;
 }

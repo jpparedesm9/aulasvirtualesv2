@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 /**
  * Class: Messages
  *
- * Acceso a los mensajes localizados (messages*.properties). Si la clave no existe devuelve la propia clave en lugar de fallar.
+ * Access to the localized messages (messages*.properties). If the key does not exist it returns the key itself instead of failing.
  */
 @Component
 public class Messages {
@@ -23,12 +23,12 @@ public class Messages {
      *
      * Parameters:
      *
-     *    key  - Clave del mensaje.
-     *    args - Argumentos del formato.
+     *    key  - Message key.
+     *    args - Format arguments.
      *
      * Returns:
      *
-     *    El mensaje en el idioma de la petición actual ({@code LocaleContextHolder}).
+     *    The message in the current request's language ({@code LocaleContextHolder}).
      */
     public String get(String key, Object... args) {
         return get(LocaleContextHolder.getLocale(), key, args);
@@ -39,13 +39,13 @@ public class Messages {
      *
      * Parameters:
      *
-     *    locale - Idioma explícito (p. ej. el del destinatario de un correo).
-     *    key    - Clave del mensaje.
-     *    args   - Argumentos del formato.
+     *    locale - Explicit language (e.g. the recipient's of an email).
+     *    key    - Message key.
+     *    args   - Format arguments.
      *
      * Returns:
      *
-     *    El mensaje en ese idioma, o la clave si no existe.
+     *    The message in that language, or the key if it does not exist.
      */
     public String get(Locale locale, String key, Object... args) {
         return messageSource.getMessage(key, args, key, locale);

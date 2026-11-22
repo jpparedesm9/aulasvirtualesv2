@@ -1,15 +1,15 @@
 /**
  * Function: decodeJwtExp
  *
- * Lee `exp` del payload de un JWT sin verificar la firma (solo para decidir redirecciones; la autoridad es el backend).
+ * Reads `exp` from the payload of a JWT without verifying the signature (only to decide redirects; the authority is the backend).
  *
  * Parameters:
  *
- *    token - JWT compacto.
+ *    token - Compact JWT.
  *
  * Returns:
  *
- *    `exp` en segundos Unix, o `null` si el token está mal formado o no trae `exp` numérico.
+ *    `exp` in Unix seconds, or `null` if the token is malformed or carries no numeric `exp`.
  */
 export function decodeJwtExp(token: string): number | null {
   const parts = token.split('.');
@@ -27,16 +27,16 @@ export function decodeJwtExp(token: string): number | null {
 /**
  * Function: isExpired
  *
- * ¿El token caducó? Un token ilegible o sin `exp` cuenta como caducado.
+ * Has the token expired? An unreadable token or one without `exp` counts as expired.
  *
  * Parameters:
  *
- *    token       - JWT compacto.
- *    skewSeconds - Margen en segundos que se resta a `exp` antes de comparar (por defecto 0).
+ *    token       - Compact JWT.
+ *    skewSeconds - Margin in seconds subtracted from `exp` before comparing (default 0).
  *
  * Returns:
  *
- *    `true` si `exp - skew` ya pasó o no se puede leer.
+ *    `true` if `exp - skew` has already passed or it cannot be read.
  */
 export function isExpired(token: string, skewSeconds = 0): boolean {
   const exp = decodeJwtExp(token);

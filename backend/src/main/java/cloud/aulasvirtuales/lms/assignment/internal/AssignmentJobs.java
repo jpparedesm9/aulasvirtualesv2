@@ -22,16 +22,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: AssignmentJobs
  *
- * Trabajos periódicos de las tareas sobre la institución del contexto: el recordatorio de plazo y el barrido de subidas
- * abandonadas. Cada tarea (o asset) va en su propia transacción: la marca y el aviso se confirman juntos o ninguno (reintento
- * seguro) y el fallo de una no impide las demás. Una tarea sin publicar no se avisa ni se marca.
+ * Periodic assignment jobs over the context's institution: the deadline reminder and the sweep of abandoned uploads. Each assignment
+ * (or asset) goes in its own transaction: the mark and the notice are committed together or not at all (safe retry) and the failure of
+ * one does not prevent the others. An unpublished assignment is neither notified nor marked.
  */
 @Component
 class AssignmentJobs {
 
     private static final Logger log = LoggerFactory.getLogger(AssignmentJobs.class);
 
-    /** Un archivo subido y completado que ninguna entrega usa pasado este tiempo se considera abandonado (como el foro). */
+    /** An uploaded and completed file that no submission uses after this time is considered abandoned (like the forum). */
     static final Duration ORPHAN_ASSET_AGE = Duration.ofHours(24);
 
     private final AssignmentStore assignments;
@@ -57,9 +57,9 @@ class AssignmentJobs {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    /** Una pasada del recordatorio al instante {@code now}; idempotente. */
+    /** One pass of the reminder at instant {@code now}; idempotent. */
     void tick(Instant now) {
-        // Un curso de solo lectura no recibe recordatorios; se salta sin reclamar, así sale si el periodo se reabre antes del plazo.
+        // A read-only course gets no reminders; it is skipped without claiming, so it goes out if the period is reopened before the deadline.
         List<AssignmentStore.Config> candidates = tx.execute(st -> {
             List<AssignmentStore.Config> due = assignments.reminderCandidates(now, props.reminderLead());
             Set<UUID> readOnly = courses.readOnlyAmong(due.stream().map(AssignmentStore.Config::courseId).distinct().toList());
@@ -69,17 +69,17 @@ class AssignmentJobs {
             try {
                 tx.executeWithoutResult(st -> remind(c, now));
             } catch (RuntimeException e) {
-                // solo la clase de la excepción: nunca el mensaje ni datos de personas
+                // only the exception's class: never the message or personal data
                 log.warn("Recordatorio de tarea fallido (ítem {}): {}", c.itemId(), e.getClass().getName());
             }
         }
     }
 
     /**
-     * Dentro de la transacción de la tarea: sin publicar (visible para los estudiantes en {@code now}) no se avisa y no se marca;
-     * si no, se reclama la marca (la actualización condicional bloquea la fila: dos pasadas simultáneas no avisan dos veces) y se
-     * avisa a los estudiantes matriculados vigentes sin entrega (calificada o no). Si algo falla después, la transacción deshace
-     * también la marca.
+     * Inside the assignment's transaction: if unpublished (visible to students at {@code now}) it is neither notified nor marked;
+     * otherwise the mark is claimed (the conditional update locks the row: two simultaneous passes do not notify twice) and the
+     * enrolled students with a current enrolment and no submission (graded or not) are notified. If anything fails afterwards, the
+     * transaction also undoes the mark.
      */
     private void remind(AssignmentStore.Config c, Instant now) {
         Optional<ActivityItemView> item = materials.liveActivityItem(c.courseId(), c.itemId(), now, ItemKind.ASSIGNMENT);
@@ -92,10 +92,10 @@ class AssignmentJobs {
     /**
      * Function: cleanupOrphans
      *
-     * Borra los assets {@code ASSIGNMENT_SUBMISSION} READY completados hace más de {@link #ORPHAN_ASSET_AGE} (respecto de
-     * {@code now}) que ninguna entrega adjunta, y devuelve cuántos. Las subidas PENDING abandonadas ya las barre la limpieza de
-     * material. Cada huérfano se borra en su transacción bajo el mismo bloqueo asesor que la entrega y tras volver a comprobar que
-     * nadie lo adjuntó entretanto.
+     * Deletes the {@code ASSIGNMENT_SUBMISSION} READY assets completed more than {@link #ORPHAN_ASSET_AGE} ago (relative to
+     * {@code now}) that no submission attaches, and returns how many. Abandoned PENDING uploads are already swept by the material
+     * cleanup. Each orphan is deleted in its own transaction under the same advisory lock as the submission and after re-checking that
+     * nobody attached it in the meantime.
      */
     int cleanupOrphans(Instant now) {
         List<UUID> candidates = tx.execute(st -> {
@@ -115,7 +115,7 @@ class AssignmentJobs {
     }
 
     private boolean deleteIfStillOrphan(UUID assetId) {
-        submissions.lockAssets(List.of(assetId));          // mismo bloqueo que la entrega: una entrega en curso termina antes
+        submissions.lockAssets(List.of(assetId));          // same lock as the submission: a submission in progress finishes first
         if (!submissions.attachedElsewhere(List.of(assetId), null).isEmpty()) return false;
         assets.delete(assetId);
         return true;

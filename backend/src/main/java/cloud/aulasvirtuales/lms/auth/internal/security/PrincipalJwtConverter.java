@@ -16,10 +16,10 @@ import org.springframework.stereotype.Component;
 /**
  * Class: PrincipalJwtConverter
  *
- * Convierte un JWT ya validado (firma y caducidad) en la autenticación de Spring Security con un {@code AuthenticatedPrincipal}.
- * Aquí se aplica el aislamiento entre instituciones: la claim {@code tid} debe coincidir con la institución resuelta para la petición
- * ({@code TenantContext}); un token de otra institución se rechaza. Un token {@code kind=platform} solo vale con {@code tid} de
- * plataforma y si {@code app.platform.admin-api-enabled} lo permite, y recibe la autoridad {@code PLATFORM_ADMIN}; el resto recibe
+ * Converts an already validated JWT (signature and expiry) into the Spring Security authentication with an {@code AuthenticatedPrincipal}.
+ * This is where isolation between institutions is enforced: the {@code tid} claim must match the institution resolved for the request
+ * ({@code TenantContext}); a token from another institution is rejected. A {@code kind=platform} token is only valid with the platform
+ * {@code tid} and if {@code app.platform.admin-api-enabled} allows it, and receives the {@code PLATFORM_ADMIN} authority; the rest receive
  * {@code ROLE_USER}.
  */
 @Component
@@ -36,16 +36,16 @@ public class PrincipalJwtConverter implements Converter<Jwt, AbstractAuthenticat
      *
      * Parameters:
      *
-     *    jwt - Token ya verificado.
+     *    jwt - Already verified token.
      *
      * Returns:
      *
-     *    La autenticación con el principal y sus autoridades.
+     *    The authentication with the principal and its authorities.
      *
      * Throws:
      *
-     *    InvalidBearerTokenException si {@code tid} o {@code sub} son ilegibles, si el token es de otra institución o si es de
-     *    plataforma y esta instancia no los acepta.
+     *    InvalidBearerTokenException if {@code tid} or {@code sub} are unreadable, if the token belongs to another institution or if it is a
+     *    platform one and this instance does not accept them.
      */
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {

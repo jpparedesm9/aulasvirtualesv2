@@ -42,10 +42,10 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: QuizReportService
  *
- * El informe del personal (spec §8; {@code assignment:grade}, por paralelo): la tabla de intentos, la vista completa de un intento, lo
- * que falta calificar y el porcentaje de acierto por pregunta. Solo intentos reales (nunca los de vista previa) de estudiantes que quien
- * mira ve ({@link QuizAccess#visibleStudents}): el intento de una persona de otro paralelo responde 404, como si no existiera.
- * Las notas van sin redondear ({@link AttemptGrades}); se redondean al mostrar.
+ * The staff report (spec §8; {@code assignment:grade}, per parallel): the attempts table, the full view of an attempt, what is still
+ * to be graded and the percentage of correct answers per question. Only real attempts (never preview ones) of students the viewer
+ * sees ({@link QuizAccess#visibleStudents}): the attempt of a person in another parallel answers 404, as if it did not exist.
+ * Grades go unrounded ({@link AttemptGrades}); they are rounded when displayed.
  */
 @Service
 public class QuizReportService {
@@ -55,20 +55,20 @@ public class QuizReportService {
     private static final int ACCOUNT_BATCH = 500;
     private static final List<String> STATES = List.of(Attempt.IN_PROGRESS, Attempt.NEEDS_GRADING, Attempt.GRADED);
 
-    /** Una fila de la tabla. {@code durationSeconds} y {@code grade}: solo enviado y calificado, respectivamente. */
+    /** A table row. {@code durationSeconds} and {@code grade}: only when submitted and graded, respectively. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record AttemptRow(UUID attemptId, UUID userId, String name, int number, String state, Instant startedAt, Long durationSeconds,
                              BigDecimal grade) { }
 
-    /** Una página de la tabla; {@code nextCursor} nulo: no hay más. */
+    /** A page of the table; null {@code nextCursor}: there are no more. */
     public record AttemptPage(List<AttemptRow> items, String nextCursor) { }
 
     /**
-     * Una respuesta para calificar a mano, con lo que necesita quien califica para mostrarla: el enunciado, la guía del ensayo
-     * ({@code graderInfoMd}) y la respuesta guardada en la forma del banco ({@code response}), que se lee con {@code options} (de la foto
-     * del intento): opción múltiple, {@code chosen.optionIds} son ids de {@code options}; ordenar, {@code ordered.itemIds} son ids de
-     * {@code options} (los elementos) en el orden que dio la persona; emparejar, {@code matched.pairIdToAnswer} va del id de un
-     * enunciado de {@code options} al texto de la respuesta elegida; verdadero/falso, respuesta corta, numérica y ensayo no necesitan
+     * An answer to grade by hand, with what the grader needs to display it: the statement, the essay guide
+     * ({@code graderInfoMd}) and the saved answer in the bank's form ({@code response}), which is read with {@code options} (from the attempt's
+     * snapshot): multiple choice, {@code chosen.optionIds} are ids of {@code options}; ordering, {@code ordered.itemIds} are ids of
+     * {@code options} (the elements) in the order the person gave; matching, {@code matched.pairIdToAnswer} goes from the id of a
+     * statement in {@code options} to the text of the chosen answer; true/false, short answer, numeric and essay do not need
      * {@code options}.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -76,26 +76,26 @@ public class QuizReportService {
                           QuestionType type, String textMd, String graderInfoMd, List<OptionText> options, BigDecimal pointsMax,
                           Response response, BigDecimal points, String comment, boolean manual) { }
 
-    /** Una opción, un elemento de ordenar o un enunciado de emparejar de la foto, con su id del banco. */
+    /** An option, an ordering element or a matching statement from the snapshot, with its bank id. */
     public record OptionText(String id, String text) { }
 
-    /** Cuántas veces se eligió una opción (por su id del banco) en las respuestas enviadas. */
+    /** How many times an option was chosen (by its bank id) in the submitted answers. */
     public record OptionStat(String optionId, String text, int chosen) { }
 
     /**
-     * Una pregunta del banco usada en el cuestionario. {@code position}: su casilla (la primera, si salió en varias; sin casilla, la
-     * posición del intento), no la posición barajada de cada estudiante; {@code answered}: las
-     * respuestas no vacías; {@code meanFraction}: la fracción media de las que tienen fracción (nula si ninguna); {@code options}: en
-     * opción múltiple.
+     * A bank question used in the quiz. {@code position}: its slot (the first, if it came up in several; with no slot, the
+     * attempt's position), not each student's shuffled position; {@code answered}: the
+     * non-empty answers; {@code meanFraction}: the mean fraction of those that have a fraction (null if none); {@code options}: in
+     * multiple choice.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record QuestionStat(int position, UUID questionId, String name, QuestionType type, int answered, BigDecimal meanFraction,
                                List<OptionStat> options) { }
 
-    /** Un estudiante visible con su nombre, correo y la clave de orden por nombre. */
+    /** A visible student with their name, email and the name sort key. */
     record Person(UUID id, String name, String email, String key) { }
 
-    /** Los intentos reales que ve quien pregunta, por (nombre, persona, número), con sus personas. */
+    /** The real attempts the asker sees, by (name, person, number), with their people. */
     record Visible(Ctx ctx, Config config, List<Attempt> attempts, Map<UUID, Person> people) {
 
         List<UUID> ids() { return attempts.stream().map(Attempt::id).toList(); }
@@ -120,11 +120,11 @@ public class QuizReportService {
         this.json = json;
     }
 
-    // ------------------------------------------------------------------ lecturas
+    // ------------------------------------------------------------------ reads
 
     /**
-     * La tabla de intentos. {@code group}: ausente, {@code none} o un paralelo; {@code state}: IN_PROGRESS, NEEDS_GRADING o GRADED;
-     * {@code cursor}: el {@code nextCursor} de la página anterior. Un estado o cursor inválidos ⇒ 422.
+     * The attempts table. {@code group}: absent, {@code none} or a parallel; {@code state}: IN_PROGRESS, NEEDS_GRADING or GRADED;
+     * {@code cursor}: the {@code nextCursor} of the previous page. An invalid state or cursor ⇒ 422.
      */
     @Transactional(readOnly = true)
     public AttemptPage attempts(UUID courseId, UUID itemId, String group, String state, String cursor, Integer limit) {
@@ -152,7 +152,7 @@ public class QuizReportService {
         return new AttemptPage(List.copyOf(rows), more ? last.encode() : null);
     }
 
-    /** La vista completa de un intento para el personal: todo lo de la revisión ({@link Shown#ALL}). */
+    /** The full view of an attempt for staff: everything in the review ({@link Shown#ALL}). */
     @Transactional(readOnly = true)
     public AttemptView attempt(UUID courseId, UUID itemId, UUID attemptId) {
         Ctx ctx = access.requireGrade(courseId);
@@ -161,10 +161,10 @@ public class QuizReportService {
     }
 
     /**
-     * Lo que queda por calificar: sin filtro, los ensayos pendientes de los intentos por calificar; con {@code position}, todas las
-     * respuestas de esa posición en los intentos enviados; con {@code questionId}, todas las respuestas a esa pregunta del banco en los
-     * intentos enviados, en la posición en que le tocó a cada uno (con casillas al azar, la misma pregunta sale en posiciones distintas).
-     * Las dos últimas sirven para revisar o corregir a mano una pregunta automática; juntas ⇒ 422 {@code questionId=invalid}.
+     * What remains to be graded: with no filter, the pending essays of the attempts to be graded; with {@code position}, all the
+     * answers at that position in the submitted attempts; with {@code questionId}, all the answers to that bank question in the
+     * submitted attempts, at the position it fell to each one (with random slots, the same question comes up in different positions).
+     * The last two serve to review or hand-correct an automatic question; together ⇒ 422 {@code questionId=invalid}.
      */
     @Transactional(readOnly = true)
     public List<ToGrade> toGrade(UUID courseId, UUID itemId, Integer position, UUID questionId) {
@@ -192,8 +192,8 @@ public class QuizReportService {
     }
 
     /**
-     * El acierto por pregunta del banco sobre los intentos enviados (en el azar, una fila por pregunta usada), por primera posición y
-     * nombre. En opción múltiple, cuántos eligieron cada opción: por su id del banco, con el texto de la foto más reciente.
+     * The success rate per bank question over the submitted attempts (with random slots, one row per question used), by first position and
+     * name. In multiple choice, how many chose each option: by its bank id, with the text from the most recent snapshot.
      */
     @Transactional(readOnly = true)
     public List<QuestionStat> stats(UUID courseId, UUID itemId) {
@@ -213,7 +213,7 @@ public class QuizReportService {
         return out;
     }
 
-    /** Las opciones, elementos o enunciados de la foto con su id del banco; nulo en los tipos que no tienen. */
+    /** The options, elements or statements from the snapshot with their bank id; null for the types that have none. */
     private static List<OptionText> optionTexts(QuestionData data) {
         return switch (data) {
             case QuestionData.Choice c -> c.options().stream().map(o -> new OptionText(o.id(), o.text())).toList();
@@ -223,7 +223,7 @@ public class QuizReportService {
         };
     }
 
-    /** {@code slotPositions}: la casilla de cada fila (con el barajado, la posición del intento cambia de un estudiante a otro). */
+    /** {@code slotPositions}: the slot of each row (with shuffling, the attempt's position changes from one student to another). */
     private QuestionStat stat(UUID questionId, List<QuestionRow> rows, Map<UUID, Integer> slotPositions) {
         List<QuestionRow> newestFirst = rows.stream().sorted(Comparator.comparingInt(QuestionRow::questionVersion).reversed()).toList();
         QuestionRow latest = newestFirst.getFirst();
@@ -249,14 +249,14 @@ public class QuizReportService {
         return new QuestionStat(position, questionId, latest.snapshot().name(), latest.snapshot().type(), answered, mean, options);
     }
 
-    // ------------------------------------------------------------------ para calificar, recalificar y el CSV
+    // ------------------------------------------------------------------ for grading, regrading and the CSV
 
-    /** El cuestionario del curso; si no, 404. */
+    /** The course's quiz; otherwise, 404. */
     Config config(UUID courseId, UUID itemId) {
         return quizzes.find(itemId).filter(c -> c.courseId().equals(courseId)).orElseThrow(QuizInput::notFound);
     }
 
-    /** Los intentos reales de los estudiantes que ve quien pregunta ({@code group}: como {@link QuizAccess#inGroup}), ordenados. */
+    /** The real attempts of the students the asker sees ({@code group}: as in {@link QuizAccess#inGroup}), ordered. */
     Visible visible(Ctx ctx, UUID itemId, UUID group) {
         UUID courseId = ctx.course().id();
         Config c = config(courseId, itemId);
@@ -271,7 +271,7 @@ public class QuizReportService {
         return new Visible(ctx, c, attempts, people);
     }
 
-    /** Un intento real de este cuestionario de un estudiante que quien pregunta ve; si no, 404 (no revela que existe). */
+    /** A real attempt of this quiz by a student the asker sees; otherwise, 404 (it does not reveal that it exists). */
     Attempt visibleAttempt(Ctx ctx, UUID itemId, UUID attemptId) {
         UUID courseId = ctx.course().id();
         return store.find(attemptId)
@@ -284,7 +284,7 @@ public class QuizReportService {
         return views.of(a, store.questions(a.id()), Shown.ALL, c.maxPoints(), now());
     }
 
-    /** ¿Ve ya la persona su nota? (la revisión de su momento: antes o después de su cierre efectivo). Para no avisar una nota oculta. */
+    /** Does the person already see their grade? (the review of their moment: before or after their effective closing). So as not to announce a hidden grade. */
     boolean marksShown(Config c, UUID userId, Instant now) {
         QuizRules.Override o = quizzes.override(c.itemId(), userId).map(QuizStore.OverrideRow::toRule).orElse(null);
         return ReviewPolicy.shown(c.review(), QuizRules.window(c.settings(), o, now) == Window.CLOSED).marks();
@@ -318,14 +318,14 @@ public class QuizReportService {
         return out;
     }
 
-    /** Sin acentos ni mayúsculas, con los espacios colapsados y acotado: el orden alfabético que ve el docente. */
+    /** Without accents or capitals, with spaces collapsed and length-capped: the alphabetical order the teacher sees. */
     static String nameKey(String name) {
         String flat = Normalizer.normalize(name, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT)
                 .replaceAll("\\s+", " ").strip();
         return flat.length() <= Cursor.MAX_KEY ? flat : flat.substring(0, Cursor.MAX_KEY);
     }
 
-    /** Posición opaca (base64url) en la tabla: {@code nombre|persona|número}; cualquier otra entrada ⇒ 422 {@code cursor=invalid}. */
+    /** Opaque position (base64url) in the table: {@code name|person|number}; any other input ⇒ 422 {@code cursor=invalid}. */
     record Cursor(String key, UUID userId, int number) implements Comparable<Cursor> {
 
         static final int MAX_KEY = 1000;

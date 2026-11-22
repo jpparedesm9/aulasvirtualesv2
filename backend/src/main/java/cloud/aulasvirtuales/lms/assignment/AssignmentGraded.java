@@ -7,7 +7,7 @@ import java.util.UUID;
 /**
  * Class: AssignmentGraded
  *
- * Una entrega fue calificada (o recalificada). Se publica en la transacción de la calificación; devolver la entrega (quitar la
- * nota) no publica nada. {@code points} es la nota guardada y {@code graderId} quien califica.
+ * A submission was graded (or regraded). It is published in the grading transaction; returning the submission (removing the
+ * grade) publishes nothing. {@code points} is the saved grade and {@code graderId} whoever grades.
  */
 public record AssignmentGraded(UUID courseId, UUID itemId, UUID userId, BigDecimal points, UUID graderId, Instant at) { }

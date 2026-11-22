@@ -10,12 +10,12 @@ import java.util.Locale;
 /**
  * Class: AssignmentRules
  *
- * Reglas puras de la tarea: ventana de entrega (la tardanza es {@code Window.LATE}), orden de fechas y conteo de palabras. Una fecha nula significa «sin
- * límite».
+ * Pure assignment rules: submission window (lateness is {@code Window.LATE}), date ordering and word counting. A null date means
+ * "no limit".
  */
 final class AssignmentRules {
 
-    /** Estado de la ventana de entrega en un instante. {@code LATE} y {@code OPEN} aceptan entregas; {@code CLOSED} no. */
+    /** State of the submission window at an instant. {@code LATE} and {@code OPEN} accept submissions; {@code CLOSED} does not. */
     enum Window { NOT_OPEN, OPEN, LATE, CLOSED }
 
     private AssignmentRules() { }
@@ -30,7 +30,7 @@ final class AssignmentRules {
     /**
      * Function: requireDates
      *
-     * apertura ≤ entrega ≤ límite, con las fechas ausentes sin restricción; si no, 422.
+     * opening ≤ due ≤ cutoff, with absent dates unrestricted; otherwise 422.
      */
     static void requireDates(Instant openAt, Instant dueAt, Instant cutoffAt) {
         if (after(openAt, dueAt) || after(dueAt, cutoffAt) || after(openAt, cutoffAt)) throw new DomainException(ErrorCode.VALIDATION);
@@ -40,13 +40,13 @@ final class AssignmentRules {
         return first != null && second != null && first.isAfter(second);
     }
 
-    /** Longitud máxima de un enlace de entrega (el CHECK de {@code assignment_submission.link_url}). */
+    /** Maximum length of a submission link (the CHECK of {@code assignment_submission.link_url}). */
     static final int MAX_LINK_LENGTH = 2048;
 
     /**
-     * Enlace de entrega: solo {@code https} con host, sin credenciales y ≤ 2048 caracteres; devuelve el enlace sin espacios de los
-     * bordes. Otro caso ⇒ 422 {@code LINK_INVALID}. (Regla mínima local: {@code material.internal.LinkPolicy} no es accesible desde
-     * este módulo y además admite {@code http}.)
+     * Submission link: only {@code https} with a host, no credentials and ≤ 2048 characters; returns the link with surrounding
+     * whitespace trimmed. Any other case ⇒ 422 {@code LINK_INVALID}. (Minimal local rule: {@code material.internal.LinkPolicy} is not
+     * accessible from this module and also admits {@code http}.)
      */
     static String requireLink(String raw) {
         if (raw == null) throw invalidLink("");
@@ -68,8 +68,8 @@ final class AssignmentRules {
     }
 
     /**
-     * Palabras separadas por espacio en blanco o separadores Unicode ({@code \s} y {@code \p{Z}}: NBSP, U+2003, U+3000…); nulo o
-     * solo separadores ⇒ 0.
+     * Words separated by whitespace or Unicode separators ({@code \s} and {@code \p{Z}}: NBSP, U+2003, U+3000…); null or only
+     * separators ⇒ 0.
      */
     static int wordCount(String text) {
         if (text == null) return 0;

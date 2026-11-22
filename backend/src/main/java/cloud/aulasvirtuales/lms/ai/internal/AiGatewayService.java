@@ -46,14 +46,14 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /**
  * Class: AiGatewayService
  *
- * Orquestación (spec §6): plan → caché → cadena de modelos (primario + respaldos activos con credenciales) → AI_BUSY /
- * AI_PROVIDER_ERROR. Cada intento deja una fila en ai_call; nunca texto.
+ * Orchestration (spec §6): plan → cache → model chain (primary + active fallbacks with credentials) → AI_BUSY /
+ * AI_PROVIDER_ERROR. Every attempt leaves a row in ai_call; never text.
  *
- * Desborde inmediato ({@link #runChain}): primero se pide cupo SIN esperar en cada modelo de la cadena, en orden, y responde el
- * primero que lo consigue; un fallo pasa al siguiente. Si ninguno respondió y alguno estaba ocupado (BUSY) se espera por ésos, hasta
- * maxWait, repitiendo esa pasada cada vez que se libera cupo en cualquiera de ellos (o cada segundo). El primario sigue siendo el
- * preferido: se desborda por cupo, no hay reparto ponderado. Un modelo se reintenta (una vez, fallo transitorio y rápido) solo si
- * no queda otro candidato disponible detrás. Embeddings no tiene cadena ni desborde.
+ * Immediate overflow ({@link #runChain}): first capacity is requested WITHOUT waiting on each model of the chain, in order, and the
+ * first one that gets it answers; a failure moves on to the next. If none answered and some were busy (BUSY), those are waited on, up to
+ * maxWait, repeating that pass every time capacity is released on any of them (or every second). The primary remains the
+ * preferred one: overflow is by capacity, there is no weighted distribution. A model is retried (once, for a transient and fast failure) only if
+ * no other candidate is available behind it. Embeddings has no chain or overflow.
  */
 @Service
 public class AiGatewayService implements AiGateway {
@@ -72,7 +72,7 @@ public class AiGatewayService implements AiGateway {
     /**
      * Class: Attempt
      *
-     * Resultado de un intento sobre un modelo. transientFailure = merecía reintento (429, 5xx, red, respuesta inválida).
+     * Result of an attempt on a model. transientFailure = deserved a retry (429, 5xx, network, invalid response).
      */
     private record Attempt(ProviderChat chat, List<float[]> vectors, Outcome failure, boolean transientFailure) {
         static Attempt ok(ProviderChat c) { return new Attempt(c, null, null, false); }
@@ -111,28 +111,28 @@ public class AiGatewayService implements AiGateway {
     /**
      * Function: chat
      *
-     * Atiende un chat: valida la petición, resuelve el plan de la sección (modelo primario y respaldos) y deja solo los modelos con
-     * credenciales. Si la petición es cacheable (temperatura efectiva 0, {@code cacheable} y TTL de chat distinto de cero) mira la
-     * caché antes de llamar a un proveedor; un acierto no consume cupo, queda registrado con resultado CACHE y devuelve
-     * {@code fromCache = true}. Si no, recorre la cadena con {@link #runChain}.
+     * Serves a chat: validates the request, resolves the slot's plan (primary model and fallbacks) and keeps only the models with
+     * credentials. If the request is cacheable (effective temperature 0, {@code cacheable} and a non-zero chat TTL) it checks the
+     * cache before calling a provider; a hit consumes no capacity, is recorded with result CACHE and returns
+     * {@code fromCache = true}. Otherwise it walks the chain with {@link #runChain}.
      *
-     * Una respuesta de un modelo de respaldo nunca se guarda en la caché con la clave del primario: la caché es «lo que respondió
-     * ESE modelo». Una respuesta vacía cuenta como respuesta inválida del proveedor.
+     * A response from a fallback model is never stored in the cache under the primary's key: the cache is «what THAT model
+     * answered». An empty response counts as an invalid provider response.
      *
      * Parameters:
      *
-     *    req - Petición; {@code maxTokens} y {@code temperature} nulos toman los de la asignación y {@code maxWait} nulo el de la
-     *          configuración.
+     *    req - Request; null {@code maxTokens} and {@code temperature} take the assignment's and null {@code maxWait} the one from the
+     *          configuration.
      *
      * Returns:
      *
-     *    El texto, qué modelo respondió, si fue respaldo o caché, los tokens usados y las esperas.
+     *    The text, which model answered, whether it was a fallback or the cache, the tokens used and the waits.
      *
      * Throws:
      *
-     *    DomainException AI_NOT_CONFIGURED si ningún modelo de la cadena tiene credenciales; AI_BUSY (con
-     *    {@code retryAfterSeconds}) si no hubo cupo dentro de {@code maxWait}; AI_PROVIDER_ERROR si los proveedores fallaron.
-     *    IllegalStateException si hay una transacción activa en el hilo.
+     *    DomainException AI_NOT_CONFIGURED if no model in the chain has credentials; AI_BUSY (with
+     *    {@code retryAfterSeconds}) if there was no capacity within {@code maxWait}; AI_PROVIDER_ERROR if the providers failed.
+     *    IllegalStateException if a transaction is active on the thread.
      */
     @Override
     public ChatResponse chat(ChatRequest req) {
@@ -171,31 +171,31 @@ public class AiGatewayService implements AiGateway {
         if (!a.succeeded()) throw failure(a);
         boolean fallback = !used[0].key().equals(plan.primary().key());
         ProviderChat c = a.chat();
-        // Un desborde nunca se guarda con la clave del primario: la caché es «lo que respondió ESE modelo».
+        // An overflow is never stored under the primary's key: the cache is «what THAT model answered».
         if (cacheable && !fallback) cacheStore(tenant, key, used[0], c, cfg);
         return new ChatResponse(c.content(), used[0].provider(), used[0].modelId(), fallback, false, c.promptTokens(), c.completionTokens(),
                 c.cachedTokens(), latency[0], waited[0]);
     }
 
-    // ---------------------------------------------------------------- la cadena: pasada de desborde y pasada de espera
+    // ---------------------------------------------------------------- the chain: overflow pass and wait pass
 
     /**
      * Function: runChain
      *
-     * Recorre la cadena (ya filtrada a proveedores con credenciales). {@code head} es el primero de la cadena COMPLETA: todo lo
-     * que atienda otro modelo es respaldo (ChatResponse.fallback y ai_call.was_fallback).
+     * Walks the chain (already filtered to providers with credentials). {@code head} is the first of the FULL chain: anything
+     * served by another model is a fallback (ChatResponse.fallback and ai_call.was_fallback).
      *
-     * Dos pasadas:
+     * Two passes:
      *
-     * - Pasada de desborde: en orden, un intento con {@code maxWait = ZERO} por modelo; uno que {@link AiCapacity#looksSaturated}
-     *   se salta sin tocar la BD (queda como BUSY en ai_call). El primero que consigue cupo y responde gana; un fallo pasa al
-     *   siguiente.
-     * - Pasada de espera, si alguno estaba ocupado (BUSY), aunque otros fallaran por error: sobre los BUSY, se aparca hasta
-     *   que se libere cupo en cualquiera (o el sondeo de 1 s) y repite la pasada, sin escribir una fila por vuelta, hasta
-     *   agotar maxWait. Si vence, una sola fila BUSY con la espera, atribuida al primer candidato.
+     * - Overflow pass: in order, one attempt with {@code maxWait = ZERO} per model; one that {@link AiCapacity#looksSaturated}
+     *   is skipped without touching the DB (it stays as BUSY in ai_call). The first that gets capacity and answers wins; a failure moves on to the
+     *   next.
+     * - Wait pass, if any was busy (BUSY), even if others failed with an error: over the BUSY ones, it parks until
+     *   capacity is released on any of them (or the 1 s poll) and repeats the pass, without writing a row per round, until
+     *   maxWait runs out. If it expires, a single BUSY row with the wait, attributed to the first candidate.
      *
-     * Si todos fallaron por error (ninguno BUSY) devuelve el último fallo sin esperar; con {@code maxWait} cero y algún modelo
-     * ocupado devuelve BUSY.
+     * If all failed with an error (none BUSY) it returns the last failure without waiting; with {@code maxWait} zero and some model
+     * busy it returns BUSY.
      */
     private Attempt runChain(AiConfig cfg, List<AiModelSpec> chain, AiModelSpec head, AiSlot slot, UUID tenant, Duration maxWait,
                              long[] waited, long[] latency, AiModelSpec[] used,
@@ -222,10 +222,10 @@ public class AiGatewayService implements AiGateway {
             if (i + 1 < chain.size()) log.info("IA {} {} {} → {} {}", m.provider(), m.modelId(), a.failure(), chain.get(i + 1).provider(),
                     chain.get(i + 1).modelId());
         }
-        // Se espera si alguno estaba ocupado, aunque otros fallaran por error: un 503 puntual del primario con el respaldo
-        // lleno un instante no debe acabar en AI_BUSY sin esperar. Si todos fallaron por error, AI_PROVIDER_ERROR al momento.
+        // It waits if any was busy, even if others failed with an error: a one-off 503 from the primary with the fallback
+        // momentarily full must not end in AI_BUSY without waiting. If all failed with an error, AI_PROVIDER_ERROR right away.
         if (busy.isEmpty()) return last;
-        if (maxWait.isZero()) return Attempt.failed(Outcome.BUSY, true);   // alguno sigue ocupado: AI_BUSY + Retry-After
+        if (maxWait.isZero()) return Attempt.failed(Outcome.BUSY, true);   // some are still busy: AI_BUSY + Retry-After
         return waitPass(cfg, busy, head, slot, tenant, maxWait, waited, latency, used, call, last);
     }
 
@@ -233,12 +233,12 @@ public class AiGatewayService implements AiGateway {
                              long[] waited, long[] latency, AiModelSpec[] used,
                              java.util.function.Function<AiModelSpec, java.util.function.Supplier<Attempt>> call, Attempt last) {
         List<AiModelSpec> live = new ArrayList<>(candidates);
-        long waitedBefore = waited[0];   // queuedMs ya cuenta desde t0: no se suma dos veces si un intento de esta pasada falla
+        long waitedBefore = waited[0];   // queuedMs already counts from t0: not added twice if an attempt in this pass fails
         long t0 = System.nanoTime();
         long deadline = t0 + maxWait.toNanos();
         while (!live.isEmpty()) {
             Map<String, Long> seen = new java.util.LinkedHashMap<>();
-            for (AiModelSpec m : live) seen.put(m.key(), capacity.generation(m.key()));   // antes de mirar: un aviso posterior no se pierde
+            for (AiModelSpec m : live) seen.put(m.key(), capacity.generation(m.key()));   // before looking: a later notice is not lost
             for (int i = 0; i < live.size(); i++) {
                 AiModelSpec m = live.get(i);
                 if (breaker.isOpen(m.key()) || capacity.looksSaturated(m.key())) continue;
@@ -253,7 +253,7 @@ public class AiGatewayService implements AiGateway {
                 if (permit == null) continue;
                 boolean fallback = !m.key().equals(head.key());
                 long queuedMs = ms(t0) + permit.waitedMs();
-                if (!breaker.allows(m.key())) {   // se abrió (o hay una prueba en curso) mientras esperaba
+                if (!breaker.allows(m.key())) {   // it opened (or a probe is in progress) while waiting
                     permit.close();
                     record(tenant, slot, m, fallback, false, 0, 0, 0, 0, queuedMs, Outcome.CIRCUIT_OPEN, BigDecimal.ZERO);
                     last = Attempt.failed(Outcome.CIRCUIT_OPEN, true);
@@ -269,7 +269,7 @@ public class AiGatewayService implements AiGateway {
                 }
                 last = a;
                 live.remove(i--);
-                if (System.nanoTime() - deadline > 0) break;   // vencida maxWait durante el intento: no se llama a más modelos
+                if (System.nanoTime() - deadline > 0) break;   // maxWait expired during the attempt: no more models are called
             }
             long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
             if (remainingMs <= 0) break;
@@ -280,7 +280,7 @@ public class AiGatewayService implements AiGateway {
                 break;
             }
         }
-        if (live.isEmpty()) return last;   // todos los que esperaban fallaron por otra cosa: ese es el último fallo
+        if (live.isEmpty()) return last;   // all the ones that were waiting failed for another reason: that is the last failure
         long w = ms(t0);
         waited[0] = waitedBefore + w;
         AiModelSpec m = live.get(0);
@@ -289,8 +289,8 @@ public class AiGatewayService implements AiGateway {
     }
 
     /**
-     * true si detrás de {@code list[i]} no queda otro modelo utilizable ahora (breaker cerrado y sin pista de saturación): solo
-     * entonces vale la pena el backoff y el reintento en el mismo modelo; si queda otro, se pasa a él directamente.
+     * true if behind {@code list[i]} there is no other model usable right now (breaker closed and no saturation hint): only
+     * then are the backoff and the retry on the same model worthwhile; if another remains, it moves on to it directly.
      */
     private boolean lastAvailable(List<AiModelSpec> list, int i) {
         for (int j = i + 1; j < list.size(); j++) {
@@ -305,17 +305,17 @@ public class AiGatewayService implements AiGateway {
     /**
      * Function: embed
      *
-     * Calcula embeddings. No tiene respaldo (un índice usa un solo modelo; mezclar vectores de dos modelos lo corrompe): todos los
-     * vectores de la respuesta, de caché o recién calculados, son del primario, y un lote que falla corta la petición con AI_BUSY /
+     * Computes embeddings. It has no fallback (an index uses a single model; mixing vectors from two models corrupts it): all the
+     * vectors in the response, cached or freshly computed, are from the primary, and a batch that fails aborts the request with AI_BUSY /
      * AI_PROVIDER_ERROR.
      *
-     * Los textos que no están en la caché se envían en lotes de {@code EMBED_BATCH}. Un vector cuya longitud no coincide con las
-     * dimensiones del catálogo se trata como respuesta inválida y nunca se cachea.
+     * Texts that are not in the cache are sent in batches of {@code EMBED_BATCH}. A vector whose length does not match the
+     * catalog's dimensions is treated as an invalid response and is never cached.
      *
      * Throws:
      *
-     *    DomainException AI_INPUT_TOO_LARGE si hay más de {@code MAX_TEXTS} textos o alguno supera {@code MAX_TEXT_CHARS}.
-     *    IllegalStateException si hay una transacción activa en el hilo.
+     *    DomainException AI_INPUT_TOO_LARGE if there are more than {@code MAX_TEXTS} texts or any exceeds {@code MAX_TEXT_CHARS}.
+     *    IllegalStateException if a transaction is active on the thread.
      */
     @Override
     public EmbeddingResponse embed(EmbeddingRequest req) {
@@ -355,11 +355,11 @@ public class AiGatewayService implements AiGateway {
 
     private Attempt attemptEmbed(AiConfig cfg, AiModelSpec model, List<String> texts, UUID tenant, Duration maxWait,
                                  long[] waited, long[] latency) {
-        // Embeddings: un solo modelo, nunca respaldo; puede reintentar (es el último y único candidato).
+        // Embeddings: a single model, never a fallback; it may retry (it is the last and only candidate).
         return attempt(cfg, model, AiSlot.EMBEDDING, tenant, maxWait, true, false, embedCallTimeout(cfg, model, texts.size()), waited, latency, () -> {
             List<float[]> v = providers.embedding(model.provider()).embed(cfg, model, texts);
             if (v.size() != texts.size()) throw new InvalidResponse();
-            // Un vector de otra longitud que la del catálogo corrompería el índice: respuesta inválida, nunca se cachea.
+            // A vector of a different length than the catalog's would corrupt the index: invalid response, never cached.
             if (model.dimensions() != null) for (float[] f : v) if (f == null || f.length != model.dimensions()) throw new InvalidResponse();
             return Attempt.ok(v);
         });
@@ -368,8 +368,8 @@ public class AiGatewayService implements AiGateway {
     /**
      * Function: embedCallTimeout
      *
-     * Plazo máximo de UNA llamada de embeddings sobre un lote. Bedrock Titan hace un InvokeModel por texto, en serie, cada uno
-     * acotado por el plazo del proveedor: el lote puede durar plazo × tamaño. DeepInfra y Bedrock Cohere hacen una sola llamada.
+     * Maximum time limit of ONE embeddings call over a batch. Bedrock Titan makes one InvokeModel per text, serially, each one
+     * bounded by the provider's timeout: the batch can last timeout × size. DeepInfra and Bedrock Cohere make a single call.
      */
     static Duration embedCallTimeout(AiConfig cfg, AiModelSpec model, int batchSize) {
         boolean sequential = model.provider() == AiProvider.BEDROCK && !model.modelId().startsWith("cohere.");
@@ -377,23 +377,23 @@ public class AiGatewayService implements AiGateway {
     }
 
     /**
-     * TTL del lease (spec §6.1/§14): debe cubrir todo lo que el permiso puede durar, o el lease caducaría con la llamada en
-     * vuelo y otra réplica superaría el cupo. Con reintento (último candidato disponible de la cadena, o Embeddings): llamada +
-     * backoff + reintento ≤ 2 × plazo + fastFail (el primer intento solo reintenta si duró menos de fastFail; el backoff ≤ 0,8 s
-     * cabe en el margen) + 5 s. Sin reintento: plazo + 5 s.
+     * Lease TTL (spec §6.1/§14): it must cover everything the permit can last, or the lease would expire with the call in
+     * flight and another replica would exceed the capacity. With retry (last available candidate in the chain, or Embeddings): call +
+     * backoff + retry ≤ 2 × timeout + fastFail (the first attempt only retries if it lasted less than fastFail; the backoff ≤ 0.8 s
+     * fits in the margin) + 5 s. Without retry: timeout + 5 s.
      */
     static Duration leaseTtl(AiConfig cfg, Duration callTimeout, boolean allowRetry) {
         return allowRetry ? callTimeout.multipliedBy(2).plus(cfg.fastFail()).plus(LEASE_MARGIN) : callTimeout.plus(LEASE_MARGIN);
     }
 
-    // ---------------------------------------------------------------- un intento (cupo, breaker, llamada, reintento)
+    // ---------------------------------------------------------------- one attempt (capacity, breaker, call, retry)
 
     private static final class InvalidResponse extends RuntimeException { }
 
     /**
-     * Un intento sobre un modelo: breaker → cupo → llamada → un reintento si el fallo fue transitorio y rápido y
-     * {@code allowRetry} (último candidato disponible de la cadena). {@code fallback} = el modelo no es el primero de la cadena
-     * completa; así queda en ai_call.was_fallback.
+     * One attempt on a model: breaker → capacity → call → one retry if the failure was transient and fast and
+     * {@code allowRetry} (last available candidate in the chain). {@code fallback} = the model is not the first of the full
+     * chain; this is how it ends up in ai_call.was_fallback.
      */
     private Attempt attempt(AiConfig cfg, AiModelSpec model, AiSlot slot, UUID tenant, Duration maxWait, boolean allowRetry, boolean fallback,
                             Duration callTimeout, long[] waited, long[] latency, java.util.function.Supplier<Attempt> call) {
@@ -417,7 +417,7 @@ public class AiGatewayService implements AiGateway {
         return withPermit(cfg, model, slot, tenant, permit, permit.waitedMs(), allowRetry, fallback, waited, latency, call);
     }
 
-    /** La llamada con el cupo ya tomado (lo libera siempre); {@code queuedMs} = lo que se esperó por él. */
+    /** The call with the capacity already taken (it always releases it); {@code queuedMs} = what was waited for it. */
     private Attempt withPermit(AiConfig cfg, AiModelSpec model, AiSlot slot, UUID tenant, AiCapacity.Permit permit, long queuedMs,
                                boolean allowRetry, boolean fallback, long[] waited, long[] latency, java.util.function.Supplier<Attempt> call) {
         String key = model.key();
@@ -425,16 +425,16 @@ public class AiGatewayService implements AiGateway {
             waited[0] += queuedMs;
             Attempt a = once(cfg, model, slot, tenant, fallback, queuedMs, latency, call);
             if (a.succeeded() || !allowRetry || !a.transientFailure() || latency[0] >= cfg.fastFail().toMillis()) return a;
-            if (!breaker.allows(key)) return a;   // el fallo abrió el breaker: no insistir contra un modelo caído
-            if (capacity.isCooling(key)) return a;   // 429 con Retry-After: el proveedor pidió esperar más que el backoff
+            if (!breaker.allows(key)) return a;   // the failure opened the breaker: do not insist on a model that is down
+            if (capacity.isCooling(key)) return a;   // 429 with Retry-After: the provider asked to wait longer than the backoff
             sleep(RETRY_BACKOFF_MS + ThreadLocalRandom.current().nextLong(RETRY_JITTER_MS));
             return once(cfg, model, slot, tenant, fallback, 0, latency, call);
         }
     }
 
     /**
-     * Una llamada HTTP: registra la fila de ai_call (con was_fallback) y alimenta el breaker. Un 4xx distinto de 401/403/429 es un
-     * problema de la petición, no del modelo: queda en ai_call como ERROR pero no cuenta para el breaker.
+     * One HTTP call: records the ai_call row (with was_fallback) and feeds the breaker. A 4xx other than 401/403/429 is a
+     * problem with the request, not the model: it stays in ai_call as ERROR but does not count towards the breaker.
      */
     private Attempt once(AiConfig cfg, AiModelSpec model, AiSlot slot, UUID tenant, boolean fallback, long queueWaitMs, long[] latency,
                          java.util.function.Supplier<Attempt> call) {
@@ -460,7 +460,7 @@ public class AiGatewayService implements AiGateway {
             if (!requestProblem(e.status())) breaker.record(model.key(), false);
             Outcome o = e.rateLimited() ? Outcome.RATE_LIMITED : e.timeout() ? Outcome.TIMEOUT : Outcome.ERROR;
             if (e.rateLimited() && e.retryAfterSeconds() != null && e.retryAfterSeconds() > 0) {
-                capacity.markCooling(model.key(), Duration.ofSeconds(e.retryAfterSeconds()));   // tope de 30 s en AiCapacity
+                capacity.markCooling(model.key(), Duration.ofSeconds(e.retryAfterSeconds()));   // capped at 30 s in AiCapacity
             }
             log.warn("IA {} {}: {} (HTTP {})", model.provider(), model.modelId(), o, e.status());
             record(tenant, slot, model, fallback, false, 0, 0, 0, latency[0], queueWaitMs, o, BigDecimal.ZERO);
@@ -484,7 +484,7 @@ public class AiGatewayService implements AiGateway {
         }
     }
 
-    // La caché es una optimización: si falla (BD, serialización) la llamada sigue sin ella. Solo se registra la clase, nunca contenido.
+    // The cache is an optimization: if it fails (DB, serialization) the call goes on without it. Only the class is logged, never content.
 
     private Optional<ChatCache.Hit> cacheLookup(UUID tenant, byte[] key) {
         try {
@@ -533,7 +533,7 @@ public class AiGatewayService implements AiGateway {
         return new AiStatus(ready(cfg, AiSlot.TEACHER, true), ready(cfg, AiSlot.STUDENT, true), ready(cfg, AiSlot.EMBEDDING, false), configured);
     }
 
-    /** Lista si algún modelo de la cadena (solo el primario si no admite respaldo) está activo y su proveedor tiene credenciales. */
+    /** Whether any model in the chain (only the primary if it does not support fallback) is active and its provider has credentials. */
     private boolean ready(AiConfig cfg, AiSlot slot, boolean wholeChain) {
         try {
             AiPlan plan = router.resolve(slot);

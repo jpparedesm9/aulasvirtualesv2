@@ -10,8 +10,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: IdentificationHasher
  *
- * HMAC-SHA256 en hexadecimal de la identificación del pagador, con la pimienta {@code app.pagoplux.hash-pepper} (spec §4.2): de la
- * identificación solo se guarda este resumen, nunca el número. Recibe la identificación ya normalizada ({@link cloud.aulasvirtuales.lms.pagoplux.EcuadorId#normalize}).
+ * Hexadecimal HMAC-SHA256 of the payer's identification, with the pepper {@code app.pagoplux.hash-pepper} (spec §4.2): only this digest of
+ * the identification is stored, never the number. It receives the already normalized identification
+ * ({@link cloud.aulasvirtuales.lms.pagoplux.EcuadorId#normalize}).
  */
 @Component
 public class IdentificationHasher {
@@ -24,19 +25,19 @@ public class IdentificationHasher {
     /**
      * Function: hash
      *
-     * Calcula el resumen de la identificación.
+     * Computes the identification's digest.
      *
      * Parameters:
      *
-     *    normalizedId - Identificación ya normalizada.
+     *    normalizedId - Already normalized identification.
      *
      * Returns:
      *
-     *    El HMAC-SHA256 en hexadecimal.
+     *    The hexadecimal HMAC-SHA256.
      *
      * Throws:
      *
-     *    IllegalStateException - Si no hay pimienta configurada o el algoritmo no está disponible.
+     *    IllegalStateException - If no pepper is configured or the algorithm is not available.
      */
     public String hash(String normalizedId) {
         if (!props.hasPepper()) throw new IllegalStateException("PagoPlux sin pimienta: falta app.pagoplux.hash-pepper");

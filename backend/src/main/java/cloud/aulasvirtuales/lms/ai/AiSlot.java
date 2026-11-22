@@ -3,7 +3,7 @@ package cloud.aulasvirtuales.lms.ai;
 /**
  * Enum: AiSlot
  *
- * Sección configurada por el superadmin: Profesores (modelo inteligente), Estudiantes (modelo liviano), Embeddings (índice RAG).
+ * Slot configured by the superadmin: Teachers (smart model), Students (lightweight model), Embeddings (RAG index).
  */
 public enum AiSlot {
     TEACHER, STUDENT, EMBEDDING;

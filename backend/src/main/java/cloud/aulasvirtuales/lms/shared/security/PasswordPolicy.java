@@ -10,8 +10,8 @@ import org.springframework.stereotype.Component;
 /**
  * Class: PasswordPolicy
  *
- * Valida una contraseña en claro contra las reglas de una institución. Reúne todas las reglas incumplidas en un solo error para que el
- * usuario las corrija de una vez. Además de las reglas configurables aplica un máximo fijo de {@link #MAX_LENGTH} caracteres.
+ * Validates a plaintext password against an institution's rules. It gathers all the broken rules into a single error so that the
+ * user fixes them at once. Besides the configurable rules it applies a fixed maximum of {@link #MAX_LENGTH} characters.
  */
 @Component
 public class PasswordPolicy {
@@ -19,14 +19,14 @@ public class PasswordPolicy {
     /**
      * Class: PolicyRules
      *
-     * Reglas configurables de una institución. {@link #DEFAULT} exige 8 caracteres y un dígito.
+     * Configurable rules of an institution. {@link #DEFAULT} requires 8 characters and a digit.
      *
      * Parameters:
      *
-     *    minLength     - Longitud mínima.
-     *    requireDigit  - Exige al menos un dígito.
-     *    requireUpper  - Exige al menos una mayúscula.
-     *    requireSymbol - Exige al menos un carácter que no sea letra ni dígito.
+     *    minLength     - Minimum length.
+     *    requireDigit  - Requires at least one digit.
+     *    requireUpper  - Requires at least one uppercase letter.
+     *    requireSymbol - Requires at least one character that is neither a letter nor a digit.
      */
     public record PolicyRules(int minLength, boolean requireDigit, boolean requireUpper, boolean requireSymbol) {
         public static final PolicyRules DEFAULT = new PolicyRules(8, true, false, false);
@@ -45,12 +45,12 @@ public class PasswordPolicy {
      *
      * Parameters:
      *
-     *    raw   - Contraseña en claro; null se trata como vacía.
-     *    rules - Reglas de la institución.
+     *    raw   - Password in the clear; null is treated as empty.
+     *    rules - Institution's rules.
      *
      * Throws:
      *
-     *    DomainException con {@code PASSWORD_POLICY} (422) y la lista de reglas incumplidas como argumento del mensaje.
+     *    DomainException with {@code PASSWORD_POLICY} (422) and the list of broken rules as the message argument.
      */
     public void validate(String raw, PolicyRules rules) {
         List<String> broken = new ArrayList<>();

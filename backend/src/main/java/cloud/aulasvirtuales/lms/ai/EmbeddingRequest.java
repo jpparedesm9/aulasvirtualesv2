@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * Class: EmbeddingRequest
  *
- * Hasta 256 textos de 8 000 caracteres. {@code maxWait} se interpreta como en {@link ChatRequest}.
+ * Up to 256 texts of 8,000 characters. {@code maxWait} is interpreted as in {@link ChatRequest}.
  */
 public record EmbeddingRequest(List<String> texts, Duration maxWait) {
     public EmbeddingRequest {

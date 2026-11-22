@@ -26,23 +26,23 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: CertificateReadService
  *
- * Lecturas de lo emitido (spec frente C §6.5, §8): «Mis certificados» de la persona, la lista de la institución
- * ({@code certificate:manage}) y el acceso al PDF. El PDF lo ve quien lo recibió mientras esté vigente (revocado ⇒ 409), quien tiene
- * {@code certificate:issue} en el curso y, si está restringido a sus paralelos, solo para estudiantes que ve (Ruling 14), y quien tiene
- * {@code certificate:manage}; para cualquier otra persona el certificado no existe (404).
+ * Reads of what was issued (spec front C §6.5, §8): the person's «Mis certificados», the institution's list
+ * ({@code certificate:manage}) and access to the PDF. The PDF is seen by whoever received it while it is valid (revoked ⇒ 409), by
+ * whoever has {@code certificate:issue} on the course and, if restricted to their groups, only for students they can see (Ruling 14),
+ * and by whoever has {@code certificate:manage}; for anyone else the certificate does not exist (404).
  */
 @Service
 public class CertificateReadService {
 
     /**
-     * Un certificado de quien pregunta, de la foto: {@code hours} nula si la plantilla no la imprimió. {@code issuedOn}: el día impreso
-     * en el PDF (zona de la plataforma, {@code app.certificate.zone}), el que debe verse en pantalla.
+     * A certificate of the asker, from the snapshot: {@code hours} is null if the template did not print it. {@code issuedOn}: the day
+     * printed on the PDF (platform zone, {@code app.certificate.zone}), the one that must be shown on screen.
      */
     public record MyCertificateItem(UUID id, String code, CertificateType type, String status, String courseName, BigDecimal hours,
                                     Instant issuedAt, LocalDate issuedOn, String verificationUrl) { }
 
-    /** Un renglón de la lista de la institución; {@code manual}: emitido a mano; {@code revokedAt}: nulo si está vigente.
-     * {@code issuedOn} y {@code revokedOn}: esos instantes como día en la zona de la plataforma (el del PDF). */
+    /** A row of the institution's list; {@code manual}: issued by hand; {@code revokedAt}: null if it is valid.
+     * {@code issuedOn} and {@code revokedOn}: those instants as a day in the platform zone (the one on the PDF). */
     public record InstitutionItem(UUID id, String code, CertificateType type, String status, String participantName, String courseName,
                                   Instant issuedAt, LocalDate issuedOn, boolean manual, Instant revokedAt, LocalDate revokedOn) { }
 
@@ -70,7 +70,7 @@ public class CertificateReadService {
         this.zone = props.zoneId();
     }
 
-    /** Los certificados de quien pregunta, vigentes y revocados, el más reciente primero. */
+    /** The asker's certificates, valid and revoked, most recent first. */
     @Transactional(readOnly = true)
     public List<MyCertificateItem> mine() {
         return store.mine(currentUser()).stream().map(m -> new MyCertificateItem(m.id(), m.code(), m.type(), m.status(), m.courseName(),
@@ -78,9 +78,9 @@ public class CertificateReadService {
     }
 
     /**
-     * Lista de la institución, la más reciente primero. Permiso (403), luego valores (422). {@code q} busca en el código (comparado ya
-     * normalizado, con o sin guiones), el nombre de quien lo recibió y el curso, como impresos. {@code from}/{@code to}: días
-     * {@code yyyy-MM-dd} inclusivos en la zona de la plataforma. {@code page} desde 0; {@code size} hasta {@value #MAX_SIZE}.
+     * The institution's list, most recent first. Permission (403), then values (422). {@code q} searches the code (compared already
+     * normalized, with or without hyphens), the name of whoever received it and the course, as printed. {@code from}/{@code to}: days
+     * {@code yyyy-MM-dd}, inclusive, in the platform zone. {@code page} starts at 0; {@code size} up to {@value #MAX_SIZE}.
      */
     @Transactional(readOnly = true)
     public InstitutionPage list(String q, String status, String courseId, String from, String to, int page, int size) {
@@ -99,7 +99,7 @@ public class CertificateReadService {
                 l.participantName(), l.courseName(), l.issuedAt(), day(l.issuedAt()), l.manual(), l.revokedAt(), day(l.revokedAt()))).toList(), found.total());
     }
 
-    /** URL firmada del PDF para verlo en el navegador; ver las reglas de acceso en la descripción de la clase. */
+    /** Signed URL of the PDF to view it in the browser; see the access rules in the class description. */
     @Transactional(readOnly = true)
     public String pdfUrl(UUID certificateId) {
         UUID me = currentUser();
@@ -142,7 +142,7 @@ public class CertificateReadService {
         }
     }
 
-    /** El inicio del día {@code date} más {@code plusDays} días en la zona de la plataforma; nulo si no hay fecha. */
+    /** The start of the day {@code date} plus {@code plusDays} days in the platform zone; null if there is no date. */
     private Instant startOf(LocalDate date, int plusDays) {
         return date == null ? null : date.plusDays(plusDays).atStartOfDay(zone).toInstant();
     }

@@ -22,11 +22,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * Class: TenantContextFilter
  *
- * Primer paso de cada petición: resuelve la institución por el host (el real, vía {@link TrustedProxyResolver}) y la fija en
- * {@code TenantContext} y en el MDC de los registros; siempre las limpia al terminar. Un host de plataforma fija el contexto de
- * plataforma; un host desconocido (o de una institución no activa) responde 404 {@code TENANT_NOT_FOUND} sin llegar al controlador. No
- * actúa sobre {@code /actuator}, {@code /internal/} ni {@code /api/webhooks/}: los webhooks llegan al host de la API y resuelven la
- * institución por sí mismos. Las lecturas de la verificación pública de certificados también resuelven instituciones suspendidas.
+ * First step of each request: resolves the institution by host (the real one, via {@link TrustedProxyResolver}) and sets it in
+ * {@code TenantContext} and in the log MDC; it always clears them at the end. A platform host sets the platform
+ * context; an unknown host (or one of an inactive institution) answers 404 {@code TENANT_NOT_FOUND} without reaching the controller. It does not
+ * act on {@code /actuator}, {@code /internal/} or {@code /api/webhooks/}: webhooks arrive at the API host and resolve the
+ * institution themselves. Reads of the public certificate verification also resolve suspended institutions.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -35,7 +35,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
     /**
      * Constant: VERIFICATION_PREFIX
      *
-     * Verificación pública de certificados: la única ruta que también resuelve una institución suspendida (spec frente C §10).
+     * Public certificate verification: the only route that also resolves a suspended institution (front C spec §10).
      */
     static final String VERIFICATION_PREFIX = "/api/public/certificates/";
 
@@ -52,8 +52,8 @@ public class TenantContextFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String p = request.getRequestURI();
-        // Los webhooks llegan al host de la API (api.<dominio>), que no es de plataforma ni de institución: resuelven la
-        // institución por sí mismos (Bunny: media_video_tenant) en lugar de por el host.
+        // Webhooks arrive at the API host (api.<domain>), which is neither a platform host nor an institution one: they resolve the
+        // institution themselves (Bunny: media_video_tenant) instead of by host.
         return p.startsWith("/actuator") || p.startsWith("/internal/") || p.startsWith("/api/webhooks/");
     }
 
@@ -84,8 +84,8 @@ public class TenantContextFilter extends OncePerRequestFilter {
     /**
      * Function: isVerification
      *
-     * ¿Es una lectura (GET o HEAD) de la verificación pública? Se mira la ruta tal como llegó (sin decodificar): con trucos de ruta
-     * ({@link PathTricks}) nunca lo es, para que no abra otra ruta de una institución suspendida.
+     * Is it a read (GET or HEAD) of the public verification? The path is examined as it arrived (undecoded): with path tricks
+     * ({@link PathTricks}) it never is, so that it does not open another route of a suspended institution.
      */
     static boolean isVerification(HttpServletRequest request) {
         String method = request.getMethod();

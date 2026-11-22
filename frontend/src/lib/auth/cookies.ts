@@ -1,27 +1,27 @@
 /**
  * File: cookies.ts
  *
- * Nombres y atributos de las cookies de sesión. Importable en cliente (no lee `env()`).
+ * Names and attributes of the session cookies. Importable on the client (does not read `env()`).
  */
 
 /**
  * Constant: COOKIE
  *
- * Nombres de cookie: `av_at` (access), `av_rt` (refresh), `av_kind` (`USER` o `PLATFORM`), `av_locale` (idioma) y `av_sso`
- * (estado del flujo SSO).
+ * Cookie names: `av_at` (access), `av_rt` (refresh), `av_kind` (`USER` or `PLATFORM`), `av_locale` (language) and `av_sso`
+ * (SSO flow state).
  */
 export const COOKIE = { access: 'av_at', refresh: 'av_rt', kind: 'av_kind', locale: 'av_locale', sso: 'av_sso' } as const;
 /**
  * Constant: REFRESH_PATH
  *
- * Path de `av_rt`: solo viaja a `/bff/auth/*`, por eso el proxy no la ve (<proxy>).
+ * Path of `av_rt`: it only travels to `/bff/auth/*`, which is why the proxy does not see it (<proxy>).
  */
 export const REFRESH_PATH = '/bff/auth';
 /**
- * Constants: Cookie SSO
+ * Constants: SSO cookie
  *
- * - SSO_PATH: `av_sso` solo viaja a las rutas del BFF de SSO; sin prefijo __Host- (exige Path=/).
- * - SSO_MAX_AGE: vida de `av_sso` en segundos (600).
+ * - SSO_PATH: `av_sso` only travels to the SSO BFF routes; without the __Host- prefix (which requires Path=/).
+ * - SSO_MAX_AGE: lifetime of `av_sso` in seconds (600).
  */
 export const SSO_PATH = '/bff/sso';
 export const SSO_MAX_AGE = 600;
@@ -29,7 +29,7 @@ export const SSO_MAX_AGE = 600;
 /**
  * Interface: CookieOpts
  *
- * Atributos completos de una cookie lista para serializar (<serializeCookie>).
+ * Complete attributes of a cookie ready to serialize (<serializeCookie>).
  */
 export interface CookieOpts {
   name: string;
@@ -44,21 +44,21 @@ export interface CookieOpts {
 /**
  * Function: cookieOptions
  *
- * Opciones por cookie. `secure` lo decide quien llama (env().COOKIE_SECURE) para que este módulo sea importable en cliente.
+ * Options per cookie. `secure` is decided by the caller (env().COOKIE_SECURE) so that this module is importable on the client.
  *
- * Reglas: `av_rt` es HttpOnly, SameSite=Strict y Path=/bff/auth; `av_sso` es HttpOnly, Lax y Path=/bff/sso; `av_locale` es legible
- * por JavaScript (no HttpOnly), Lax, Path=/; el resto (access y kind) es HttpOnly, Lax, Path=/.
+ * Rules: `av_rt` is HttpOnly, SameSite=Strict and Path=/bff/auth; `av_sso` is HttpOnly, Lax and Path=/bff/sso; `av_locale` is readable
+ * by JavaScript (not HttpOnly), Lax, Path=/; the rest (access and kind) are HttpOnly, Lax, Path=/.
  *
  * Parameters:
  *
- *    name   - Nombre de cookie (<COOKIE>).
- *    value  - Valor.
- *    maxAge - Vida en segundos.
- *    secure - Atributo `Secure`.
+ *    name   - Cookie name (<COOKIE>).
+ *    value  - Value.
+ *    maxAge - Lifetime in seconds.
+ *    secure - `Secure` attribute.
  *
  * Returns:
  *
- *    Los atributos (<CookieOpts>).
+ *    The attributes (<CookieOpts>).
  */
 export function cookieOptions(name: string, value: string, maxAge: number, secure: boolean): CookieOpts {
   switch (name) {
@@ -76,17 +76,17 @@ export function cookieOptions(name: string, value: string, maxAge: number, secur
 /**
  * Function: clearCookieOptions
  *
- * Misma cookie con valor vacío y `maxAge` 0, con el mismo Path que la original (necesario para que el navegador la borre).
+ * The same cookie with an empty value and `maxAge` 0, with the same Path as the original (required for the browser to delete it).
  */
 export function clearCookieOptions(name: string, secure: boolean): CookieOpts {
   return { ...cookieOptions(name, '', 0, secure), maxAge: 0 };
 }
 
 /**
- * Constants: Duraciones
+ * Constants: Durations
  *
- * - THIRTY_DAYS: vida de `av_rt` y de `av_kind` de usuario, en segundos.
- * - ONE_YEAR: un año en segundos.
+ * - THIRTY_DAYS: lifetime of `av_rt` and of the user `av_kind`, in seconds.
+ * - ONE_YEAR: one year in seconds.
  */
 export const THIRTY_DAYS = 30 * 24 * 3600;
 export const ONE_YEAR = 365 * 24 * 3600;

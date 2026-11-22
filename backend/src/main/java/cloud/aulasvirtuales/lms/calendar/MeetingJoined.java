@@ -5,8 +5,8 @@ import java.util.UUID;
 /**
  * Class: MeetingJoined
  *
- * Evento: la persona entró a la reunión en línea de un evento de curso ({@code MeetingService.join}, después de registrar la entrada). Se publica en
- * cada entrada, también al volver a entrar; los eventos de institución (sin curso) no lo publican. Sin transacción envolvente: quien lo
- * escuche abre la suya.
+ * Event: the person joined the online meeting of a course event ({@code MeetingService.join}, after recording the entry). It is published on
+ * every entry, also when re-entering; institution events (without a course) do not publish it. No enclosing transaction: whoever
+ * listens to it opens its own.
  */
 public record MeetingJoined(UUID eventId, UUID courseId, UUID userId) { }

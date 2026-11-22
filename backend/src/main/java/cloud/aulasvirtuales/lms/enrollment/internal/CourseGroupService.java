@@ -29,17 +29,17 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: CourseGroupService
  *
- * Paralelos de un curso: alta, edición y baja, y quién pertenece a cada uno.
+ * Sections (groups) of a course: create, edit and delete them, and who belongs to each one.
  *
- * Un estudiante tiene como mucho un paralelo por curso; un docente (alguna matrícula suya en el curso con rol de arquetipo
- * EDITING_TEACHER o TEACHER) acumula los que haga falta. Cada pertenencia tiene un origen: MANUAL (puesta a mano) o ENROL (la
- * dicta el paralelo de destino de un método de matrícula); la segunda solo cae con su método.
+ * A student has at most one section per course; a teacher (any enrolment of theirs in the course with an EDITING_TEACHER or TEACHER
+ * archetype role) accumulates as many as needed. Every membership has an origin: MANUAL (set by hand) or ENROL (dictated by the target
+ * section of an enrolment method); the latter only goes away together with its method.
  *
  * About:
  *
- *    - Gestionar exige {@code group:manage}, no estar restringido a los propios paralelos y que el curso no sea de solo lectura
+ *    - Managing requires {@code group:manage}, not being restricted to one's own sections, and the course not being read-only
  *      ({@link #requireManage}).
- *    - Resultados de {@link #place}: {@link #ADDED}, {@link #MOVED}, {@link #ALREADY}, {@link #NOT_ENROLLED} y {@link #PROTECTED}.
+ *    - Results of {@link #place}: {@link #ADDED}, {@link #MOVED}, {@link #ALREADY}, {@link #NOT_ENROLLED} and {@link #PROTECTED}.
  */
 @Service
 @Transactional
@@ -51,10 +51,10 @@ public class CourseGroupService {
     public static final String NOT_ENROLLED = "NOT_ENROLLED";
     public static final String PROTECTED = "PROTECTED";
 
-    /** Una pertenencia con la persona y si ejerce de docente (alguna matrícula suya en el curso con rol docente, de cualquier estado). */
+    /** A membership with the person and whether they act as a teacher (any enrolment of theirs in the course with a teaching role, in any state). */
     public record Member(UserAccount user, boolean teaching, CourseGroupMember.Source source) { }
     public record MemberResult(UUID userId, String outcome) { }
-    /** Personas con matrícula vigente del paralelo, por rol. */
+    /** People with a current enrolment in the section, by role. */
     public record Counts(int students, int teachers) { public static final Counts ZERO = new Counts(0, 0); }
 
     private final CourseGroupRepository groups;
@@ -80,10 +80,10 @@ public class CourseGroupService {
         this.courseGroups = queries;
     }
 
-    /** Un paralelo con sus recuentos. */
+    /** A section with its counts. */
     public record Listed(CourseGroup group, Counts counts) { }
 
-    /** Paralelos que ve quien llama, cada uno con sus recuentos (los ajenos a un restringido ni aparecen ni se cuentan). */
+    /** Sections the caller sees, each with its counts (those outside a restricted caller's own neither show up nor are counted). */
     @Transactional(readOnly = true)
     public List<Listed> listWithCounts(UUID courseId) {
         List<CourseGroup> all = list(courseId);
@@ -99,10 +99,10 @@ public class CourseGroupService {
         UUID me = AuthenticatedPrincipal.current().userId();
         if (!queries.isRestricted(me, c)) return all;
         Set<UUID> mine = courseGroups.groupsOf(me, courseId).stream().map(GroupRef::id).collect(Collectors.toSet());
-        return all.stream().filter(g -> mine.contains(g.getId())).toList();      // los demás se omiten, no se ponen a cero
+        return all.stream().filter(g -> mine.contains(g.getId())).toList();      // the others are omitted, not zeroed out
     }
 
-    /** Paralelos de quien llama. Con matrícula vigente o con {@code enrol:view}; si no, 404 (el curso no existe para esa persona). */
+    /** Caller's sections. With a current enrolment or with {@code enrol:view}; otherwise 404 (the course does not exist for that person). */
     @Transactional(readOnly = true)
     public List<GroupRef> mine(UUID courseId) {
         CourseView c = courses.require(courseId);
@@ -143,19 +143,19 @@ public class CourseGroupService {
         return groups.saveAndFlush(g);
     }
 
-    /** Borra el paralelo; sus pertenencias caen en cascada, los métodos de matrícula que lo apuntaban quedan sin paralelo y el curso se reconcilia. */
+    /** Deletes the section; its memberships cascade, enrolment methods that pointed to it are left without a section, and the course is reconciled. */
     public void delete(UUID courseId, UUID groupId) {
         CourseView c = courses.require(courseId);
         requireManage(c);
         c.requireWritable();
         groups.delete(find(courseId, groupId));
         groups.flush();
-        reconcileTargets(courseId);      // quien tenía este destino pasa al del siguiente método con destino, si lo hay
+        reconcileTargets(courseId);      // whoever had this target moves to that of the next method with a target, if any
     }
 
-    // ================================================================== pertenencia
+    // ================================================================== membership
 
-    /** Personas del paralelo. Una sola consulta de usuarios y una de matrículas para toda la lista. */
+    /** People in the section. A single users query and a single enrolments query for the whole list. */
     @Transactional(readOnly = true)
     public List<Member> members(UUID courseId, UUID groupId) {
         CourseView c = courses.require(courseId);
@@ -172,7 +172,7 @@ public class CourseGroupService {
                 .toList();
     }
 
-    /** Estudiantes y docentes vigentes de cada paralelo del curso (los suspendidos conservan la fila pero no cuentan). */
+    /** Current students and teachers of each section of the course (suspended ones keep the row but do not count). */
     @Transactional(readOnly = true)
     Map<UUID, Counts> counts(UUID courseId) {
         CourseView c = courses.require(courseId);
@@ -193,8 +193,8 @@ public class CourseGroupService {
     /**
      * Function: addMembers
      *
-     * Pone a las personas en el paralelo. Un estudiante se mueve desde su paralelo anterior; un docente acumula. Exige permiso de
-     * gestionar paralelos y curso escribible.
+     * Puts the people in the section. A student is moved from their previous section; a teacher accumulates. Requires permission to
+     * manage sections and a writable course.
      */
     public List<MemberResult> addMembers(UUID courseId, UUID groupId, Collection<UUID> userIds) {
         CourseView c = courses.require(courseId);
@@ -206,18 +206,19 @@ public class CourseGroupService {
     /**
      * Function: place
      *
-     * Como {@link #addMembers} sin la guarda: la matrícula ya la aplicó ({@link #requirePlacement}) antes de escribir nada.
+     * Like {@link #addMembers} without the guard: enrolment already applied it ({@link #requirePlacement}) before writing anything.
      *
      * Parameters:
      *
-     *    courseId - Curso.
-     *    groupId  - Paralelo destino (debe ser del curso).
+     *    courseId - Course.
+     *    groupId  - Target section (must belong to the course).
+     *    userIds  - People to place.
      *    userIds  - Personas a poner.
      *
      * Returns:
      *
-     *    Un resultado por persona: ADDED, MOVED, ALREADY, NOT_ENROLLED o PROTECTED (un estudiante con una pertenencia ENROL en otro
-     *    paralelo no se mueve).
+     *    One result per person: ADDED, MOVED, ALREADY, NOT_ENROLLED or PROTECTED (a student with an ENROL membership in another section
+     *    is not moved).
      */
     List<MemberResult> place(UUID courseId, UUID groupId, Collection<UUID> userIds) {
         find(courseId, groupId);
@@ -253,7 +254,7 @@ public class CourseGroupService {
     /**
      * Function: removeMember
      *
-     * Quita una pertenencia puesta a mano; la que viene de un método de matrícula solo cae con él ({@code GROUP_MEMBERSHIP_PROTECTED}).
+     * Removes a manually set membership; one that comes from an enrolment method only goes away with it ({@code GROUP_MEMBERSHIP_PROTECTED}).
      */
     public void removeMember(UUID courseId, UUID groupId, UUID userId) {
         CourseView c = courses.require(courseId);
@@ -267,7 +268,7 @@ public class CourseGroupService {
     /**
      * Function: clearMemberships
      *
-     * Quita todas las pertenencias de la persona en el curso (sin guarda, como {@link #place}); 409 si alguna viene de un método.
+     * Removes all of the person's memberships in the course (without the guard, like {@link #place}); 409 if any comes from a method.
      */
     void clearMemberships(UUID courseId, UUID userId) {
         List<CourseGroupMember> rows = members.findByCourseIdAndUserIdIn(courseId, List.of(userId));
@@ -282,13 +283,13 @@ public class CourseGroupService {
         members.flush();
     }
 
-    /** Quien escribe paralelos al matricular necesita lo mismo que para añadir a mano: {@code group:manage} sin restricción. */
+    /** Whoever writes sections when enrolling needs the same as to add by hand: {@code group:manage} without restriction. */
     void requirePlacement(UUID courseId) { requireManage(courses.require(courseId)); }
 
     /**
      * Class: Lookup
      *
-     * Los paralelos del curso, cargados una vez para resolver por {@code id_number} y, si no, por nombre sin distinguir mayúsculas.
+     * The course's sections, loaded once to resolve by {@code id_number} and, failing that, by case-insensitive name.
      */
     record Lookup(Map<String, UUID> byIdNumber, Map<String, UUID> byName) {
         Optional<UUID> find(String value) {
@@ -311,9 +312,9 @@ public class CourseGroupService {
     /**
      * Function: wouldBeProtected
      *
-     * Indica si chocaría poner a esta persona en el paralelo. Mismo criterio que {@link #addOne}: un estudiante con una pertenencia ENROL
-     * en otro paralelo no se mueve. Se evalúa con el rol que tendrá su matrícula manual ({@code manualMethodId} con {@code incomingRole}),
-     * para anticiparlo sin escribir (vista previa, e importación fila a fila).
+     * Tells whether placing this person in the section would collide. Same criterion as {@link #addOne}: a student with an ENROL membership
+     * in another section is not moved. It is evaluated with the role their manual enrolment will have ({@code manualMethodId} with
+     * {@code incomingRole}), to anticipate it without writing (preview, and row-by-row import).
      */
     boolean wouldBeProtected(UUID courseId, UUID groupId, UUID userId, UUID manualMethodId, String incomingRole) {
         List<CourseGroupMember> current = members.findByCourseIdAndUserIdIn(courseId, List.of(userId));
@@ -328,9 +329,9 @@ public class CourseGroupService {
     /**
      * Function: onEnrollmentsRemoved
      *
-     * Llamado por la matrícula tras borrar filas (y volcarlas): quien ya no tiene ninguna matrícula en el curso pierde sus pertenencias;
-     * quien conserva otra (por ejemplo manual y por cohorte) mantiene su paralelo, salvo que el de un método con destino cambie ahora de
-     * manos ({@link #reconcileTargets(UUID, Collection)}).
+     * Called by enrolment after deleting rows (and flushing them): whoever no longer has any enrolment in the course loses their memberships;
+     * whoever keeps another one (for example manual and by cohort) keeps their section, unless that of a method with a target now changes
+     * hands ({@link #reconcileTargets(UUID, Collection)}).
      */
     void onEnrollmentsRemoved(UUID courseId, Collection<UUID> userIds) {
         if (userIds.isEmpty()) return;
@@ -343,16 +344,16 @@ public class CourseGroupService {
         if (!still.isEmpty()) reconcileTargets(courseId, still);
     }
 
-    // ================================================================== paralelo de destino de los métodos
+    // ================================================================== target section of the methods
 
-    /** El paralelo de destino de un método debe ser de su mismo curso; si no, 422. */
+    /** A method's target section must belong to the same course; otherwise 422. */
     void requireTarget(UUID courseId, UUID groupId) {
         if (groups.findByIdAndCourseId(groupId, courseId).isEmpty()) throw new DomainException(ErrorCode.VALIDATION);
     }
 
     void reconcileTargets(UUID courseId, UUID userId) { reconcileTargets(courseId, List.of(userId)); }
 
-    /** Como {@link #reconcileTargets(UUID)}, solo para esas personas: carga todo en bloque, sin consultas por persona. */
+    /** Like {@link #reconcileTargets(UUID)}, only for those people: loads everything in bulk, no per-person queries. */
     void reconcileTargets(UUID courseId, Collection<UUID> userIds) {
         List<UUID> ids = userIds.stream().distinct().toList();
         if (!ids.isEmpty()) reconcile(courseId, ids);
@@ -361,8 +362,8 @@ public class CourseGroupService {
     /**
      * Function: reconcileTargets
      *
-     * Deja la pertenencia ENROL de todas las personas del curso como dicta {@link #reconcile}. Un curso de solo lectura no se toca: la
-     * reparación periódica lo salta hasta que se reabra su periodo (las escrituras de usuario que llegan aquí ya respondieron 409 antes).
+     * Leaves the ENROL membership of everyone in the course as {@link #reconcile} dictates. A read-only course is not touched: the periodic
+     * repair skips it until its period is reopened (user writes that get here already answered 409 earlier).
      */
     void reconcileTargets(UUID courseId) {
         if (courses.isReadOnly(courseId)) return;
@@ -372,19 +373,19 @@ public class CourseGroupService {
     /**
      * Function: reconcile
      *
-     * Única regla de la pertenencia ENROL. Entre las matrículas de la persona cuyo método tiene paralelo de destino manda la del método de
-     * menor {@code sort_order} (a igualdad, el más antiguo): la persona queda con una sola pertenencia ENROL, a ese paralelo y con ese
-     * método como origen.
+     * The one rule of ENROL membership. Among the person's enrolments whose method has a target section, the method with the lowest
+     * {@code sort_order} wins (on a tie, the oldest): the person ends up with a single ENROL membership, in that section and with that
+     * method as origin.
      *
-     * Un estudiante no conserva otra pertenencia (tampoco una MANUAL); un docente conserva las manuales que no choquen con la del método.
-     * Si ninguna matrícula suya tiene destino, no queda ENROL; y quien no es docente y queda con varias pertenencias manuales (era docente
-     * de varios paralelos y ya no lo es) conserva solo la más antigua. Una matrícula suspendida cuenta: suspender no saca a nadie de su
-     * paralelo.
+     * A student keeps no other membership (not even a MANUAL one); a teacher keeps the manual ones that do not clash with the method's.
+     * If none of their enrolments has a target, no ENROL membership remains; and someone who is not a teacher and is left with several manual
+     * memberships (was a teacher of several sections and no longer is) keeps only the oldest. A suspended enrolment counts: suspending
+     * does not take anyone out of their section.
      *
      * Parameters:
      *
-     *    courseId - Curso a reconciliar.
-     *    userIds  - Las personas a reconciliar, o {@code null} para todas las del curso.
+     *    courseId - Course to reconcile.
+     *    userIds  - The people to reconcile, or {@code null} for everyone in the course.
      */
     private void reconcile(UUID courseId, Collection<UUID> userIds) {
         List<EnrolMethod> ordered = methods.findByCourseIdOrderBySortOrderAscCreatedAtAsc(courseId);
@@ -405,7 +406,7 @@ public class CourseGroupService {
 
         List<CourseGroupMember> toDelete = new ArrayList<>();
         List<CourseGroupMember> toAdd = new ArrayList<>();
-        Map<UUID, List<CourseGroupMember>> manualOnly = new LinkedHashMap<>();      // sin destino: las manuales que le quedan
+        Map<UUID, List<CourseGroupMember>> manualOnly = new LinkedHashMap<>();      // no target: the manual ones they are left with
         for (UUID userId : people) {
             List<Enrollment> mine = enrolByUser.getOrDefault(userId, List.of());
             EnrolMethod winner = mine.stream().map(e -> targeted.get(e.getMethodId())).filter(Objects::nonNull)
@@ -432,7 +433,7 @@ public class CourseGroupService {
         keepOneUnlessTeaching(courseId, manualOnly, toDelete);
         if (!toDelete.isEmpty()) {
             members.deleteAll(toDelete);
-            members.flush();     // antes de insertar: puede reponerse la misma pareja (paralelo, persona) con otro origen
+            members.flush();     // before inserting: the same (section, person) pair may be put back with another origin
         }
         if (!toAdd.isEmpty()) {
             members.saveAll(toAdd);
@@ -441,8 +442,8 @@ public class CourseGroupService {
     }
 
     /**
-     * De quienes tienen varias pertenencias manuales y ningún método con destino, quien no es docente (ninguna matrícula con rol docente,
-     * de cualquier estado) se queda con la más antigua. Una sola consulta de matrículas, solo para esas personas.
+     * Of those with several manual memberships and no method with a target, whoever is not a teacher (no enrolment with a teaching role,
+     * in any state) keeps the oldest. A single enrolments query, only for those people.
      */
     private void keepOneUnlessTeaching(UUID courseId, Map<UUID, List<CourseGroupMember>> several, List<CourseGroupMember> toDelete) {
         if (several.isEmpty()) return;
@@ -461,7 +462,7 @@ public class CourseGroupService {
 
     private static List<Enrollment> effective(List<Enrollment> all) { return all.stream().filter(Enrollment::isEffective).toList(); }
 
-    /** Quienes tienen alguna de las matrículas dadas con rol docente. */
+    /** Those who have any of the given enrolments with a teaching role. */
     private Set<UUID> teachingUsers(List<Enrollment> rows) {
         Set<String> roles = teacherRoles();
         return rows.stream().filter(e -> roles.contains(e.getRoleCode())).map(Enrollment::getUserId).collect(Collectors.toSet());
@@ -486,7 +487,7 @@ public class CourseGroupService {
     /**
      * Function: setMode
      *
-     * Cambia el modo de paralelos del curso (NONE, VISIBLE o SEPARATE), con la misma guarda que el resto de escrituras de paralelos.
+     * Changes the course's section mode (NONE, VISIBLE or SEPARATE), with the same guard as the rest of the section writes.
      */
     public String setMode(UUID courseId, String mode) {
         CourseView c = courses.require(courseId);
@@ -499,7 +500,7 @@ public class CourseGroupService {
     /**
      * Function: requireManage
      *
-     * Gestionar paralelos exige {@code group:manage} y no estar restringido: quien lo está no puede levantarse la restricción.
+     * Managing sections requires {@code group:manage} and not being restricted: someone who is restricted cannot lift their own restriction.
      */
     private void requireManage(CourseView c) {
         require(Capabilities.GROUP_MANAGE, c);
@@ -509,7 +510,7 @@ public class CourseGroupService {
     /**
      * Class: Access
      *
-     * Si esta persona puede gestionar paralelos en el curso, y si su vista está limitada a los suyos.
+     * Whether this person can manage sections in the course, and whether their view is limited to their own.
      */
     public record Access(boolean canManage, boolean restricted) { }
 

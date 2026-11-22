@@ -37,12 +37,12 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: ProgressService
  *
- * Progreso del estudiante por ítem (spec 2026-10-13). Solo acumula quien está matriculado y no edita el curso ({@link #learner}); los
- * ítems PAGE y los no vivos no cuentan. Implementa {@link ProgressRecorder}.
+ * Student progress per item (spec 2026-10-13). Only someone who is enrolled and does not edit the course accumulates ({@link #learner});
+ * PAGE items and non-live ones do not count. Implements {@link ProgressRecorder}.
  *
- * Un ítem se completa de tres formas, que se anotan en la fila ({@code completed_by}): {@code "AUTO"} al alcanzar el umbral de
- * reproducción, {@code "MANUAL"} cuando el estudiante lo marca, y {@code "AUTO"} por participar en una actividad. Al pasar de no
- * completado a completado se publica {@code ItemCompleted} en la misma transacción (los oyentes son síncronos).
+ * An item is completed in three ways, which are recorded on the row ({@code completed_by}): {@code "AUTO"} on reaching the playback
+ * threshold, {@code "MANUAL"} when the student marks it, and {@code "AUTO"} for participating in an activity. On going from not
+ * completed to completed, {@code ItemCompleted} is published in the same transaction (the listeners are synchronous).
  */
 @Service
 public class ProgressService implements ProgressRecorder {
@@ -73,30 +73,30 @@ public class ProgressService implements ProgressRecorder {
         this.events = events;
     }
 
-    // ------------------------------------------------------------------ escritura
+    // ------------------------------------------------------------------ writes
 
     /**
      * Function: beat
      *
-     * Latido de reproducción de un vídeo: suma los segundos vistos con las reglas de {@link ProgressPolicy} (nunca más que lo plausible
-     * según el tiempo real transcurrido), guarda la posición y completa el ítem si se alcanza el umbral y se conoce la duración. La fila
-     * del estudiante se bloquea mientras se decide, así que la transición a completado ocurre una sola vez.
+     * Playback heartbeat of a video: adds the seconds watched with the rules of {@link ProgressPolicy} (never more than what is plausible
+     * given the real time elapsed), stores the position and completes the item if the threshold is reached and the duration is known.
+     * The student's row is locked while this is decided, so the transition to completed happens only once.
      *
      * Parameters:
      *
-     *    courseId     - Curso del ítem.
-     *    itemId       - Ítem de vídeo.
-     *    deltaSeconds - Segundos que dice haber visto el reproductor desde el latido anterior (se recorta).
-     *    position     - Posición actual de reproducción en segundos (se acota a la duración si se conoce).
-     *    duration     - Duración que informa el reproductor; solo vale si ni el vídeo ni la fila la conocen (1..86 400).
+     *    courseId     - Course of the item.
+     *    itemId       - Video item.
+     *    deltaSeconds - Seconds the player says it has played since the previous heartbeat (it is clamped).
+     *    position     - Current playback position in seconds (clamped to the duration if known).
+     *    duration     - Duration reported by the player; only used if neither the video nor the row knows it (1..86 400).
      *
      * Returns:
      *
-     *    El estado del ítem para la persona.
+     *    The item's state for the person.
      *
      * Throws:
      *
-     *    DomainException con {@code FORBIDDEN} si no es estudiante matriculado o edita el curso; {@code NOT_FOUND} si el ítem no está vivo.
+     *    DomainException with {@code FORBIDDEN} if not an enrolled student or if they edit the course; {@code NOT_FOUND} if the item is not live.
      */
     @Transactional
     public ItemState beat(UUID courseId, UUID itemId, int deltaSeconds, int position, Integer duration) {
@@ -111,14 +111,14 @@ public class ProgressService implements ProgressRecorder {
         boolean done = row.completedAt() == null && known != null && ProgressPolicy.reachesThreshold(watched, known);
         int pos = ProgressPolicy.clampPosition(position, known);
         store.save(me, itemId, watched, pos, known, done ? now : null, done ? "AUTO" : null, now);
-        if (done) completed(courseId, itemId, me);   // la fila está bloqueada: «done» ya es la transición
+        if (done) completed(courseId, itemId, me);   // the row is locked: "done" already is the transition
         return new ItemState(itemId, row.completedAt() != null || done, pos);
     }
 
     /**
      * Function: complete
      *
-     * El estudiante marca el ítem como completado a mano ({@code "MANUAL"}); si ya lo estaba no vuelve a publicar el evento.
+     * The student marks the item as completed by hand ({@code "MANUAL"}); if it already was, the event is not published again.
      */
     @Transactional
     public ItemState complete(UUID courseId, UUID itemId) {
@@ -132,7 +132,7 @@ public class ProgressService implements ProgressRecorder {
     /**
      * Function: uncomplete
      *
-     * El estudiante desmarca el ítem como completado.
+     * The student unmarks the item as completed.
      */
     @Transactional
     public ItemState uncomplete(UUID courseId, UUID itemId) {
@@ -146,8 +146,8 @@ public class ProgressService implements ProgressRecorder {
     /**
      * Function: activityParticipated
      *
-     * Un mensaje en el espacio de una actividad (ítem FORUM), o la entrega de una tarea, completa ese ítem para quien participó
-     * ({@code "AUTO"}). Idempotente.
+     * A message in an activity's space (FORUM item), or the submission of an assignment, completes that item for whoever participated
+     * ({@code "AUTO"}). Idempotent.
      */
     @Override
     @Transactional
@@ -156,18 +156,18 @@ public class ProgressService implements ProgressRecorder {
         if (store.markCompleted(userId, itemId, Instant.now(), "AUTO")) completed(courseId, itemId, userId);
     }
 
-    /** Solo al pasar de no completado a completado, en la transacción del acto (los oyentes son síncronos). */
+    /** Only on going from not completed to completed, in the act's transaction (the listeners are synchronous). */
     private void completed(UUID courseId, UUID itemId, UUID userId) {
         events.publishEvent(new ItemCompleted(courseId, itemId, userId));
     }
 
-    // ------------------------------------------------------------------ lectura
+    // ------------------------------------------------------------------ reads
 
     /**
      * Function: mine
      *
-     * Progreso de la persona autenticada en el curso: total, por sección y por ítem. Si quien llama edita el curso o no está matriculado
-     * devuelve {@code tracked = false} con el total en cero sobre los ítems vivos y sin detalle.
+     * Progress of the authenticated person in the course: total, per section and per item. If the caller edits the course or is not
+     * enrolled it returns {@code tracked = false} with the total at zero over the live items and no detail.
      */
     @Transactional(readOnly = true)
     public CourseProgress mine(UUID courseId) {
@@ -196,9 +196,9 @@ public class ProgressService implements ProgressRecorder {
     /**
      * Function: participants
      *
-     * Porcentaje de avance por estudiante. Exige {@code enrol:view}. Solo se responde por los {@code userIds} pedidos (máx.
-     * {@link #MAX_PARTICIPANTS}, si no {@code VALIDATION}) que sean estudiantes que quien mira puede ver ({@code CourseGroups.visibleStudentIds});
-     * el resto se omite sin revelar nada. Cuenta solo ítems vivos.
+     * Progress percentage per student. Requires {@code enrol:view}. It only answers for the requested {@code userIds} (max.
+     * {@link #MAX_PARTICIPANTS}, otherwise {@code VALIDATION}) that are students the viewer can see
+     * ({@code CourseGroups.visibleStudentIds}); the rest are omitted without revealing anything. It counts only live items.
      */
     @Transactional(readOnly = true)
     public List<ParticipantProgress> participants(UUID courseId, Collection<UUID> userIds) {
@@ -220,14 +220,14 @@ public class ProgressService implements ProgressRecorder {
         return out;
     }
 
-    // ------------------------------------------------------------------ apoyo
+    // ------------------------------------------------------------------ support
 
     private record Live(CourseSection section, CourseItem item) { }
 
     /**
      * Function: liveItems
      *
-     * Ítems vivos (publicados y con su sección viva) en orden de curso; las páginas de la fase 3 no cuentan.
+     * Live items (published and with a live section) in course order; the phase 3 pages do not count.
      */
     private List<Live> liveItems(UUID courseId) {
         Instant now = Instant.now();
@@ -244,7 +244,7 @@ public class ProgressService implements ProgressRecorder {
     /**
      * Function: learner
      *
-     * Persona matriculada que no edita el curso; si no, 403 (un curso oculto o ajeno ya responde 404/403 en {@code requireView}).
+     * Enrolled person who does not edit the course; otherwise 403 (a hidden or foreign course already answers 404/403 in {@code requireView}).
      */
     private UUID learner(UUID courseId) {
         CourseView c = access.requireView(courseId);
@@ -265,8 +265,8 @@ public class ProgressService implements ProgressRecorder {
     /**
      * Function: knownDuration
      *
-     * Duración conocida del ítem: la del vídeo (acotada a {@code MAX_DURATION_SECONDS}); si falta, la ya guardada; si falta, la que manda
-     * el reproductor (1..86 400); si no hay ninguna, {@code null}.
+     * Known duration of the item: the video's (clamped to {@code MAX_DURATION_SECONDS}); if missing, the one already stored; if missing,
+     * the one the player sends (1..86 400); if there is none, {@code null}.
      */
     private Integer knownDuration(CourseItem item, ItemProgressStore.Row row, Integer sent) {
         if (item.getVideoId() != null) {

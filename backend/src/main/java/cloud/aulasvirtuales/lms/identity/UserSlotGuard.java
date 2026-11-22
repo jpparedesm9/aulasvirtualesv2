@@ -5,8 +5,8 @@ import java.util.OptionalInt;
 /**
  * Interface: UserSlotGuard
  *
- * Puerta previa a dar de alta (o reactivar) una cuenta en la institución del contexto. La implementa el módulo de cobros (tope de
- * usuarios del plan); sin implementación no hay tope. Debe llamarse dentro de la transacción del alta.
+ * Gate before signing up (or reactivating) an account at the context's institution. It is implemented by the payments module (plan
+ * user cap); with no implementation there is no cap. It must be called inside the sign-up transaction.
  */
 public interface UserSlotGuard {
     /**
@@ -14,20 +14,20 @@ public interface UserSlotGuard {
      *
      * Throws:
      *
-     *    DomainException con {@code PLAN_LIMIT_REACHED} si no cabe un usuario más.
+     *    DomainException with {@code PLAN_LIMIT_REACHED} if one more user does not fit.
      */
     void requireSlot();
 
     /**
      * Function: freeSeats
      *
-     * Cupos libres ahora mismo: vacío si el plan no tiene tope (o la imposición está desactivada); si no, {@code max(0, tope - usados)}
-     * con el mismo recuento sin caché que {@link #requireSlot()} (usuarios activos del mes, ADR-0101). Es solo lectura: no toma el
-     * candado de cupos, así que es una vista orientativa (la comprobación que manda sigue siendo {@code requireSlot} al crear).
+     * Seats free right now: empty if the plan has no cap (or enforcement is turned off); otherwise {@code max(0, cap - used)}
+     * with the same uncached count as {@link #requireSlot()} (monthly active users, ADR-0101). It is read-only: it does not take the
+     * seat lock, so it is an indicative view (the check that rules is still {@code requireSlot} on creation).
      *
      * Returns:
      *
-     *    Los cupos libres, o vacío si no hay tope.
+     *    The free seats, or empty if there is no cap.
      */
     OptionalInt freeSeats();
 }

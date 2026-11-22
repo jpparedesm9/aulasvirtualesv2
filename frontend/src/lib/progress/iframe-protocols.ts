@@ -1,14 +1,14 @@
 /**
  * File: progress/iframe-protocols.ts
  *
- * Interpretación de los mensajes `postMessage` de los reproductores en iframe (YouTube, Bunny y el servicio de vídeo propio) como señales
- * de reproducción normalizadas.
+ * Interpretation of the `postMessage` messages from iframe players (YouTube, Bunny and the in-house video service) as normalized playback
+ * signals.
  */
 
 /**
  * Type: PlayerSignal
  *
- * Señal de reproducción normalizada que consume <ProgressTracker>.
+ * Normalized playback signal consumed by <ProgressTracker>.
  */
 export type PlayerSignal = { type: 'tick'; time: number; duration?: number } | { type: 'stop'; time?: number };
 
@@ -17,7 +17,7 @@ export const YOUTUBE_ORIGIN = 'https://www.youtube-nocookie.com';
 /**
  * Function: youtubeEmbedUrl
  *
- * YouTube solo emite eventos por `postMessage` si el embed se carga con `enablejsapi=1`.
+ * YouTube only emits events via `postMessage` if the embed is loaded with `enablejsapi=1`.
  */
 export function youtubeEmbedUrl(src: string): string {
   try {
@@ -41,8 +41,8 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 /**
  * Function: parseYouTubeMessage
  *
- * Señal de un mensaje de YouTube, o `null`. Solo se acepta del origen <YOUTUBE_ORIGIN>; un `infoDelivery` cuenta mientras reproduce
- * (`playerState` ausente o 1) y los cambios de estado 0 (fin) y 2 (pausa) paran.
+ * Signal from a YouTube message, or `null`. Only accepted from the <YOUTUBE_ORIGIN> origin; an `infoDelivery` counts while playing
+ * (`playerState` absent or 1) and state changes 0 (end) and 2 (pause) stop.
  */
 export function parseYouTubeMessage(raw: unknown, origin: string): PlayerSignal | null {
   if (origin !== YOUTUBE_ORIGIN) return null;
@@ -51,7 +51,7 @@ export function parseYouTubeMessage(raw: unknown, origin: string): PlayerSignal 
   if (m.event === 'infoDelivery' && m.info && typeof m.info === 'object') {
     const info = m.info as Record<string, unknown>;
     const time = num(info.currentTime);
-    // Solo mientras reproduce; YouTube puede omitir playerState en el infoDelivery periódico (no se rechaza), pero uno explícito ≠ 1 sí.
+    // Only while playing; YouTube may omit playerState in the periodic infoDelivery (it is not rejected), but an explicit one ≠ 1 is.
     if (time === undefined || (info.playerState !== undefined && info.playerState !== 1)) return null;
     return { type: 'tick', time, duration: num(info.duration) };
   }
@@ -65,7 +65,7 @@ export const bunnyListenMessages = () => ['timeupdate', 'pause', 'ended']
 /**
  * Function: parseBunnyMessage
  *
- * Señal de un mensaje de Bunny (protocolo player.js): `timeupdate` avanza; `pause` y `ended` paran.
+ * Signal from a Bunny message (player.js protocol): `timeupdate` advances; `pause` and `ended` stop.
  */
 export function parseBunnyMessage(raw: unknown): PlayerSignal | null {
   const m = json(raw);
@@ -82,15 +82,15 @@ export function parseBunnyMessage(raw: unknown): PlayerSignal | null {
 /**
  * Type: VideoServiceSignal
  *
- * Señales del reproductor del servicio de vídeo: las de progreso más la caducidad del token y los fallos.
+ * Signals from the video-service player: the progress ones plus token expiry and failures.
  */
 export type VideoServiceSignal = PlayerSignal | { type: 'tokenexpired'; time: number } | { type: 'error'; code: string };
 
 /**
  * Function: parseVideoServiceMessage
  *
- * Eventos del iframe del servicio de vídeo (`{source:'vp-player', name, detail}`, spec §2.6). Solo se aceptan si vienen del origen de
- * entrega (`playerOrigin`) y con `source === 'vp-player'`; no hay mensaje de suscripción. `ready`, `play` y el resto se ignoran.
+ * Events from the video-service iframe (`{source:'vp-player', name, detail}`, spec §2.6). Only accepted if they come from the delivery
+ * origin (`playerOrigin`) and with `source === 'vp-player'`; there is no subscription message. `ready`, `play` and the rest are ignored.
  */
 export function parseVideoServiceMessage(raw: unknown, origin: string, playerOrigin: string | null | undefined): VideoServiceSignal | null {
   if (!playerOrigin || origin !== playerOrigin) return null;

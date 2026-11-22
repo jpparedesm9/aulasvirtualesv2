@@ -48,25 +48,25 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: IssuanceService
  *
- * Emitir, regenerar y revocar certificados (spec frente C §6). Cada emisión: plantilla del curso (lee sus imágenes) → datos actuales →
- * PDF → {@link Assets#store} (archivo privado, su fila se confirma aparte) → fila del certificado y aviso en una transacción propia y
- * corta. Si la fila no llega a insertarse, el PDF guardado se borra antes de propagar el error (Ruling 3): no queda ni fila ni archivo.
- * Un código que ya existe (aquí o en otra institución) no aborta nada: se reintenta con otro, hasta {@value #MAX_CODE_ATTEMPTS} veces.
+ * Issue, regenerate and revoke certificates (spec front C §6). Each issuance: the course's template (reads its images) → current data →
+ * PDF → {@link Assets#store} (private file, its row is confirmed separately) → certificate row and notice in its own short
+ * transaction. If the row never gets inserted, the stored PDF is deleted before the error propagates (Ruling 3): neither row nor file remains.
+ * A code that already exists (here or in another institution) aborts nothing: it is retried with another, up to {@value #MAX_CODE_ATTEMPTS} times.
  *
- * {@link #issue}, {@link #regenerate} y {@link #revoke} no comprueban permisos (los usan también los trabajos, sin usuario); los
- * métodos {@code …ByHand} y las órdenes en bloque son los de la API: {@code certificate:issue} en el curso y, para un docente
- * restringido, solo sus estudiantes ({@link CourseGroups#visibleStudents}, Ruling 14); revocar pide {@code certificate:manage}.
- * Ninguno mira el periodo cerrado (spec §10).
+ * {@link #issue}, {@link #regenerate} and {@link #revoke} do not check permissions (the jobs, which have no user, use them too); the
+ * {@code …ByHand} methods and the bulk orders are the API's: {@code certificate:issue} on the course and, for a restricted
+ * teacher, only their students ({@link CourseGroups#visibleStudents}, Ruling 14); revoking requires {@code certificate:manage}.
+ * None of them looks at the closed period (spec §10).
  */
 @Service
 public class IssuanceService {
 
     static final int MAX_CODE_ATTEMPTS = 5;
     static final int MAX_TEXT = 500;
-    /** Como mucho estas personas elegidas en una orden en bloque. */
+    /** At most this many chosen people in a bulk order. */
     static final int MAX_ORDER_USERS = 500;
 
-    /** Avance de una orden en bloque: {@code status} PENDING, RUNNING o DONE; {@code total}: personas que abarca. */
+    /** Progress of a bulk order: {@code status} PENDING, RUNNING or DONE; {@code total}: people it covers. */
     public record OrderView(String status, int done, int failed, int total) { }
 
     private static final Logger log = LoggerFactory.getLogger(IssuanceService.class);
@@ -89,7 +89,7 @@ public class IssuanceService {
     private final CertificateEvaluator evaluator;
     private final OrderStore orders;
     private final CertificateRenderer renderer = new CertificateRenderer();
-    /** Transacción propia de cada escritura: un fallo no arrastra a quien llama (p. ej. el trabajo que procesa la cola). */
+    /** Each write has its own transaction: a failure does not drag down the caller (e.g. the job processing the queue). */
     private final TransactionTemplate write;
 
     IssuanceService(TemplateService templates, SnapshotBuilder snapshots, IssuedStore store, CodeGenerator codes, Assets assets,
@@ -119,8 +119,8 @@ public class IssuanceService {
     /**
      * Function: issueByHand
      *
-     * Emisión a mano de una persona, cumpla o no (spec §6.1). Permiso (403), luego que sea estudiante del curso con cualquier estado de
-     * matrícula y que quien emite la vea (404), luego tipo y nota (422), luego que no tenga ya uno vigente de ese tipo (409).
+     * Hand issuance for one person, whether or not they qualify (spec §6.1). Permission (403), then they must be a student of the course in any enrolment
+     * state and visible to the issuer (404), then type and grade (422), then they must not already have a current one of that type (409).
      */
     public IssuedRef issueByHand(UUID courseId, UUID userId, String type, String note) {
         UUID me = currentUser();
@@ -136,9 +136,9 @@ public class IssuanceService {
     /**
      * Function: issue
      *
-     * Emite el certificado y avisa a la persona. No comprueba permisos ni si cumple: quien llama lo hizo. 409
-     * {@code CERTIFICATE_ALREADY_ISSUED} si ya tiene uno vigente de ese tipo en el curso; 404 si el curso o la persona no existen.
-     * {@code actorOrNull} nulo = emisión automática.
+     * Issues the certificate and notifies the person. It checks neither permissions nor whether they qualify: the caller did. 409
+     * {@code CERTIFICATE_ALREADY_ISSUED} if they already have a current one of that type in the course; 404 if the course or the person do not exist.
+     * {@code actorOrNull} null = automatic issuance.
      */
     public IssuedRef issue(UUID courseId, UUID userId, CertificateType type, boolean manual, String note, UUID actorOrNull) {
         if (store.hasValid(courseId, userId, type)) throw new DomainException(ErrorCode.CERTIFICATE_ALREADY_ISSUED);
@@ -174,7 +174,7 @@ public class IssuanceService {
         throw new IllegalStateException("Sin código de certificado libre tras " + MAX_CODE_ATTEMPTS + " intentos");
     }
 
-    /** Regenerar desde la gestión del curso: el certificado tiene que ser de ese curso y de alguien que quien llama ve (si no, 404). */
+    /** Regenerate from course management: the certificate must belong to that course and to someone the caller sees (otherwise, 404). */
     public IssuedRef regenerateByHand(UUID courseId, UUID certificateId) {
         UUID me = currentUser();
         requireIssue(me, courses.require(courseId));
@@ -190,9 +190,10 @@ public class IssuanceService {
     /**
      * Function: regenerate
      *
-     * Rehace el PDF con la plantilla actual del curso y los datos actuales de la persona, con el mismo código y fecha de emisión (spec
-     * §6.3), y la nota con la que se emitió (Ruling 33: un certificado emitido no cambia de nota); borra el PDF anterior (la fila ya, el archivo tras confirmar). No avisa. 409 {@code CERTIFICATE_REVOKED} si está revocado;
-     * 404 si no existe o su curso o su persona ya se borraron (no hay datos actuales con los que rehacerlo).
+     * Rebuilds the PDF with the course's current template and the person's current data, with the same code and issue date (spec
+     * §6.3), and the grade it was issued with (Ruling 33: an issued certificate does not change grade); deletes the previous PDF (the row
+     * right away, the file after confirming). It does not notify. 409 {@code CERTIFICATE_REVOKED} if it is revoked;
+     * 404 if it does not exist or its course or its person were already deleted (there is no current data to rebuild it with).
      */
     public IssuedRef regenerate(UUID certificateId, UUID actor) {
         Issued c = store.find(certificateId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -222,7 +223,7 @@ public class IssuanceService {
         return new IssuedRef(c.id(), c.code(), "VALID", c.issuedAt());
     }
 
-    /** Revocar desde la administración: {@code certificate:manage}, luego motivo (422), luego que exista (404). */
+    /** Revoke from administration: {@code certificate:manage}, then reason (422), then it must exist (404). */
     public void revokeByHand(UUID certificateId, String reason) {
         UUID me = currentUser();
         if (!permissions.has(me, Capabilities.CERTIFICATE_MANAGE)) throw new DomainException(ErrorCode.FORBIDDEN);
@@ -232,8 +233,8 @@ public class IssuanceService {
     /**
      * Function: revoke
      *
-     * Revoca con motivo (1 a {@value #MAX_TEXT} caracteres; si no, 422): conserva el registro, el código y el PDF (spec §6.4). No avisa.
-     * 404 si no existe; 409 {@code CERTIFICATE_REVOKED} si ya lo estaba. Funciona aunque el curso se haya borrado.
+     * Revokes with a reason (1 to {@value #MAX_TEXT} characters; otherwise, 422): keeps the record, the code and the PDF (spec §6.4). It does not notify.
+     * 404 if it does not exist; 409 {@code CERTIFICATE_REVOKED} if it was already revoked. It works even if the course was deleted.
      */
     public void revoke(UUID certificateId, String reason, UUID actor) {
         String trimmed = reason == null ? "" : reason.trim();
@@ -248,11 +249,11 @@ public class IssuanceService {
     /**
      * Function: createOrder
      *
-     * Orden en bloque para el trabajo ({@link CertificateJobs#processOrders}); devuelve su id. Permiso (403), luego valores (422):
-     * {@code kind} {@code ISSUE_QUALIFIED} o {@code REGENERATE}, {@code type} opcional (nulo = los dos), {@code userIds} opcional
-     * (nulo = todo el curso; como mucho {@value #MAX_ORDER_USERS}). Las personas se fijan ahora, entre los estudiantes que quien pide
-     * ve ({@link CourseGroups#visibleStudents}, Ruling 14): para emitir, las que cumplen algún tipo pedido y no tienen ningún
-     * certificado de ese tipo, vigente ni revocado; para regenerar, las que tienen alguno vigente de ese tipo. Sin nadie, nace terminada.
+     * Bulk order for the job ({@link CertificateJobs#processOrders}); returns its id. Permission (403), then values (422):
+     * {@code kind} {@code ISSUE_QUALIFIED} or {@code REGENERATE}, optional {@code type} (null = both), optional {@code userIds}
+     * (null = the whole course; at most {@value #MAX_ORDER_USERS}). The people are fixed now, among the students the requester
+     * sees ({@link CourseGroups#visibleStudents}, Ruling 14): to issue, those who meet some requested type and have no
+     * certificate of that type, current or revoked; to regenerate, those who have a current one of that type. With nobody, it is born finished.
      */
     @Transactional
     public UUID createOrder(UUID courseId, String kind, String type, List<UUID> userIds) {
@@ -271,7 +272,7 @@ public class IssuanceService {
         return id;
     }
 
-    /** Avance de una orden del curso: {@code certificate:issue} (403); de otro curso o inexistente, 404. */
+    /** Progress of a course order: {@code certificate:issue} (403); for another course or a nonexistent one, 404. */
     @Transactional(readOnly = true)
     public OrderView order(UUID courseId, UUID orderId) {
         requireIssue(currentUser(), courses.require(courseId));
@@ -280,7 +281,7 @@ public class IssuanceService {
         return new OrderView(o.status(), o.done(), o.failed(), o.userIds().size());
     }
 
-    /** Quienes cumplen algún tipo (el pedido o los dos) del que no tienen ningún certificado en el curso, vigente ni revocado. */
+    /** Those who meet some type (the requested one or both) for which they have no certificate in the course, current or revoked. */
     private List<UUID> qualifiedWithoutCertificate(UUID courseId, List<UUID> people, CertificateType only) {
         if (people.isEmpty()) return List.of();
         CertificateConfig config = configs.find(courseId).orElseGet(() -> CertificateConfig.disabled(courseId));
@@ -305,7 +306,7 @@ public class IssuanceService {
                 Visibility.PRIVATE, null)).id();
     }
 
-    /** Borra un PDF que no llegó a quedar ligado a un certificado; si falla, solo se registra (no tapa el error original). */
+    /** Deletes a PDF that never ended up linked to a certificate; if it fails, it is only logged (it does not mask the original error). */
     private void discard(UUID pdf) {
         try {
             assets.delete(pdf);
@@ -314,7 +315,7 @@ public class IssuanceService {
         }
     }
 
-    /** Aviso «certificado emitido» con el tipo en el idioma de quien lo recibe y el nombre del curso. */
+    /** «Certificate issued» notice with the type in the recipient's language and the course name. */
     private void notifyIssued(UUID userId, CertificateType type, String courseName, UUID courseId, UUID actor) {
         Locale locale = accounts.findById(userId).map(UserAccount::locale).filter(l -> !l.isBlank()).map(Locale::forLanguageTag)
                 .orElse(DEFAULT_LOCALE);
@@ -328,7 +329,7 @@ public class IssuanceService {
         if (!permissions.has(me, Capabilities.CERTIFICATE_ISSUE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
     }
 
-    /** 404 si no es estudiante del curso (cualquier estado de matrícula) o quien llama, restringido a sus paralelos, no lo ve. */
+    /** 404 if they are not a student of the course (any enrolment state) or the caller, restricted to their parallel groups, does not see them. */
     private void requireVisibleStudent(UUID me, UUID courseId, UUID userId) {
         if (!enrollments.isStudentAnyState(userId, courseId)) throw new DomainException(ErrorCode.NOT_FOUND);
         if (groups.isRestricted(me, courseId) && !groups.visibleStudents(me, courseId, List.of(userId)).contains(userId)) {

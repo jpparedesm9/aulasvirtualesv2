@@ -6,39 +6,40 @@ import java.util.UUID;
 /**
  * Interface: AccountConfirmations
  *
- * Enlace de un solo uso para confirmar el correo de una cuenta PENDING del alta pública (membresías gratuitas, spec cobros B §2).
- * Comparte tabla de tokens con la recuperación de contraseña, pero cada enlace solo sirve para lo suyo.
+ * Single-use link to confirm the email of a PENDING account from public sign-up (free memberships, payments spec B §2).
+ * It shares the token table with password recovery, but each link only works for its own purpose.
  */
 public interface AccountConfirmations {
     /**
      * Function: sendConfirmation
      *
-     * Envía tras el commit, a la cuenta PENDING {@code userId} de la institución del contexto, el correo «confirme su correo» con un
-     * enlace a {@code /unirse/confirmar?token=…} válido {@code ttl}. Invalida los enlaces anteriores. Otra cuenta no recibe nada.
+     * Sends after the commit, to the PENDING account {@code userId} of the context's institution, the «confirm your email» message with
+     * a link to {@code /unirse/confirmar?token=…} valid for {@code ttl}. Invalidates previous links. No other account receives anything.
      *
      * Parameters:
      *
-     *    userId - Cuenta PENDING a confirmar.
-     *    ttl    - Vigencia del enlace.
+     *    userId - PENDING account to confirm.
+     *    ttl    - Link validity.
      */
     void sendConfirmation(UUID userId, Duration ttl);
     /**
      * Function: consumeConfirmation
      *
-     * Consume el enlace dentro de la transacción del llamador y devuelve la cuenta. 401 {@code TOKEN_INVALID} si no existe, caducó, ya se
-     * usó o la cuenta ya no está PENDING (un enlace de recuperación de contraseña nunca confirma); el error deshace el consumo.
+     * Consumes the link inside the caller's transaction and returns the account. 401 {@code TOKEN_INVALID} if it does not exist, has
+     * expired, was already used or the account is no longer PENDING (a password-recovery link never confirms); the error rolls the
+     * consumption back.
      *
      * Parameters:
      *
-     *    rawToken - Token en claro tal como llegó en el enlace.
+     *    rawToken - Token in the clear as it arrived in the link.
      *
      * Returns:
      *
-     *    El identificador de la cuenta confirmada.
+     *    The identifier of the confirmed account.
      *
      * Throws:
      *
-     *    DomainException con {@code TOKEN_INVALID} (401) en los casos descritos arriba.
+     *    DomainException with {@code TOKEN_INVALID} (401) in the cases described above.
      */
     UUID consumeConfirmation(String rawToken);
 }

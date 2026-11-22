@@ -3,14 +3,14 @@ import type { PaymentPurpose } from './types';
 /**
  * File: pagoplux/checkout-url.ts
  *
- * Construcción y validación de las URL de la página de pago `/pagar`: ruta de retorno segura, id de pedido (`intent`) y navegación completa.
+ * Building and validating the URLs of the `/pagar` payment page: safe return path, order id (`intent`) and full navigation.
  */
 
 /**
  * Constant: ALLOWED_RETURN
  *
- * Rutas internas a las que `/pagar` puede volver (parámetro `return`). Coincidencia EXACTA de la ruta, nunca por prefijo: así no hay
- * URL absolutas, `//host`, barras invertidas, `..` ni variantes codificadas que valgan.
+ * Internal routes that `/pagar` may return to (`return` parameter). EXACT route match, never by prefix: this way no
+ * absolute URLs, `//host`, backslashes, `..` or encoded variants are valid.
  */
 export const ALLOWED_RETURN = ['/admin/billing', '/profile/membership', '/unirse/retorno'] as const;
 
@@ -19,16 +19,16 @@ const RETORNO_QUERY = /^sub=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 /**
  * Function: safeReturn
  *
- * La ruta permitida o `/`. La consulta se descarta salvo `/unirse/retorno?sub=<uuid>` (el regreso del alta pública); un fragmento se
- * descarta siempre. `raw` es el valor ya decodificado una vez (el de `searchParams`): un `%2F` restante no coincide con nada.
+ * The allowed route or `/`. The query is discarded except `/unirse/retorno?sub=<uuid>` (the return from the public sign-up); a fragment is
+ * always discarded. `raw` is the value already decoded once (the one from `searchParams`): a remaining `%2F` matches nothing.
  *
  * Parameters:
  *
- *    raw - Valor del parámetro `return`.
+ *    raw - Value of the `return` parameter.
  *
  * Returns:
  *
- *    Una de las rutas de <ALLOWED_RETURN> (con `?sub=<uuid>` solo en `/unirse/retorno`) o `/`.
+ *    One of the <ALLOWED_RETURN> routes (with `?sub=<uuid>` only on `/unirse/retorno`) or `/`.
  */
 export function safeReturn(raw: string | null | undefined): string {
   if (typeof raw !== 'string') return '/';
@@ -44,8 +44,8 @@ export function safeReturn(raw: string | null | undefined): string {
 /**
  * Function: checkoutUrl
  *
- * URL relativa de la página de pago, con la misma forma que la `payUrl` del backend
- * (`/pagar?purpose=MEMBERSHIP&ref=<id>&return=<ruta codificada>`). `returnTo` pasa antes por <safeReturn>.
+ * Relative URL of the payment page, with the same form as the backend's `payUrl`
+ * (`/pagar?purpose=MEMBERSHIP&ref=<id>&return=<encoded route>`). `returnTo` goes through <safeReturn> first.
  */
 export function checkoutUrl(purpose: PaymentPurpose, ref: string, returnTo: string): string {
   return `/pagar?purpose=${purpose}&ref=${encodeURIComponent(ref)}&return=${encodeURIComponent(safeReturn(returnTo))}`;
@@ -56,7 +56,7 @@ const INTENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 /**
  * Function: isIntentId
  *
- * Un id de pedido de pago con forma de UUID: lo único que `/pagar` admite en su parámetro `intent`.
+ * A payment order id in UUID form: the only thing `/pagar` admits in its `intent` parameter.
  */
 export function isIntentId(v: unknown): v is string {
   return typeof v === 'string' && INTENT_ID.test(v);
@@ -65,8 +65,8 @@ export function isIntentId(v: unknown): v is string {
 /**
  * Function: withIntent
  *
- * `href` con el parámetro `intent` fijado al id del pedido (o quitado con `null`), conservando la ruta y el resto de parámetros. Solo el
- * UUID del pedido: un valor sin esa forma no entra en la URL (los datos del pagador nunca viajan en ella). Devuelve ruta + consulta.
+ * `href` with the `intent` parameter set to the order id (or removed with `null`), keeping the route and the other parameters. Only the order's
+ * UUID: a value without that form does not enter the URL (the payer's data never travels in it). Returns route + query.
  */
 export function withIntent(href: string, intentId: string | null): string {
   const url = new URL(href);
@@ -78,12 +78,12 @@ export function withIntent(href: string, intentId: string | null): string {
 /**
  * Function: goToCheckout
  *
- * Navegación COMPLETA a la página de pago (nunca `router.push`): la CSP se fija por documento y solo la de `/pagar` admite el Paybox.
- * Solo acepta URL relativas que empiezan por `/pagar?` (la del backend o la de <checkoutUrl>).
+ * FULL navigation to the payment page (never `router.push`): the CSP is set per document and only `/pagar`'s admits the Paybox.
+ * It only accepts relative URLs that start with `/pagar?` (the backend's or <checkoutUrl>'s).
  *
  * Throws:
  *
- *    Error - Si la URL no empieza por `/pagar?`.
+ *    Error - If the URL does not start with `/pagar?`.
  */
 export function goToCheckout(url: string): void {
   if (!url.startsWith('/pagar?')) throw new Error('checkoutUrl');

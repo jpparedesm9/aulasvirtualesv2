@@ -3,8 +3,8 @@ import type { Problem } from '@/lib/tenant/types';
 /**
  * Class: ApiError
  *
- * Error de una respuesta no exitosa del backend o del BFF. `code` es el código de dominio (`HTTP_<status>` si no hay cuerpo problem+json),
- * `fieldErrors` mapea campo → mensaje y `problem` conserva el cuerpo original (<Problem>) con datos específicos del código.
+ * Error from a non-successful backend or BFF response. `code` is the domain code (`HTTP_<status>` if there is no problem+json body),
+ * `fieldErrors` maps field → message and `problem` keeps the original body (<Problem>) with code-specific data.
  */
 export class ApiError extends Error {
   constructor(public readonly status: number, public readonly code: string, detail: string, public readonly fieldErrors: Record<string, string> = {}, public readonly problem?: Problem) {
@@ -16,37 +16,37 @@ export class ApiError extends Error {
 /**
  * Function: isApiError
  *
- * Type guard de <ApiError>.
+ * Type guard for <ApiError>.
  */
 export function isApiError(e: unknown): e is ApiError { return e instanceof ApiError; }
 
 /**
  * Constant: TOKEN_PATH
  *
- * Extrae la ruta del token y el motivo del detalle de un `THEME_INVALID`: "…: color.accent.default: color hex #RRGGBB" → ["color.accent.default", "color hex #RRGGBB"]
+ * Extracts the token path and the reason from the detail of a `THEME_INVALID`: "…: color.accent.default: color hex #RRGGBB" → ["color.accent.default", "color hex #RRGGBB"]
  */
 const TOKEN_PATH = /([a-z]+(?:\.[A-Za-z0-9]+)+): ([^:]+)$/;
 
 /**
  * Function: parseProblem
  *
- * Convierte una respuesta no exitosa en <ApiError>. Sin `content-type` JSON, `code` es `HTTP_<status>` y el detalle es el texto.
- * Con JSON: `errors[]` → `fieldErrors`; en un `THEME_INVALID` también se deriva un `fieldErrors[ruta]` del detalle; un 429 sin
- * `retryAfterSeconds` en el cuerpo lo toma de la cabecera `Retry-After`.
+ * Converts a non-successful response into an <ApiError>. Without a JSON `content-type`, `code` is `HTTP_<status>` and the detail is the text.
+ * With JSON: `errors[]` → `fieldErrors`; for a `THEME_INVALID` a `fieldErrors[path]` is also derived from the detail; a 429 without
+ * `retryAfterSeconds` in the body takes it from the `Retry-After` header.
  *
  * Parameters:
  *
- *    res - Respuesta del BFF.
+ *    res - BFF response.
  *
  * Returns:
  *
- *    El error listo para lanzar.
+ *    The error ready to throw.
  */
 export async function parseProblem(res: Response): Promise<ApiError> {
   const type = res.headers.get('content-type') ?? '';
   if (!type.includes('json')) return new ApiError(res.status, `HTTP_${res.status}`, await res.text().catch(() => ''));
   const p = (await res.json().catch(() => ({}))) as Problem;
-  // La espera de un 429: el filtro por IP solo la manda en la cabecera (los frenos del dominio, también en el cuerpo).
+  // The wait of a 429: the per-IP filter only sends it in the header (the domain throttles also send it in the body).
   const retryAfter = Number(res.headers.get('retry-after'));
   if (typeof p.retryAfterSeconds !== 'number' && Number.isInteger(retryAfter) && retryAfter > 0) p.retryAfterSeconds = retryAfter;
   const fieldErrors: Record<string, string> = {};

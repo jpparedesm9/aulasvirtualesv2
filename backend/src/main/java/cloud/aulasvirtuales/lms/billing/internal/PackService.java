@@ -22,9 +22,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: PackService
  *
- * Compra de paquetes (ADR-0101 §3) con PayPal Orders v2: se crea un pedido con el importe del paquete, la institución lo aprueba en PayPal,
- * y al volver (o por el webhook {@code PAYMENT.CAPTURE.COMPLETED}, lo que llegue antes) se captura y se acreditan las unidades. La
- * acreditación es idempotente: la fila del pedido pasa a COMPLETED una sola vez y solo quien la pasa inserta los créditos y el pago.
+ * Purchase of packs (ADR-0101 §3) with PayPal Orders v2: an order is created with the pack's amount, the institution approves it in PayPal,
+ * and on return (or through the {@code PAYMENT.CAPTURE.COMPLETED} webhook, whichever arrives first) it is captured and the units are
+ * credited. The crediting is idempotent: the order row moves to COMPLETED only once and only whoever moves it inserts the credits and the
+ * payment.
  */
 @Service
 public class PackService {
@@ -35,7 +36,7 @@ public class PackService {
     /**
      * Class: Checkout
      *
-     * El pedido creado y el enlace de PayPal donde la institución lo aprueba.
+     * The created order and the PayPal link where the institution approves it.
      */
     public record Checkout(UUID orderId, String approveUrl) { }
 
@@ -65,22 +66,22 @@ public class PackService {
     /**
      * Function: checkout
      *
-     * Crea en PayPal Orders v2 el pedido con el importe del catálogo y lo guarda como CREATED.
+     * Creates in PayPal Orders v2 the order with the catalog amount and stores it as CREATED.
      *
      * Parameters:
      *
-     *    tenantId - Institución que compra.
-     *    actor    - Usuario que compra.
-     *    packCode - Código del paquete, sin importar mayúsculas ni espacios.
+     *    tenantId - Institution that buys.
+     *    actor    - User who buys.
+     *    packCode - Pack code, regardless of case or spaces.
      *
      * Returns:
      *
-     *    El id del pedido y el enlace de aprobación.
+     *    The order id and the approval link.
      *
      * Throws:
      *
-     *    DomainException - {@code PACK_NOT_FOUND} si no existe o está inactivo; {@code PAYPAL_NOT_CONFIGURED}; {@code PAYPAL_ERROR} si PayPal
-     *    no devuelve enlace de aprobación.
+     *    DomainException - {@code PACK_NOT_FOUND} if it does not exist or is inactive; {@code PAYPAL_NOT_CONFIGURED}; {@code PAYPAL_ERROR}
+     *    if PayPal returns no approval link.
      */
     public Checkout checkout(UUID tenantId, UUID actor, String packCode) {
         Pack pack = packs.byCode(packCode.trim().toUpperCase(Locale.ROOT)).filter(Pack::active).orElseThrow(() -> new DomainException(ErrorCode.PACK_NOT_FOUND));
@@ -99,20 +100,20 @@ public class PackService {
     /**
      * Function: afterReturn
      *
-     * Retorno de PayPal: captura el pedido si hace falta y acredita. {@code false} si PayPal aún no lo da por pagado.
+     * PayPal return: captures the order if needed and credits. {@code false} if PayPal does not yet consider it paid.
      *
      * Parameters:
      *
-     *    tenantId - Institución del solicitante.
-     *    orderId  - Pedido que volvió de PayPal.
+     *    tenantId - Requester's institution.
+     *    orderId  - Order that came back from PayPal.
      *
      * Returns:
      *
-     *    Verdadero si el pedido quedó acreditado.
+     *    True if the order ended up credited.
      *
      * Throws:
      *
-     *    DomainException - 404 si el pedido no existe o es de otra institución.
+     *    DomainException - 404 if the order does not exist or belongs to another institution.
      */
     public boolean afterReturn(UUID tenantId, UUID orderId) {
         Order o = orders.byId(orderId).filter(x -> x.tenantId().equals(tenantId)).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -123,7 +124,7 @@ public class PackService {
             try {
                 remote = paypal.captureOrder(c, o.paypalOrderId());
             } catch (DomainException e) {
-                remote = paypal.getOrder(c, o.paypalOrderId());   // ya capturado por el webhook u otro retorno: se relee
+                remote = paypal.getOrder(c, o.paypalOrderId());   // already captured by the webhook or another return: it is re-read
             }
         }
         if (!"COMPLETED".equals(remote.status())) return false;
@@ -134,18 +135,19 @@ public class PackService {
     /**
      * Function: onCaptureCompleted
      *
-     * Webhook {@code PAYMENT.CAPTURE.COMPLETED} cuyo {@code custom_id} es {@code pack:} más el id del pedido: acredita si no se hizo ya.
+     * {@code PAYMENT.CAPTURE.COMPLETED} webhook whose {@code custom_id} is {@code pack:} plus the order id: credits if that was not already
+     * done.
      *
      * Parameters:
      *
-     *    customId    - {@code custom_id} de la captura.
-     *    captureId   - Id de la captura en PayPal.
-     *    amountCents - Importe capturado; si es nulo se usa el del pedido.
+     *    customId    - {@code custom_id} of the capture.
+     *    captureId   - Capture id in PayPal.
+     *    amountCents - Amount captured; if null, the order's is used.
      *
      * Returns:
      *
-     *    La nota para el evento: {@code null} si se acreditó (o ya estaba), «unknown capture» si la captura no es de un paquete nuestro,
-     *    «unknown pack order» si el pedido no existe.
+     *    The note for the event: {@code null} if it was credited (or already was), «unknown capture» if the capture is not for one of our
+     *    packs, «unknown pack order» if the order does not exist.
      */
     public String onCaptureCompleted(String customId, String captureId, Integer amountCents) {
         if (customId == null || !customId.startsWith(CUSTOM_PREFIX)) return "unknown capture";
@@ -164,7 +166,7 @@ public class PackService {
     /**
      * Function: cancel
      *
-     * Cancela el pedido de la institución, si existe y es suyo.
+     * Cancels the institution's order, if it exists and is theirs.
      */
     public void cancel(UUID tenantId, UUID orderId) {
         orders.byId(orderId).filter(x -> x.tenantId().equals(tenantId)).ifPresent(o -> orders.cancel(o.id()));
@@ -173,13 +175,13 @@ public class PackService {
     /**
      * Function: credit
      *
-     * Acredita el pedido: en una transacción lo pasa a COMPLETED y solo quien lo pasa inserta los créditos y el pago {@code ADDON_PACK}; el
-     * otro camino (webhook o retorno) no hace nada. Después invalida el derecho en caché.
+     * Credits the order: in one transaction it moves it to COMPLETED and only whoever moves it inserts the credits and the
+     * {@code ADDON_PACK} payment; the other path (webhook or return) does nothing. Afterwards it invalidates the cached entitlement.
      */
     private void credit(Order o, String captureId, int amountCents) {
         Pack pack = packs.byCode(o.packCode()).orElseThrow(() -> new DomainException(ErrorCode.PACK_NOT_FOUND));
         tx.executeWithoutResult(s -> {
-            if (!orders.complete(o.id())) return;   // otro camino (webhook o retorno) ya acreditó
+            if (!orders.complete(o.id())) return;   // another path (webhook or return) already credited
             String reference = "PayPal " + (captureId == null ? o.paypalOrderId() : captureId);
             insertCredits(o.tenantId(), o.createdBy(), pack, "PAYPAL_ORDER", reference);
             payments.insertIfAbsent(new PaymentStore.Payment(UUID.randomUUID(), o.tenantId(), null, "ADDON_PACK", amountCents,
@@ -192,8 +194,9 @@ public class PackService {
     /**
      * Function: insertCredits
      *
-     * Unidades del paquete y su bonificación (si la tiene): las dos filas de {@code tenant_credit} que acreditan una compra, la de PayPal y la de PagoPlux.
-      */
+     * Units of the pack and its bonus (if it has one): the two {@code tenant_credit} rows that credit a purchase, the PayPal one and the
+     * PagoPlux one.
+     */
     private void insertCredits(UUID tenantId, UUID createdBy, Pack pack, String source, String reference) {
         credits.insert(new CreditStore.Credit(UUID.randomUUID(), tenantId, pack.kind(), pack.units(), source, reference, pack.name(), createdBy, Instant.now()));
         if (pack.bonusKind() != null && pack.bonusUnits() != null) {
@@ -207,56 +210,57 @@ public class PackService {
     /**
      * Function: normalizeCode
      *
-     * Código de paquete como lo escribe el cliente: sin espacios y en mayúsculas (igual que en {@link #checkout}).
+     * Pack code as the client writes it: without spaces and in upper case (same as in {@link #checkout}).
      */
     static String normalizeCode(String code) { return code.trim().toUpperCase(Locale.ROOT); }
 
     /**
      * Function: fulfilExternal
      *
-     * Acredita un paquete ya pagado con otro proveedor (PagoPlux, spec 2026-11-18 §4.6 PACK): sin pedido de PayPal ({@code tenant_pack_order}
-     * no se usa). En una sola transacción inserta el {@code billing_payment} {@code ADDON_PACK} ({@code provider}, {@code external_ref},
-     * {@code paypal_sale_id} nulo) y, solo si esa inserción ganó, las filas de {@code tenant_credit} (unidades y bonificación, como PayPal;
-     * origen y referencia salen del proveedor, p. ej. {@code PAGOPLUX <id de transacción>}). El índice único {@code (provider, external_ref)}
-     * decide la carrera: con dos llamadas solapadas la segunda espera a la primera y, al perder, devuelve el pago existente
-     * ({@link PaymentStore#idByExternal}) sin acreditar de nuevo; {@code tenant_credit} no tiene clave única, por eso el crédito depende de
-     * haber ganado. El paquete se busca por código aunque ya no esté activo (el dinero está recibido); un código desconocido lanza 422
-     * antes de escribir nada. Cualquier fallo al acreditar deshace también el pago. La caché de {@link EntitlementService} se invalida tras
-     * confirmar, solo si se acreditó ahora. Devuelve el id del {@code billing_payment}.
+     * Credits a pack already paid with another provider (PagoPlux, spec 2026-11-18 §4.6 PACK): without a PayPal order
+     * ({@code tenant_pack_order} is not used). In a single transaction it inserts the {@code billing_payment} {@code ADDON_PACK}
+     * ({@code provider}, {@code external_ref}, null {@code paypal_sale_id}) and, only if that insert won, the {@code tenant_credit} rows
+     * (units and bonus, like PayPal; origin and reference come from the provider, e.g. {@code PAGOPLUX <transaction id>}). The unique index
+     * {@code (provider, external_ref)} decides the race: with two overlapping calls the second waits for the first and, on losing, returns
+     * the existing payment ({@link PaymentStore#idByExternal}) without crediting again; {@code tenant_credit} has no unique key, which is
+     * why the credit depends on having won. The pack is looked up by code even if it is no longer active (the money is received); an
+     * unknown code throws 422 before writing anything. Any failure while crediting also rolls back the payment. The
+     * {@link EntitlementService} cache is invalidated after commit, only if it was credited now. Returns the {@code billing_payment} id.
      *
      * Parameters:
      *
-     *    tenantId    - Institución que pagó.
-     *    actor       - Usuario que pagó, si se conoce.
-     *    packCode    - Código del paquete.
-     *    provider    - Proveedor del cobro (p. ej. {@code PAGOPLUX}).
-     *    externalRef - Referencia del proveedor (id de transacción), la clave de idempotencia junto con el proveedor.
-     *    amountCents - Importe cobrado, positivo.
-     *    paidAt      - Hora del pago; si es nula, ahora.
+     *    tenantId    - Institution that paid.
+     *    actor       - User who paid, if known.
+     *    packCode    - Pack code.
+     *    provider    - Charge provider (e.g. {@code PAGOPLUX}).
+     *    externalRef - Provider reference (transaction id), the idempotency key together with the provider.
+     *    amountCents - Amount charged, positive.
+     *    paidAt      - Payment time; if null, now.
      *
      * Returns:
      *
-     *    El id del {@code billing_payment}, nuevo o el ya registrado.
+     *    The {@code billing_payment} id, new or the one already recorded.
      *
      * Throws:
      *
-     *    DomainException - 422 {@code VALIDATION} si falta proveedor, referencia, importe positivo o el código del paquete es desconocido.
+     *    DomainException - 422 {@code VALIDATION} if the provider, reference or a positive amount is missing or the pack code is unknown.
      */
     public UUID fulfilExternal(UUID tenantId, UUID actor, String packCode, String provider, String externalRef, int amountCents, Instant paidAt) {
         if (provider == null || provider.isBlank()) throw new DomainException(ErrorCode.VALIDATION, "provider");
         if (externalRef == null || externalRef.isBlank()) throw new DomainException(ErrorCode.VALIDATION, "externalRef");
         if (amountCents <= 0) throw new DomainException(ErrorCode.VALIDATION, "amountCents");
-        // El dinero ya se cobró: un paquete desactivado después de cotizar se acredita igual; solo se rechaza lo que nunca pudo cotizarse.
+        // The money was already charged: a pack deactivated after being quoted is credited anyway; only what could never have been quoted
+        // is rejected.
         Pack pack = packs.byCode(packCode == null ? "" : normalizeCode(packCode)).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "packCode"));
         Instant paid = paidAt != null ? paidAt : Instant.now();
         String reference = provider + " " + externalRef;
-        if (reference.length() > 100) reference = reference.substring(0, 100);   // tenant_credit.reference admite 100
+        if (reference.length() > 100) reference = reference.substring(0, 100);   // tenant_credit.reference accepts 100
         String creditReference = reference;
         Fulfilled done = tx.execute(st -> {
             UUID paymentId = UUID.randomUUID();
             PaymentStore.Payment payment = new PaymentStore.Payment(paymentId, tenantId, null, "ADDON_PACK", amountCents, null, "COMPLETED", paid, null);
             if (!payments.insertExternalIfAbsent(payment, provider, externalRef)) {
-                return new Fulfilled(payments.idByExternal(provider, externalRef).orElseThrow(), false);   // ya asentado: sin repetir efectos
+                return new Fulfilled(payments.idByExternal(provider, externalRef).orElseThrow(), false);   // already recorded: no repeated effects
             }
             insertCredits(tenantId, actor, pack, provider, creditReference);
             log.info("Paquete {} acreditado a la institución {} ({} {})", pack.code(), tenantId, provider, externalRef);

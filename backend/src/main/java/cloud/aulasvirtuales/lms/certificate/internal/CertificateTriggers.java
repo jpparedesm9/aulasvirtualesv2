@@ -26,21 +26,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: CertificateTriggers
  *
- * Los actos sobre la persona que pueden hacerla cumplir (spec frente C §4.6, frente E §10, E2 §9) la encolan para re-evaluarla: completar
- * un ítem, entregar, ser calificada o que le devuelvan una tarea calificada, enviar un intento de cuestionario o que cambie su nota en él,
- * terminar un intento de un paquete SCORM o que cambie su nota en él, un cambio de su nota en el libro (celda manual escrita,
- * corregida o vaciada, exoneración puesta o quitada), entrar a una sesión en vivo y recibir el visto bueno (este lo llama
- * {@link CertificateService#endorse} directamente). El cierre vencido de una tarea, de un cuestionario o de un paquete SCORM lo encola
- * el barrido de {@link CertificateJobs}. Nada
- * más encola: ningún cambio del personal sobre todo el curso (publicar un ítem, cerrar un bloque o el curso, cambiar la estructura;
- * ADR-0113): el libro no publica nada para esos.
+ * Acts on the person that may make them eligible (spec front C §4.6, front E §10, E2 §9) enqueue them for re-evaluation: completing
+ * an item, submitting, being graded or having a graded assignment returned, submitting a quiz attempt or having their grade on it
+ * change, finishing a SCORM package attempt or having their grade on it change, a change to their gradebook grade (manual cell
+ * written, corrected or cleared, exemption set or removed), joining a live session and receiving the endorsement (the latter is
+ * called by {@link CertificateService#endorse} directly). The overdue close of an assignment, a quiz or a SCORM package is enqueued
+ * by the sweep of {@link CertificateJobs}. Nothing else enqueues: no staff change over the whole course (publishing an item,
+ * closing a block or the course, changing the structure; ADR-0113): the gradebook publishes nothing for those.
  *
- * Los actos que publican dentro de su transacción encolan en ella (la fila queda con el acto, o con él se deshace: un cambio que se
- * deshace nunca deja a nadie en la cola), pero tras un {@code SAVEPOINT}: si encolar falla se vuelve al punto de guardado, se registra y
- * el acto sigue (la persona esperará a su próximo acto o a «Emitir a todos»). {@link MeetingJoined} se publica sin transacción: se
- * encola en una propia y tampoco se propaga ningún fallo (Ruling 4), que entrar a la sesión no dependa de la cola. No se usa
- * {@code @ApplicationModuleListener}/{@code @TransactionalEventListener}: la tabla {@code event_publication} de Spring Modulith no
- * existe (ver {@code BadgeEventListener}).
+ * Acts that publish inside their transaction enqueue in it (the row stays with the act, or is undone with it: a change that is
+ * undone never leaves anyone in the queue), but behind a {@code SAVEPOINT}: if enqueueing fails it rolls back to the savepoint, is
+ * logged and the act continues (the person will wait for their next act or for "Emitir a todos"). {@link MeetingJoined} is published
+ * without a transaction: it is enqueued in its own and no failure is propagated either (Ruling 4), so that joining the session does
+ * not depend on the queue. {@code @ApplicationModuleListener}/{@code @TransactionalEventListener} are not used: Spring Modulith's
+ * {@code event_publication} table does not exist (see {@code BadgeEventListener}).
  */
 @Component
 class CertificateTriggers {
@@ -68,27 +67,27 @@ class CertificateTriggers {
     @EventListener
     void onGraded(AssignmentGraded e) { inAct("AssignmentGraded", e.courseId(), List.of(e.userId())); }
 
-    /** Le quitaron la nota a una entrega: su nota oficial cambia (vuelve a «calificando»). */
+    /** A submission's grade was removed: its official grade changes (it goes back to "grading"). */
     @EventListener
     void onReturned(AssignmentReturned e) { inAct("AssignmentReturned", e.courseId(), List.of(e.userId())); }
 
-    /** Envió un intento real de un cuestionario (el primero completa el ítem: participación). */
+    /** Submitted a real quiz attempt (the first one completes the item: participation). */
     @EventListener
     void onQuizSubmitted(QuizAttemptSubmitted e) { inAct("QuizAttemptSubmitted", e.courseId(), List.of(e.userId())); }
 
-    /** Su nota en un cuestionario pudo cambiar (intento corregido al enviar, ensayo calificado o recalificación). */
+    /** Their grade on a quiz may have changed (attempt graded on submit, essay graded or regrade). */
     @EventListener
     void onQuizGraded(QuizGradeChanged e) { inAct("QuizGradeChanged", e.courseId(), List.of(e.userId())); }
 
-    /** Terminó un intento de un paquete SCORM (el primero completa el ítem con «todos los módulos»: participación). */
+    /** Finished an attempt of a SCORM package (the first one completes the item with "all modules": participation). */
     @EventListener
     void onScormFinished(ScormAttemptFinished e) { inAct("ScormAttemptFinished", e.courseId(), List.of(e.userId())); }
 
-    /** Su nota en un paquete SCORM cambió (un guardado, un intento nuevo que nace terminado o intentos borrados). */
+    /** Their grade on a SCORM package changed (a save, a new attempt born finished, or deleted attempts). */
     @EventListener
     void onScormGraded(ScormGradeChanged e) { inAct("ScormGradeChanged", e.courseId(), List.of(e.userId())); }
 
-    /** Cambió la nota de esta persona en el libro; solo de ella (el libro nunca lo publica por acciones sobre todo el curso). */
+    /** This person's gradebook grade changed; only theirs (the gradebook never publishes it for actions over the whole course). */
     @EventListener
     void onGradebookPersonChanged(GradebookPersonChanged e) { inAct("GradebookPersonChanged", e.courseId(), List.of(e.userId())); }
 
@@ -101,7 +100,7 @@ class CertificateTriggers {
         }
     }
 
-    /** Visto bueno dado (no retirado), dentro de la transacción de {@link CertificateService#endorse}. */
+    /** Endorsement given (not withdrawn), inside the transaction of {@link CertificateService#endorse}. */
     void endorsed(UUID courseId, Collection<UUID> userIds) { inAct("endorsement", courseId, userIds); }
 
     private void inAct(String act, UUID courseId, Collection<UUID> userIds) {
@@ -127,7 +126,7 @@ class CertificateTriggers {
         }
     }
 
-    /** Solo la clase de la excepción: el mensaje podría llevar datos (SQL, parámetros). */
+    /** Only the exception's class: the message could carry data (SQL, parameters). */
     private static void failed(String act, UUID courseId, RuntimeException e) {
         log.warn("No se encoló la revisión del certificado ({} en el curso {}): {}", act, courseId, e.getClass().getSimpleName());
     }

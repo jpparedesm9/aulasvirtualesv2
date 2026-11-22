@@ -21,11 +21,12 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Class: PublicIntentController
  *
- * Pedido de pago sin sesión (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4 y §5), resuelto por el host de la institución
- * (nunca por el cuerpo). Crear solo vale para {@code MEMBERSHIP} (el alta pública): el pedido no lleva usuario y es el consumidor de la
- * membresía quien exige que la suscripción sea una {@code PENDING} reciente de esta institución. Consultar el estado y reclamar la transacción usan el id aleatorio
- * del pedido y solo dentro de su institución. El tope por IP y minuto de la creación está en {@code RateLimitFilter}; el permiso de
- * {@code /api/public/**} lo da {@code SecurityConfig}, igual que el de la membresía pública.
+ * Payment order without a session (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4 and §5), resolved by the institution's
+ * host (never by the body). Creating is only valid for {@code MEMBERSHIP} (the public sign-up): the order carries no user and it is the
+ * membership's consumer that requires the subscription to be a recent {@code PENDING} of this institution. Querying the state and claiming
+ * the transaction use the order's random id and only within its institution. The per-IP per-minute cap on creation is in
+ * {@code RateLimitFilter}; the permission for {@code /api/public/**} is given by {@code SecurityConfig}, like that of the public
+ * membership.
  */
 @RestController
 @RequestMapping("/api/public/pagoplux")
@@ -50,16 +51,16 @@ public class PublicIntentController {
     public IntentStatusView status(@PathVariable UUID id) { return IntentStatusView.of(intents.status(tenant(), id)); }
 
     /**
-     * Reclamo del navegador tras pagar (spec §4.4, paso 4): ruta exacta, sin variable, para el tope por IP de {@code RateLimitFilter}. 422
-     * con un cuerpo inválido, 404 si el pedido no es de la institución del host, 409 si la transacción es de otro pedido. Responde el estado
-     * público del pedido (sin la nota interna).
+     * Browser claim after paying (spec §4.4, step 4): exact path, without a variable, for {@code RateLimitFilter}'s per-IP cap. 422 with an
+     * invalid body, 404 if the order does not belong to the host's institution, 409 if the transaction belongs to another order. It answers
+     * the order's public state (without the internal note).
      */
     @PostMapping("/claim")
     public IntentStatusView claim(@Valid @RequestBody ClaimBody body) {
         return IntentStatusView.of(settlement.claim(tenant(), body.intentId(), body.transactionId()));
     }
 
-    /** En un host de plataforma no hay institución: 404, como la membresía pública. */
+    /** On a platform host there is no institution: 404, like the public membership. */
     private static UUID tenant() {
         if (TenantContext.isPlatform()) throw new DomainException(ErrorCode.NOT_FOUND);
         return TenantContext.require();

@@ -12,44 +12,44 @@ import java.util.UUID;
 /**
  * Interface: ActivityGrades
  *
- * Las notas de todas las actividades calificables, unidas: lo que leen el calificador y los certificados. Mismos contratos que
- * {@link ActivityGradeSource}; las columnas salen ordenadas por {@code (sectionPosition, position)} y {@code cells}/{@code cellsOf}
- * hacen una consulta por fuente. Implementa {@code ActivityGradesFacade}.
+ * The grades of all gradable activities, joined: what the gradebook and the certificates read. Same contracts as
+ * {@link ActivityGradeSource}; columns come out ordered by {@code (sectionPosition, position)} and {@code cells}/{@code cellsOf}
+ * make one query per source. Implements {@code ActivityGradesFacade}.
  */
 public interface ActivityGrades {
 
     /**
      * Function: columns
      *
-     * Columnas de todas las fuentes para el curso, en el orden del curso.
+     * Columns from all sources for the course, in course order.
      */
     List<ActivityColumn> columns(UUID courseId, Instant now);
 
     /**
      * Function: columns
      *
-     * Columnas de varios cursos ({@code courseId -> columnas}), cada lista en el orden del curso.
+     * Columns of several courses ({@code courseId -> columns}), each list in course order.
      */
     Map<UUID, List<ActivityColumn>> columns(Collection<UUID> courseIds, Instant now);
 
     /**
      * Function: cells
      *
-     * {@code userId -> itemId -> celda}; todo usuario pedido aparece en el mapa.
+     * {@code userId -> itemId -> cell}; every requested user appears in the map.
      */
     Map<UUID, Map<UUID, ActivityCell>> cells(UUID courseId, Collection<UUID> userIds, Instant now);
 
     /**
      * Function: cellsOf
      *
-     * {@code courseId -> itemId -> celda} de una persona.
+     * {@code courseId -> itemId -> cell} of one person.
      */
     Map<UUID, Map<UUID, ActivityCell>> cellsOf(UUID userId, Collection<UUID> courseIds, Instant now);
 
     /**
      * Function: closedBetween
      *
-     * Cierres de todas las fuentes en {@code (after, upTo]}.
+     * Closings from all sources in {@code (after, upTo]}.
      */
     List<Closed> closedBetween(Instant after, Instant upTo);
 }

@@ -24,39 +24,40 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: IssuedStore
  *
- * Certificados emitidos ({@code certificate}, RLS forzada); corre en la transacción en curso. El código es único en toda la instalación
- * y una institución no ve los de otra: el alta usa {@code ON CONFLICT (code) DO NOTHING} para que un choque no aborte la transacción.
+ * Issued certificates ({@code certificate}, forced RLS); runs in the current transaction. The code is unique across the whole
+ * installation and an institution does not see another's: the insert uses {@code ON CONFLICT (code) DO NOTHING} so that a collision
+ * does not abort the transaction.
  */
 @Component
 class IssuedStore {
 
-    /** Una fila; {@code courseId}/{@code userId} nulos si el curso o la persona se borraron. */
+    /** A row; {@code courseId}/{@code userId} are null if the course or the person was deleted. */
     record Issued(UUID id, UUID courseId, UUID userId, CertificateType type, String code, String status, Instant issuedAt,
                   UUID pdfAssetId) {
 
         boolean revoked() { return "REVOKED".equals(status); }
     }
 
-    /** Lo que se inserta al emitir; {@code issuedBy} nulo = emisión automática. */
+    /** What is inserted on issue; {@code issuedBy} null = automatic issuance. */
     record NewIssued(UUID id, UUID courseId, UUID userId, CertificateType type, String code, Instant issuedAt, UUID issuedBy,
                      boolean manual, String manualNote, String snapshotJson, UUID pdfAssetId) { }
 
-    /** Una fila de «Mis certificados», con lo impreso en la foto. {@code hours}: nula si la plantilla no la imprimió. */
+    /** A row of "Mis certificados", with what was printed in the snapshot. {@code hours}: null if the template did not print it. */
     record Mine(UUID id, String code, CertificateType type, String status, String courseName, BigDecimal hours, Instant issuedAt,
                 String verificationUrl) { }
 
-    /** Una fila de la lista de la institución. */
+    /** A row of the institution's list. */
     record Listed(UUID id, String code, CertificateType type, String status, String participantName, String courseName, Instant issuedAt,
                   boolean manual, Instant revokedAt) { }
 
-    /** Filtros de la lista de la institución; todos opcionales. {@code codeLike}/{@code textLike}: ya con comodines y escapados. */
+    /** Filters of the institution's list; all optional. {@code codeLike}/{@code textLike}: already with wildcards and escaped. */
     record Filter(String codeLike, String textLike, String status, UUID courseId, Instant from, Instant to) { }
 
     record Found(List<Listed> items, long total) { }
 
     /**
-     * Lo que enseña la verificación pública, de la foto: los datos que la plantilla apagó llegan nulos ({@code nationalId} entero: quien
-     * llama lo enmascara). Nunca lleva el motivo de revocación.
+     * What the public verification shows, from the snapshot: data the template turned off arrives null ({@code nationalId} whole: the
+     * caller masks it). It never carries the revocation reason.
      */
     record Verified(String code, CertificateType type, String status, Instant issuedAt, Instant revokedAt, UUID pdfAssetId,
                     String participantName, String nationalId, String courseName, BigDecimal hours, LocalDate start, LocalDate end) { }
@@ -66,8 +67,8 @@ class IssuedStore {
     IssuedStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
 
     /**
-     * Inserta un certificado VALID; {@code false} si su código ya existe (en esta institución o en otra) y no insertó nada. Un segundo
-     * vigente del mismo curso, persona y tipo sí lanza ({@code certificate_valid_uq}).
+     * Inserts a VALID certificate; {@code false} if its code already exists (in this institution or another) and nothing was inserted.
+     * A second valid one for the same course, person and type does throw ({@code certificate_valid_uq}).
      */
     @Transactional
     boolean insert(NewIssued c) {
@@ -88,21 +89,21 @@ class IssuedStore {
                 .param("id", id).query((rs, n) -> map(rs)).optional();
     }
 
-    /** La nota impresa en la foto guardada ({@code gradePercent}); nula si no se imprimió o el certificado no existe. */
+    /** The grade printed in the stored snapshot ({@code gradePercent}); null if it was not printed or the certificate does not exist. */
     @Transactional(readOnly = true)
     Integer printedGrade(UUID id) {
         return jdbc.sql("SELECT (snapshot ->> 'gradePercent')::int FROM certificate WHERE id = :id")
                 .param("id", id).query(Integer.class).optional().orElse(null);
     }
 
-    /** Como {@link #find} pero bloqueando la fila hasta el final de la transacción (regenerar: dos a la vez no pierden un PDF). */
+    /** Like {@link #find} but locking the row until the end of the transaction (regenerate: two at once do not lose a PDF). */
     @Transactional
     Optional<Issued> lock(UUID id) {
         return jdbc.sql("SELECT id, course_id, user_id, type, code, status, issued_at, pdf_asset_id FROM certificate WHERE id = :id FOR UPDATE")
                 .param("id", id).query((rs, n) -> map(rs)).optional();
     }
 
-    /** ¿Tiene la persona un certificado vigente de ese tipo en el curso? */
+    /** Does the person have a valid certificate of that type in the course? */
     @Transactional(readOnly = true)
     boolean hasValid(UUID courseId, UUID userId, CertificateType type) {
         return jdbc.sql("""
@@ -110,7 +111,7 @@ class IssuedStore {
                 .param("course", courseId).param("user", userId).param("type", type.name()).query(Boolean.class).single();
     }
 
-    /** ¿Tiene alguna de estas personas algún certificado vigente en el curso? */
+    /** Does any of these people have any valid certificate in the course? */
     @Transactional(readOnly = true)
     boolean anyValid(UUID courseId, Collection<UUID> userIds) {
         if (userIds.isEmpty()) return false;
@@ -120,7 +121,7 @@ class IssuedStore {
                 .param("course", courseId).param("users", userIds.toArray(UUID[]::new)).query(Boolean.class).single();
     }
 
-    /** Tipos de los que cada una de estas personas tiene algún certificado en el curso, vigente o revocado (sin entrada si ninguno). */
+    /** Types of which each of these people has some certificate in the course, valid or revoked (no entry if none). */
     @Transactional(readOnly = true)
     Map<UUID, Set<CertificateType>> issuedTypes(UUID courseId, Collection<UUID> userIds) {
         Map<UUID, Set<CertificateType>> out = new HashMap<>();
@@ -134,7 +135,7 @@ class IssuedStore {
         return out;
     }
 
-    /** Certificados vigentes del curso de estas personas, del tipo pedido o de los dos ({@code typeOrNull} nulo). */
+    /** Valid certificates of the course for these people, of the requested type or of both ({@code typeOrNull} null). */
     @Transactional(readOnly = true)
     List<Issued> valid(UUID courseId, Collection<UUID> userIds, CertificateType typeOrNull) {
         if (userIds.isEmpty()) return List.of();
@@ -148,7 +149,7 @@ class IssuedStore {
                 .query((rs, n) -> map(rs)).list();
     }
 
-    /** Cambia la foto y el PDF de un certificado vigente (regenerar); {@code false} si ya no está vigente y no tocó nada. */
+    /** Changes the snapshot and the PDF of a valid certificate (regenerate); {@code false} if it is no longer valid and nothing was touched. */
     @Transactional
     boolean replace(UUID id, String snapshotJson, UUID pdfAssetId, UUID by) {
         return jdbc.sql("""
@@ -157,7 +158,7 @@ class IssuedStore {
                 .param("id", id).param("snapshot", snapshotJson).param("pdf", pdfAssetId).param("by", by).update() == 1;
     }
 
-    /** Revoca un certificado vigente; {@code false} si ya estaba revocado (o no existe) y no tocó nada. */
+    /** Revokes a valid certificate; {@code false} if it was already revoked (or does not exist) and nothing was touched. */
     @Transactional
     boolean revoke(UUID id, String reason, UUID by) {
         return jdbc.sql("""
@@ -167,8 +168,8 @@ class IssuedStore {
     }
 
     /**
-     * El certificado más reciente de cada tipo de estas personas en el curso: el vigente y, si no hay, el último revocado (a lo sumo
-     * uno vigente por tipo). Una consulta para todas.
+     * The most recent certificate of each type for these people in the course: the valid one and, if there is none, the last revoked
+     * one (at most one valid per type). One query for all.
      */
     @Transactional(readOnly = true)
     Map<UUID, Map<CertificateType, IssuedRef>> latestByUser(UUID courseId, Collection<UUID> userIds) {
@@ -187,7 +188,7 @@ class IssuedStore {
         return out;
     }
 
-    /** El certificado de la institución actual con ese código exacto ({@code XXXX-XXXX-XXXX}, por el índice único), para la verificación. */
+    /** The current institution's certificate with that exact code ({@code XXXX-XXXX-XXXX}, via the unique index), for verification. */
     @Transactional(readOnly = true)
     Optional<Verified> verified(String code) {
         return jdbc.sql("""
@@ -206,7 +207,7 @@ class IssuedStore {
                 .optional();
     }
 
-    /** Los certificados de la persona, vigentes y revocados, el más reciente primero. */
+    /** The person's certificates, valid and revoked, most recent first. */
     @Transactional(readOnly = true)
     List<Mine> mine(UUID userId) {
         return jdbc.sql("""
@@ -219,7 +220,7 @@ class IssuedStore {
                         rs.getTimestamp("issued_at").toInstant(), rs.getString("verification_url"))).list();
     }
 
-    /** Página de la lista de la institución, la más reciente primero, y el total que cumple los filtros. */
+    /** Page of the institution's list, most recent first, and the total that meets the filters. */
     @Transactional(readOnly = true)
     Found search(Filter f, int offset, int limit) {
         String where = """

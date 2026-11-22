@@ -1,9 +1,9 @@
 /**
- * Group: Módulo PagoPlux
+ * Group: PagoPlux Module
  *
- * PagoPlux: pedidos de pago, avisos recibidos del webhook, correlación y liquidación, ajustes de portal {@code pagoplux.*} y bandeja de
- * revisión (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.1). No importa {@code billing} ni {@code membership}: estos
- * implementan o consumen la SPI de la raíz, y solo los tipos de la raíz son API del módulo.
+ * PagoPlux: payment orders, notices received from the webhook, correlation and settlement, {@code pagoplux.*} portal settings and review
+ * inbox (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.1). It does not import {@code billing} or {@code membership}: those
+ * implement or consume the root's SPI, and only the root's types are the module's API.
  */
 @org.springframework.modulith.ApplicationModule(displayName = "PagoPlux")
 package cloud.aulasvirtuales.lms.pagoplux;

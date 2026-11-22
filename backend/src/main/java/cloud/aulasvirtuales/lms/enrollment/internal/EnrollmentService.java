@@ -39,20 +39,20 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: EnrollmentService
  *
- * Matrícula al estilo Moodle: el *método* decide cómo se entra al curso (manual, autoservicio, cohorte, membresía) y la *matrícula* es
- * la participación de un usuario, con estado y ventana de fechas. Implementa {@link Enrollments} para los demás módulos.
+ * Moodle-style enrolment: the *method* decides how one gets into the course (manual, self-service, cohort, membership) and the
+ * *enrolment* is a user's participation, with a status and a date window. Implements {@link Enrollments} for the other modules.
  *
- * El acceso real lo da un rol de curso asignado en el nodo del curso con origen {@code enrol} y el id de la matrícula como referencia:
- * así cada método limpia solo lo suyo, y el usuario conserva el acceso mientras tenga otra matrícula vigente
- * ({@link #syncRoles} mantiene esa concesión y el indicador {@code effective}).
+ * Actual access is given by a course role assigned on the course node with origin {@code enrol} and the enrolment id as the reference:
+ * that way each method cleans up only its own, and the user keeps access while they have another valid enrolment
+ * ({@link #syncRoles} maintains that grant and the {@code effective} flag).
  *
  * About:
  *
- *    - Las escrituras de usuario exigen permiso y luego la puerta de solo lectura ({@code CourseView.requireWritable}); las rutas del
- *      sistema (cohortes, membresías, reconciliación) no pasan por los permisos de matricular.
- *    - Quien está restringido a sus paralelos no matricula ni importa ({@link #requireEnrolWrite}).
- *    - La clave de autoservicio se verifica fuera de la transacción (Argon2) y el intento se frena por usuario y método
- *      ({@link #throttleKey}); ver {@link SelfEnrolment}.
+ *    - User writes require permission and then the read-only gate ({@code CourseView.requireWritable}); the system paths
+ *      (cohorts, memberships, reconciliation) do not go through the enrolling permissions.
+ *    - Whoever is restricted to their own groups can neither enrol nor import ({@link #requireEnrolWrite}).
+ *    - The self-enrolment key is verified outside the transaction (Argon2) and the attempt is throttled per user and method
+ *      ({@link #throttleKey}); see {@link SelfEnrolment}.
  */
 @Service
 @Transactional
@@ -64,19 +64,19 @@ public class EnrollmentService implements Enrollments {
     static final String GROUP_PROTECTED = "group-membership-protected";
     private static final Logger log = LoggerFactory.getLogger(EnrollmentService.class);
     private static final int MAX_KEY_ATTEMPTS = 20;
-    /** Tope de verificaciones de clave (una KDF cada una) por petición de automatrícula. */
+    /** Cap on key verifications (one KDF each) per self-enrolment request. */
     static final int MAX_KEY_CHECKS_PER_REQUEST = 5;
 
     /**
      * Class: MethodSpec
      *
-     * Datos de entrada para crear o editar un método de matrícula. Los campos nulos significan «sin cambio» al editar.
+     * Input data to create or edit an enrolment method. Null fields mean «no change» when editing.
      *
      * About:
      *
-     *    - {@code periodSeconds} y {@code maxEnrolled}: 0 los quita (sin duración / sin cupo); negativo es {@code VALIDATION}.
-     *    - {@code key}: solo en métodos SELF; cadena vacía quita la clave, si no se guarda su hash.
-     *    - {@code clearAvailability} quita la ventana de disponibilidad y {@code clearGroup} el paralelo de destino.
+     *    - {@code periodSeconds} and {@code maxEnrolled}: 0 removes them (no duration / no cap); negative is {@code VALIDATION}.
+     *    - {@code key}: only on SELF methods; an empty string removes the key, otherwise its hash is stored.
+     *    - {@code clearAvailability} removes the availability window and {@code clearGroup} the target group.
      */
     public record MethodSpec(EnrolMethod.Type type, String name, String roleCode, Long periodSeconds, Instant availableFrom,
                              Instant availableTo, String key, Integer maxEnrolled, UUID cohortId, EnrolMethod.Action expiryAction,
@@ -85,22 +85,22 @@ public class EnrollmentService implements Enrollments {
     /**
      * Class: Participant
      *
-     * Una fila de la lista de participantes: la matrícula con su usuario, su método y los paralelos de la persona.
+     * A row of the participants list: the enrolment with its user, its method and the person's groups.
      */
     public record Participant(Enrollment enrollment, UserAccount user, EnrolMethod method, List<GroupRef> groups) { }
 
     /**
      * Class: MyCourse
      *
-     * Un curso de «Mis cursos»: el curso, los roles de la persona en él y cuándo termina su acceso (nulo si no vence).
+     * A course of «Mis cursos»: the course, the person's roles in it and when their access ends (null if it does not expire).
      */
     public record MyCourse(CourseView course, List<String> roles, Instant endsAt) { }
 
     /**
      * Class: SelfOption
      *
-     * Opción de autoservicio que ve quien aún no está matriculado: si exige clave, si está dentro de su ventana ({@code open}), si
-     * alcanzó su cupo ({@code full}) y si la persona ya está matriculada por ese método.
+     * Self-service option seen by someone not yet enrolled: whether it requires a key, whether it is within its window ({@code open}),
+     * whether it reached its cap ({@code full}) and whether the person is already enrolled through that method.
      */
     public record SelfOption(UUID methodId, String name, boolean requiresKey, boolean open, boolean full, boolean enrolled,
                              Instant availableFrom, Instant availableTo) { }
@@ -132,17 +132,17 @@ public class EnrollmentService implements Enrollments {
         this.courseGroups = courseGroups;
     }
 
-    // ================================================================== métodos de matrícula
+    // ================================================================== enrolment methods
 
     /**
      * Function: onCourseCreated
      *
-     * Como {@code add_default_instance} de Moodle: cada curso nace con matrícula manual y un autoservicio deshabilitado (rol por defecto
-     * {@code student}).
+     * Like Moodle's {@code add_default_instance}: every course is born with manual enrolment and a disabled self-service method
+     * (default role {@code student}).
      *
      * Parameters:
      *
-     *    event - Evento de curso creado.
+     *    event - Course-created event.
      */
     @EventListener
     public void onCourseCreated(CourseCreated event) {
@@ -172,21 +172,21 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: createMethod
      *
-     * Crea un método de matrícula en el curso. Exige {@code enrol:config}; si el método lleva paralelo de destino, también
-     * {@code group:manage} sin restricción.
+     * Creates an enrolment method in the course. Requires {@code enrol:config}; if the method carries a target group, also
+     * {@code group:manage} without restriction.
      *
-     * Reglas: el tipo MEMBERSHIP no se crea aquí (solo la sincronización de membresías); solo puede haber un método MANUAL por curso; un
-     * método COHORT exige una cohorte existente y no se repite la misma cohorte en el curso.
+     * Rules: the MEMBERSHIP type is not created here (only by the membership sync); there can be only one MANUAL method per course; a
+     * COHORT method requires an existing cohort and the same cohort is not repeated in the course.
      *
      * Parameters:
      *
-     *    courseId - Curso del método.
-     *    spec     - Datos del método.
+     *    courseId - Course of the method.
+     *    spec     - Method data.
      *
      * Throws:
      *
-     *    DomainException con {@code VALIDATION} (tipo ausente o MEMBERSHIP, rol inexistente, cohorte ausente) o {@code CONFLICT}
-     *    (segundo MANUAL o cohorte repetida), además de {@code FORBIDDEN} y {@code COURSE_READ_ONLY}.
+     *    DomainException with {@code VALIDATION} (missing type or MEMBERSHIP, nonexistent role, missing cohort) or {@code CONFLICT}
+     *    (second MANUAL or repeated cohort), besides {@code FORBIDDEN} and {@code COURSE_READ_ONLY}.
      */
     public EnrolMethod createMethod(UUID courseId, MethodSpec spec) {
         CourseView c = courses.require(courseId);
@@ -194,7 +194,7 @@ public class EnrollmentService implements Enrollments {
         requireTargetWrite(courseId, spec);
         c.requireWritable();
         if (spec.type() == null) throw new DomainException(ErrorCode.VALIDATION);
-        if (spec.type() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.VALIDATION);   // lo crea solo la sincronización de membresías
+        if (spec.type() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.VALIDATION);   // only created by the membership sync
         String role = spec.roleCode() == null ? DEFAULT_ROLE : spec.roleCode();
         requireCourseRole(role);
         EnrolMethod m = new EnrolMethod(courseId, spec.type(), role);
@@ -220,15 +220,15 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: updateMethod
      *
-     * Edita un método de matrícula. El tipo y la cohorte no se cambian ({@code VALIDATION}) y el método MEMBERSHIP está protegido
-     * ({@code ENROLMENT_PROTECTED}). Si cambia el estado habilitado se reevalúan los roles de todas sus matrículas, y si cambia el
-     * paralelo de destino se reconcilian los paralelos del curso.
+     * Edits an enrolment method. The type and the cohort cannot be changed ({@code VALIDATION}) and the MEMBERSHIP method is protected
+     * ({@code ENROLMENT_PROTECTED}). If the enabled status changes, the roles of all its enrolments are re-evaluated, and if the
+     * target group changes, the course's groups are reconciled.
      *
      * Parameters:
      *
-     *    courseId - Curso del método.
-     *    methodId - Método a editar.
-     *    spec     - Cambios; los campos nulos no se tocan.
+     *    courseId - Course of the method.
+     *    methodId - Method to edit.
+     *    spec     - Changes; null fields are left untouched.
      */
     public EnrolMethod updateMethod(UUID courseId, UUID methodId, MethodSpec spec) {
         CourseView c = courses.require(courseId);
@@ -263,7 +263,7 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: removeMethod
      *
-     * Borra el método y revoca los roles de todas sus matrículas (las filas caen por ON DELETE CASCADE).
+     * Deletes the method and revokes the roles of all its enrolments (the rows go away through ON DELETE CASCADE).
      */
     void removeMethod(EnrolMethod m, long courseNodeId) {
         for (Enrollment e : enrollments.findByMethodId(m.getId())) {
@@ -281,7 +281,7 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: requireCohortCoursesWritable
      *
-     * Borrar una cohorte da de baja a sus miembros de cada curso al que está conectada: se rechaza si alguno es de solo lectura.
+     * Deleting a cohort unenrols its members from every course it is connected to: it is rejected if any of them is read-only.
      */
     void requireCohortCoursesWritable(UUID cohortId) {
         Set<UUID> courseIds = methods.findByCohortId(cohortId).stream().map(EnrolMethod::getCourseId).collect(Collectors.toSet());
@@ -323,15 +323,15 @@ public class EnrollmentService implements Enrollments {
         if (s.enabled() != null) m.setStatus(s.enabled() ? EnrolMethod.Status.ENABLED : EnrolMethod.Status.DISABLED);
     }
 
-    /** Poner o quitar el paralelo de destino es escribir paralelos: además de {@code enrol:config}, {@code group:manage} sin restricción. */
+    /** Setting or removing the target group is writing groups: besides {@code enrol:config}, {@code group:manage} without restriction. */
     private void requireTargetWrite(UUID courseId, MethodSpec spec) {
         if (spec.groupId() != null || spec.clearGroup()) groups.requirePlacement(courseId);
     }
 
-    /** El paralelo de destino solo vale en SELF y COHORT y ha de ser de este curso; {@code clearGroup} lo quita. */
+    /** The target group only applies to SELF and COHORT and must belong to this course; {@code clearGroup} removes it. */
     private void applyTarget(EnrolMethod m, MethodSpec s) {
         if (s.clearGroup()) {
-            m.setGroupId(null);      // quitar gana si llegan las dos cosas
+            m.setGroupId(null);      // removing wins if both arrive
         } else if (s.groupId() != null) {
             if (m.getType() != EnrolMethod.Type.SELF && m.getType() != EnrolMethod.Type.COHORT) throw new DomainException(ErrorCode.VALIDATION);
             groups.requireTarget(m.getCourseId(), s.groupId());
@@ -339,26 +339,26 @@ public class EnrollmentService implements Enrollments {
         }
     }
 
-    // ================================================================== matrícula manual
+    // ================================================================== manual enrolment
 
     /**
      * Function: enrol
      *
-     * Matricula (o actualiza la matrícula de) cada usuario con el método manual del curso, todo o nada. Idempotente. Exige
-     * {@code enrol:manage} sin restricción de paralelo y que el curso no sea de solo lectura.
+     * Enrols (or updates the enrolment of) each user with the course's manual method, all or nothing. Idempotent. Requires
+     * {@code enrol:manage} without group restriction and that the course is not read-only.
      *
      * Parameters:
      *
-     *    courseId  - Curso destino.
-     *    userIds   - Personas a matricular.
-     *    roleCode  - Rol de curso; nulo o en blanco usa el del método manual.
-     *    startsAt  - Inicio de la ventana; nulo = sin inicio.
-     *    endsAt    - Fin de la ventana; nulo = sin fin (o inicio más el periodo del método, si lo tiene).
-     *    suspended - Crea o deja la matrícula suspendida.
+     *    courseId  - Target course.
+     *    userIds   - People to enrol.
+     *    roleCode  - Course role; null or blank uses the manual method's.
+     *    startsAt  - Start of the window; null = no start.
+     *    endsAt    - End of the window; null = no end (or start plus the method's period, if it has one).
+     *    suspended - Creates or leaves the enrolment suspended.
      *
      * Returns:
      *
-     *    Las matrículas resultantes, en el orden de {@code userIds}.
+     *    The resulting enrolments, in the order of {@code userIds}.
      */
     public List<Enrollment> enrol(UUID courseId, Collection<UUID> userIds, String roleCode, Instant startsAt, Instant endsAt, boolean suspended) {
         CourseView c = courses.require(courseId);
@@ -372,8 +372,8 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: enrolAll
      *
-     * Matricula a varias personas y las pone en el paralelo, todo o nada: si a alguna la protege una pertenencia de método
-     * ({@code GROUP_MEMBERSHIP_PROTECTED}, 409) no queda escrita ninguna matrícula. Exige además {@code group:manage} sin restricción.
+     * Enrols several people and places them in the group, all or nothing: if a method membership protects any of them
+     * ({@code GROUP_MEMBERSHIP_PROTECTED}, 409) no enrolment is written. Additionally requires {@code group:manage} without restriction.
      */
     public List<Enrollment> enrolAll(UUID courseId, Collection<UUID> userIds, String roleCode, Instant startsAt, Instant endsAt,
                                      boolean suspended, UUID groupId) {
@@ -392,11 +392,11 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: enrolIfAbsent
      *
-     * Matrícula manual de una persona desde la carga masiva ({@code Roster.enrol}), con las puertas de {@link #enrolAll}: permiso primero
-     * ({@code enrol:manage} sin restricción y, con paralelo, {@code group:manage}) y después el 409 de solo lectura.
+     * Manual enrolment of one person from the bulk upload ({@code Roster.enrol}), with the gates of {@link #enrolAll}: permission first
+     * ({@code enrol:manage} without restriction and, with a group, {@code group:manage}) and then the read-only 409.
      *
-     * Si ya tiene la matrícula manual no se crea otra ni se cambia (rol, fechas y estado se quedan: volver a cargar el mismo archivo no
-     * reactiva una suspensión); el paralelo se aplica igual, con las reglas de añadir a mano.
+     * If they already have the manual enrolment, no other is created nor is it changed (role, dates and status stay: uploading the same
+     * file again does not reactivate a suspension); the group is applied anyway, with the rules of adding by hand.
      */
     public void enrolIfAbsent(UUID courseId, UUID userId, String roleCode, UUID groupId) {
         CourseView c = courses.require(courseId);
@@ -412,7 +412,7 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: placeOrFail
      *
-     * Pone a la persona en el paralelo con la misma operación que añadir a mano; 409 si una pertenencia de método la retiene.
+     * Places the person in the group with the same operation as adding by hand; 409 if a method membership holds them.
      */
     private void placeOrFail(UUID courseId, UUID groupId, UUID userId) {
         if (CourseGroupService.PROTECTED.equals(groups.place(courseId, groupId, List.of(userId)).get(0).outcome())) {
@@ -423,14 +423,14 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: enrolInternal
      *
-     * Núcleo de la matrícula manual, sin comprobar permisos: la crea o la actualiza (rol, ventana y estado), concede o retira el rol de
-     * curso ({@link #syncRoles}) y reconcilia los paralelos de la persona.
+     * Core of the manual enrolment, without checking permissions: creates or updates it (role, window and status), grants or removes the
+     * course role ({@link #syncRoles}) and reconciles the person's groups.
      *
-     * Si {@code endsAt} es nulo y el método manual define un periodo, el fin es el inicio (o ahora) más ese periodo.
+     * If {@code endsAt} is null and the manual method defines a period, the end is the start (or now) plus that period.
      *
      * Throws:
      *
-     *    DomainException con {@code VALIDATION} (rol inexistente o fin no posterior al inicio) o {@code NOT_FOUND} (usuario inexistente).
+     *    DomainException with {@code VALIDATION} (nonexistent role or end not after the start) or {@code NOT_FOUND} (nonexistent user).
      */
     Enrollment enrolInternal(CourseView c, UUID userId, String roleCode, Instant startsAt, Instant endsAt, boolean suspended) {
         EnrolMethod m = ensureManualMethod(c.id());
@@ -457,22 +457,22 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: importRows
      *
-     * Importación masiva con el método manual: informa fila a fila; con {@code dryRun} solo valida (vista previa). Exige los mismos
-     * permisos que matricular, también para la vista previa.
+     * Bulk import with the manual method: reports row by row; with {@code dryRun} it only validates (preview). Requires the same
+     * permissions as enrolling, also for the preview.
      *
      * Parameters:
      *
-     *    courseId - Curso destino.
-     *    rows     - Filas ya leídas del CSV ({@link EnrolmentCsv}).
-     *    dryRun   - Si es cierto, no escribe nada.
+     *    courseId - Target course.
+     *    rows     - Rows already read from the CSV ({@link EnrolmentCsv}).
+     *    dryRun   - If true, writes nothing.
      */
     public List<ImportResult> importRows(UUID courseId, List<EnrolmentCsv.Row> rows, boolean dryRun) {
         CourseView c = courses.require(courseId);
-        requireEnrolWrite(c);      // también la vista previa
+        requireEnrolWrite(c);      // also the preview
         boolean withGroups = rows.stream().anyMatch(r -> r.group() != null && !r.group().isBlank());
-        if (withGroups) requirePlacement(c);      // antes de escribir nada: 403 para toda la petición
+        if (withGroups) requirePlacement(c);      // before writing anything: 403 for the whole request
         c.requireWritable();
-        CourseGroupService.Lookup lookup = withGroups ? groups.lookup(courseId) : null;      // una vez por importación
+        CourseGroupService.Lookup lookup = withGroups ? groups.lookup(courseId) : null;      // once per import
         EnrolMethod manual = dryRun ? methods.findByCourseIdAndType(courseId, EnrolMethod.Type.MANUAL).stream().findFirst().orElse(null)
                 : ensureManualMethod(courseId);
         List<ImportResult> out = new ArrayList<>();
@@ -509,8 +509,8 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: updateEnrollment
      *
-     * Edita una matrícula (estado suspendido, rol o ventana) y reevalúa su rol de curso. Exige {@code enrol:manage} sin restricción de
-     * paralelo y que el curso no sea de solo lectura.
+     * Edits an enrolment (suspended status, role or window) and re-evaluates its course role. Requires {@code enrol:manage} without
+     * group restriction and that the course is not read-only.
      */
     public Enrollment updateEnrollment(UUID courseId, UUID enrollmentId, Boolean suspended, String roleCode, Instant startsAt,
                                        Instant endsAt, boolean clearStart, boolean clearEnd, UUID groupId, boolean clearGroup) {
@@ -535,8 +535,8 @@ public class EnrollmentService implements Enrollments {
         if (suspended != null) e.setStatus(suspended ? Enrollment.Status.SUSPENDED : Enrollment.Status.ACTIVE);
         enrollments.saveAndFlush(e);
         syncRoles(e, m, c.nodeId(), roleChanged);
-        if (roleChanged) groups.reconcileTargets(courseId, e.getUserId());      // docente ↔ estudiante cambia cuántos paralelos admite
-        // la pertenencia es de la persona, no de la matrícula; quitar gana si llegan las dos cosas
+        if (roleChanged) groups.reconcileTargets(courseId, e.getUserId());      // teacher ↔ student changes how many groups it admits
+        // the membership belongs to the person, not to the enrolment; removing wins if both arrive
         if (clearGroup) groups.clearMemberships(courseId, e.getUserId());
         else if (groupId != null) placeOrFail(courseId, groupId, e.getUserId());
         return e;
@@ -545,7 +545,7 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: unenrol
      *
-     * Da de baja una matrícula: la borra y revoca su rol de curso; el paralelo se reajusta (ver {@code CourseGroupService.onEnrollmentsRemoved}).
+     * Unenrols an enrolment: deletes it and revokes its course role; the group is readjusted (see {@code CourseGroupService.onEnrollmentsRemoved}).
      */
     public void unenrol(UUID courseId, UUID enrollmentId) {
         CourseView c = courses.require(courseId);
@@ -565,7 +565,7 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: removeRow
      *
-     * Borra la matrícula y revoca su rol; el paralelo lo reajusta quien llama (de golpe, si son varias).
+     * Deletes the enrolment and revokes its role; the caller readjusts the group (in one go, if there are several).
      */
     private void removeRow(Enrollment e, long courseNodeId) {
         if (e.isEffective()) permissions.unassignRole(e.getUserId(), courseNodeId, SOURCE, e.getId().toString());
@@ -573,7 +573,7 @@ public class EnrollmentService implements Enrollments {
         enrollments.flush();
     }
 
-    // ================================================================== autoservicio
+    // ================================================================== self-service
 
     @Transactional(readOnly = true)
     public List<SelfOption> selfOptions(UUID courseId) {
@@ -588,10 +588,10 @@ public class EnrollmentService implements Enrollments {
         }).toList();
     }
 
-    /** Una clave ya comprobada fuera de la transacción: contra qué hash se comprobó y si coincidía. */
+    /** A key already checked outside the transaction: against which hash it was checked and whether it matched. */
     public record KeyCheck(String keyHash, boolean matches) { }
 
-    /** Lo que da un paso de {@link #selfEnrol}: la matrícula, o el método (con su hash) contra el que falta comprobar la clave. */
+    /** What a step of {@link #selfEnrol} yields: the enrolment, or the method (with its hash) against which the key still has to be checked. */
     public record SelfEnrolStep(Enrollment enrollment, UUID methodId, String keyHash) {
         static SelfEnrolStep done(Enrollment enrollment) { return new SelfEnrolStep(enrollment, null, null); }
 
@@ -603,33 +603,33 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: selfEnrol
      *
-     * Un paso de la automatrícula; lo repite {@link SelfEnrolment}. Aquí no se calcula nada caro: comprobar la clave es un Argon2 y se
-     * hace fuera de la transacción.
+     * One step of self-enrolment; {@link SelfEnrolment} repeats it. Nothing expensive is computed here: checking the key is an Argon2
+     * and is done outside the transaction.
      *
-     * Si hace falta saber si la clave vale para un método y {@code checked} no lo trae (o lo trae para otro hash: cambiaron la clave
-     * entretanto), no se escribe nada y se devuelve qué comprobar; el intento cuenta para el freno de claves en ese momento, una vez por
-     * cálculo. Con lo necesario ya comprobado, decide igual que si lo hubiera calculado aquí.
+     * If it is necessary to know whether the key is valid for a method and {@code checked} does not carry it (or carries it for another
+     * hash: the key was changed in the meantime), nothing is written and what to check is returned; the attempt counts toward the key
+     * throttle at that moment, once per computation. With what is needed already checked, it decides just as if it had computed it here.
      *
-     * Reglas: exige {@code enrol:self} y curso visible; es idempotente si ya está matriculado por un método de autoservicio disponible;
-     * una suspensión en el curso (por cualquier método) no se sortea con una matrícula nueva; se prueban los métodos abiertos en el orden de
-     * la interfaz y, como mucho, {@link #MAX_KEY_CHECKS_PER_REQUEST} claves por petición (el resto cuenta como incorrecta, sin KDF); una
-     * docente restringida a su paralelo no entra por su cuenta en otro.
+     * Rules: requires {@code enrol:self} and a visible course; it is idempotent if the person is already enrolled through an available
+     * self-service method; a suspension in the course (through any method) cannot be bypassed with a new enrolment; the open methods
+     * are tried in interface order and, at most, {@link #MAX_KEY_CHECKS_PER_REQUEST} keys per request (the rest count as incorrect,
+     * without KDF); a teacher restricted to their group does not enter another one on their own.
      *
      * Parameters:
      *
-     *    courseId - Curso al que entrar.
-     *    methodId - Método elegido; nulo prueba todos los de autoservicio habilitados.
-     *    key      - Clave dada por la persona, o nula.
-     *    checked  - Claves ya comprobadas por método.
+     *    courseId - Course to enter.
+     *    methodId - Chosen method; null tries all the enabled self-service ones.
+     *    key      - Key given by the person, or null.
+     *    checked  - Keys already checked per method.
      *
      * Returns:
      *
-     *    La matrícula hecha, o el método contra el que falta comprobar la clave.
+     *    The resulting enrolment, or the method against which the key still has to be checked.
      *
      * Throws:
      *
-     *    DomainException con {@code ENROLMENT_CLOSED}, {@code ENROLMENT_KEY_INVALID}, {@code ENROLMENT_FULL}, {@code RATE_LIMITED}
-     *    (demasiados intentos de clave), {@code FORBIDDEN} o {@code COURSE_READ_ONLY}.
+     *    DomainException with {@code ENROLMENT_CLOSED}, {@code ENROLMENT_KEY_INVALID}, {@code ENROLMENT_FULL}, {@code RATE_LIMITED}
+     *    (too many key attempts), {@code FORBIDDEN} or {@code COURSE_READ_ONLY}.
      */
     public SelfEnrolStep selfEnrol(UUID courseId, UUID methodId, String key, Map<UUID, KeyCheck> checked) {
         UUID me = userId();
@@ -637,12 +637,12 @@ public class EnrollmentService implements Enrollments {
         if (!permissions.has(me, Capabilities.ENROL_SELF, c.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
         c.requireWritable();
         Instant now = Instant.now();
-        // Orden de la interfaz (sort_order, created_at): determinista, para que el tope de verificaciones de clave también lo sea.
+        // Interface order (sort_order, created_at): deterministic, so that the cap on key verifications is deterministic too.
         List<EnrolMethod> candidates = methods.findByCourseIdOrderBySortOrderAscCreatedAtAsc(courseId).stream()
                 .filter(m -> m.getType() == EnrolMethod.Type.SELF)
                 .filter(EnrolMethod::isEnabled).filter(m -> methodId == null || m.getId().equals(methodId)).toList();
         if (candidates.isEmpty()) throw new DomainException(ErrorCode.ENROLMENT_CLOSED);
-        // Si ya está matriculado por algún método de autoservicio disponible, la operación es idempotente.
+        // If already enrolled through an available self-service method, the operation is idempotent.
         for (EnrolMethod m : candidates) {
             Optional<Enrollment> existing = enrollments.findByMethodIdAndUserId(m.getId(), me);
             if (existing.isPresent()) {
@@ -650,7 +650,7 @@ public class EnrollmentService implements Enrollments {
                 return SelfEnrolStep.done(existing.get());
             }
         }
-        // Una suspensión en el curso, por cualquier método, no se sortea con una matrícula nueva.
+        // A suspension in the course, through any method, cannot be bypassed with a new enrolment.
         if (enrollments.findByCourseIdAndUserId(courseId, me).stream().anyMatch(e -> e.getStatus() == Enrollment.Status.SUSPENDED)) {
             throw new DomainException(ErrorCode.ENROLMENT_CLOSED);
         }
@@ -663,7 +663,7 @@ public class EnrollmentService implements Enrollments {
             if (m.getMaxEnrolled() != null && enrollments.countByMethodId(m.getId()) >= m.getMaxEnrolled()) continue;
             if (m.getKeyHash() == null) { chosen = m; break; }
             if (key != null && !key.isEmpty()) {
-                // Los métodos con clave por curso no tienen límite: pasado el tope, el resto cuenta como clave incorrecta, sin KDF.
+                // Methods with a per-course key have no limit: past the cap, the rest count as an incorrect key, without KDF.
                 if (keyChecks >= MAX_KEY_CHECKS_PER_REQUEST) { keyRejected = true; continue; }
                 keyChecks++;
                 KeyCheck check = checked.get(m.getId());
@@ -682,8 +682,8 @@ public class EnrollmentService implements Enrollments {
             }
             throw new DomainException(ErrorCode.ENROLMENT_FULL);
         }
-        // Una docente restringida a su paralelo no entra por su cuenta en otro: el destino del método la haría miembro de él
-        // (conserva sus paralelos manuales) y pasaría a ver y calificar a sus estudiantes.
+        // A teacher restricted to their group does not enter another one on their own: the method's target would make her a member of it
+        // (she keeps her manual groups) and she would start seeing and grading its students.
         if (chosen.getGroupId() != null && courseGroups.isRestricted(me, c)) throw new DomainException(ErrorCode.FORBIDDEN);
         Enrollment e = new Enrollment(chosen.getId(), courseId, me, chosen.getRoleCode(), me);
         Instant end = chosen.getPeriodSeconds() == null ? null : now.plusSeconds(chosen.getPeriodSeconds());
@@ -697,24 +697,25 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: selfUnenrol
      *
-     * Darse de baja de un curso al que se entró por autoservicio (aprox. {@code enrol/self:unenrolself}). Una matrícula suspendida (o
-     * vencida que suspende en vez de desmatricular) no se borra dándose de baja, porque {@link #selfEnrol} crearía otra activa.
+     * Unenrolling oneself from a course entered through self-service (approx. {@code enrol/self:unenrolself}). A suspended enrolment (or
+     * an expired one that suspends instead of unenrolling) is not deleted by unenrolling oneself, because {@link #selfEnrol} would create
+     * another active one.
      *
      * Throws:
      *
-     *    DomainException con {@code FORBIDDEN} si solo había matrículas que no se pueden borrar así, o {@code NOT_FOUND} si no tenía ninguna.
+     *    DomainException with {@code FORBIDDEN} if there were only enrolments that cannot be deleted this way, or {@code NOT_FOUND} if there were none.
      */
     public void selfUnenrol(UUID courseId) {
         UUID me = userId();
         CourseView c = courses.require(courseId);
-        c.requireWritable();   // sin capacidad previa que comprobar: darse de baja es de quien está matriculado
+        c.requireWritable();   // no prior capability to check: unenrolling oneself belongs to whoever is enrolled
         Instant now = Instant.now();
         int removed = 0;
         boolean refused = false;
         for (Enrollment e : enrollments.findByCourseIdAndUserId(courseId, me)) {
             EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
             if (m.getType() != EnrolMethod.Type.SELF) continue;
-            // Una suspensión (o un vencimiento que suspende) no se borra dándose de baja: selfEnrol crearía otra matrícula activa.
+            // A suspension (or an expiry that suspends) is not deleted by unenrolling oneself: selfEnrol would create another active enrolment.
             boolean expired = e.getEndsAt() != null && !e.getEndsAt().isAfter(now);
             if (e.getStatus() != Enrollment.Status.ACTIVE || (expired && m.getExpiryAction() != EnrolMethod.Action.UNENROL)) {
                 refused = true;
@@ -729,37 +730,37 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: throttleKey
      *
-     * Freno de claves de autoservicio: cuenta los intentos por usuario y método en una ventana de 10 minutos y, pasados
-     * {@code MAX_KEY_ATTEMPTS}, responde {@code RATE_LIMITED}.
+     * Self-service key throttle: counts the attempts per user and method in a 10-minute window and, past
+     * {@code MAX_KEY_ATTEMPTS}, responds {@code RATE_LIMITED}.
      */
     private void throttleKey(UUID userId, UUID methodId) {
         AtomicInteger n = keyFailures.get(userId + "|" + methodId, k -> new AtomicInteger());
         if (n.incrementAndGet() > MAX_KEY_ATTEMPTS) throw new DomainException(ErrorCode.RATE_LIMITED);
     }
 
-    // ================================================================== consultas
+    // ================================================================== queries
 
     /**
      * Function: participants
      *
-     * Participantes del curso, una fila por matrícula. Exige {@code enrol:view}.
+     * Participants of the course, one row per enrolment. Requires {@code enrol:view}.
      *
      * Parameters:
      *
-     *    courseId - Curso.
-     *    role     - Filtro por rol de curso.
-     *    status   - Filtro por estado de la matrícula.
-     *    query    - Búsqueda de texto sobre la persona.
-     *    group    - null = todos, {@link CourseGroups#NO_GROUP} = sin paralelo, otro valor = ese paralelo (vacío si quien mira no lo ve).
+     *    courseId - Course.
+     *    role     - Filter by course role.
+     *    status   - Filter by enrolment status.
+     *    query    - Text search over the person.
+     *    group    - null = all, {@link CourseGroups#NO_GROUP} = no group, any other value = that group (empty if the viewer cannot see it).
      *
-     * Un docente restringido no ve las filas de estudiantes de otros paralelos; las de docentes no se filtran.
+     * A restricted teacher does not see the student rows of other groups; teacher rows are not filtered.
      */
     @Transactional(readOnly = true)
     public List<Participant> participants(UUID courseId, String role, Enrollment.Status status, String query, UUID group) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_VIEW, c);
         UUID me = userId();
-        boolean restricted = courseGroups.isRestricted(me, c);        // se resuelve una sola vez por petición
+        boolean restricted = courseGroups.isRestricted(me, c);        // resolved only once per request
         if (group != null && !CourseGroups.NO_GROUP.equals(group) && !courseGroups.seesGroup(me, c, group, restricted)) return List.of();
         List<Enrollment> all = enrollments.findByCourseId(courseId).stream()
                 .filter(e -> role == null || role.isBlank() || e.getRoleCode().equals(role))
@@ -783,7 +784,7 @@ public class EnrollmentService implements Enrollments {
                     .map(Enrollment::getUserId).distinct().toList());
             visible = e -> !studentRoles.contains(e.getRoleCode()) || seen.contains(e.getUserId());
         }
-        // un restringido no recibe el id ni el nombre de los paralelos que no ve
+        // a restricted viewer receives neither the id nor the name of the groups they cannot see
         Set<UUID> mine = restricted ? courseGroups.groupsOf(me, courseId).stream().map(GroupRef::id).collect(Collectors.toSet()) : Set.of();
         Function<UUID, List<GroupRef>> shown = userId -> {
             List<GroupRef> all2 = groupsOf.getOrDefault(userId, List.of());
@@ -798,7 +799,7 @@ public class EnrollmentService implements Enrollments {
                 .toList();
     }
 
-    /** Usuarios que el docente puede matricular: búsqueda acotada, marcando los ya matriculados. Con la misma guarda que matricular. */
+    /** Users the teacher can enrol: bounded search, marking those already enrolled. With the same guard as enrolling. */
     @Transactional(readOnly = true)
     public Map<UserAccount, Boolean> enrollableUsers(UUID courseId, String query) {
         CourseView c = courses.require(courseId);
@@ -813,22 +814,22 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: myCourses
      *
-     * Cursos de la persona autenticada con matrícula vigente, sin los que le quedan ocultos, con sus roles y cuándo termina su acceso
-     * (nulo si alguna de sus matrículas no vence), ordenados por nombre.
+     * Courses of the authenticated person with a valid enrolment, excluding those hidden from them, with their roles and when their
+     * access ends (null if any of their enrolments does not expire), ordered by name.
      */
     @Transactional(readOnly = true)
     public List<MyCourse> myCourses() {
         UUID me = userId();
         Map<UUID, List<Enrollment>> byCourse = enrollments.findByUserIdAndEffectiveTrue(me).stream()
                 .collect(Collectors.groupingBy(Enrollment::getCourseId));
-        // Los ocultos se calculan de una vez: `isHiddenFor` por curso releía todas las categorías en cada vuelta.
+        // The hidden ones are computed in one go: `isHiddenFor` per course re-read all the categories on every iteration.
         Set<UUID> hidden = courses.hiddenForAmong(byCourse.keySet(), me);
         List<MyCourse> out = new ArrayList<>();
         for (CourseView c : courses.findAll(byCourse.keySet())) {
             if (hidden.contains(c.id())) continue;
             List<Enrollment> list = byCourse.get(c.id());
             Instant ends = list.stream().map(Enrollment::getEndsAt).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
-            if (list.stream().anyMatch(e -> e.getEndsAt() == null)) ends = null;       // alguna matrícula sin fin: acceso indefinido
+            if (list.stream().anyMatch(e -> e.getEndsAt() == null)) ends = null;       // some enrolment without an end: indefinite access
             out.add(new MyCourse(c, list.stream().map(Enrollment::getRoleCode).distinct().sorted().toList(), ends));
         }
         out.sort(Comparator.comparing(m -> m.course().fullName().toLowerCase()));
@@ -870,8 +871,8 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: studentIdsAnyState
      *
-     * Estudiantes con cualquier matrícula en el curso. Sin mirar si la matrícula está vigente, suspendida o vencida: solo deja fuera a
-     * quien ya no tiene ninguna (se borró).
+     * Students with any enrolment in the course. Without looking at whether the enrolment is valid, suspended or expired: it only
+     * leaves out whoever no longer has any (it was deleted).
      */
     @Override
     @Transactional(readOnly = true)
@@ -912,23 +913,23 @@ public class EnrollmentService implements Enrollments {
     }
 
     private static final String ENROLMENT_ACTIVE = "ACTIVE", ENROLMENT_SUSPENDED = "SUSPENDED", ENROLMENT_EXPIRED = "EXPIRED";
-    /** De más a menos fuerte: con varias matrículas manda la primera que tenga. */
+    /** From strongest to weakest: with several enrolments, the first one they have wins. */
     private static final List<String> ENROLMENT_STATES = List.of(ENROLMENT_ACTIVE, ENROLMENT_SUSPENDED, ENROLMENT_EXPIRED);
 
     /**
      * Function: studentRoleCodes
      *
-     * Códigos de los roles de curso de arquetipo estudiante. Si no hay ninguno, las consultas de estudiantes responden vacío.
+     * Codes of the course roles of the student archetype. If there are none, the student queries answer empty.
      */
     private List<String> studentRoleCodes() {
         return permissions.courseRoles().stream().filter(r -> "STUDENT".equals(r.archetype())).map(RoleView::code).toList();
     }
 
-    // ================================================================== cohortes (sincronización)
-    // La cohorte sigue funcionando con su curso cerrado (su periodo es informativo): lo que se salta es escribir en ESE curso, que queda
-    // como foto fija; el primer repaso tras reabrir el periodo (syncAllCohortMethods) aplica lo pendiente.
+    // ================================================================== cohorts (synchronisation)
+    // The cohort keeps working with its course closed (its period is informational): what is skipped is writing in THAT course, which
+    // stays as a snapshot; the first sweep after the period is reopened (syncAllCohortMethods) applies what is pending.
 
-    /** Matricula a los miembros que faltan y retira a quienes dejaron la cohorte; no reactiva matrículas suspendidas. No toca un curso de solo lectura. */
+    /** Enrols the missing members and removes those who left the cohort; it does not reactivate suspended enrolments. It does not touch a read-only course. */
     void syncCohortMethod(EnrolMethod m) {
         CourseView c = courses.require(m.getCourseId());
         if (c.readOnly()) return;
@@ -983,7 +984,7 @@ public class EnrollmentService implements Enrollments {
         syncRoles(e, m, c.nodeId(), false);
     }
 
-    /** Suspende o borra la matrícula según el método; devuelve si se borró (entonces el paralelo lo reajusta quien llama). */
+    /** Suspends or deletes the enrolment depending on the method; returns whether it was deleted (then the caller readjusts the group). */
     private boolean applyRemoval(EnrolMethod m, CourseView c, Enrollment e) {
         if (m.getRemovedAction() == EnrolMethod.Action.UNENROL) {
             removeRow(e, c.nodeId());
@@ -997,18 +998,18 @@ public class EnrollmentService implements Enrollments {
         return false;
     }
 
-    // ================================================================== reconciliación (tarea periódica por institución)
+    // ================================================================== reconciliation (periodic task per institution)
 
     /**
      * Function: reconcile
      *
-     * Tarea periódica por institución: concede o retira los roles cuando una ventana de fechas empieza o vence, y desmatricula las
-     * vencidas con acción de caducidad {@code UNENROL}. Procesa en rondas de 200 (hasta 10 por fase). Las consultas excluyen los cursos de
-     * solo lectura (en SQL, ver {@code EnrollmentRepository}): sus matrículas esperan a que se reabra el periodo.
+     * Periodic task per institution: grants or removes the roles when a date window starts or expires, and unenrols the expired ones
+     * with expiry action {@code UNENROL}. Processes in rounds of 200 (up to 10 per phase). The queries exclude read-only courses
+     * (in SQL, see {@code EnrollmentRepository}): their enrolments wait until the period is reopened.
      *
      * Returns:
      *
-     *    Cuántas matrículas cambió.
+     *    How many enrolments it changed.
      */
     public int reconcile() {
         int changed = 0;
@@ -1044,10 +1045,10 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: syncAllCohortMethods
      *
-     * Red de seguridad frente a eventos perdidos: repasa todos los métodos de cohorte de la institución y repara los paralelos de
-     * destino de los cursos que tengan algún método con destino (con una sola lectura de métodos; si ninguno lo tiene, no se toca ningún
-     * curso). Los cursos de solo lectura se saltan (lo hacen {@link #syncCohortMethod} y {@code CourseGroupService.reconcileTargets});
-     * al reabrir su periodo, la siguiente pasada los pone al día.
+     * Safety net against lost events: sweeps all the institution's cohort methods and repairs the target groups of the courses that
+     * have any method with a target (with a single read of methods; if none has one, no course is touched). Read-only courses are
+     * skipped (done by {@link #syncCohortMethod} and {@code CourseGroupService.reconcileTargets}); when their period is reopened, the
+     * next pass brings them up to date.
      */
     public void syncAllCohortMethods() {
         List<EnrolMethod> all = methods.findAll();
@@ -1062,15 +1063,15 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: syncRoles
      *
-     * Hace que la concesión del rol de curso coincida con la vigencia de la matrícula: si dejó de ser vigente (o cambió el rol) revoca la
-     * asignación; si debe serlo y no lo es, la concede. Mantiene el indicador {@code effective} de la matrícula.
+     * Makes the course role grant match the validity of the enrolment: if it stopped being valid (or the role changed) it revokes the
+     * assignment; if it should be valid and is not, it grants it. Maintains the enrolment's {@code effective} flag.
      *
      * Parameters:
      *
-     *    e            - Matrícula a sincronizar.
-     *    m            - Su método.
-     *    courseNodeId - Nodo del curso en el árbol de contextos, donde se asignan los roles.
-     *    roleChanged  - Si el rol de la matrícula acaba de cambiar (fuerza revocar el anterior).
+     *    e            - Enrolment to synchronise.
+     *    m            - Its method.
+     *    courseNodeId - Course node in the context tree, where the roles are assigned.
+     *    roleChanged  - Whether the enrolment's role has just changed (forces revoking the previous one).
      */
     void syncRoles(Enrollment e, EnrolMethod m, long courseNodeId, boolean roleChanged) {
         boolean should = isEffective(e, m, Instant.now());
@@ -1088,8 +1089,8 @@ public class EnrollmentService implements Enrollments {
     /**
      * Function: isEffective
      *
-     * Regla de vigencia: la matrícula está activa (no suspendida), su método habilitado y {@code now} cae dentro de su ventana
-     * ({@code startsAt} incluido, {@code endsAt} excluido).
+     * Validity rule: the enrolment is active (not suspended), its method enabled and {@code now} falls within its window
+     * ({@code startsAt} inclusive, {@code endsAt} exclusive).
      */
     static boolean isEffective(Enrollment e, EnrolMethod m, Instant now) {
         return e.getStatus() == Enrollment.Status.ACTIVE && m.isEnabled()
@@ -1120,10 +1121,10 @@ public class EnrollmentService implements Enrollments {
     }
 
     /**
-     * Matricular, editar una matrícula, dar de baja, importar (también la vista previa) y buscar a quién matricular: {@code enrol:manage}
-     * y no estar restringido a los propios paralelos. Quien lo está alcanzaría con estas escrituras a estudiantes de otros paralelos, o
-     * se levantaría la restricción matriculando como docente a una segunda cuenta (la misma razón que en {@code CourseGroupService.requireManage}).
-     * La autoinscripción y los caminos del sistema (cohortes, membresías, reconciliación) no pasan por aquí.
+     * Enrolling, editing an enrolment, unenrolling, importing (also the preview) and searching for whom to enrol: {@code enrol:manage}
+     * and not being restricted to one's own groups. Someone who is would reach students of other groups with these writes, or would lift
+     * the restriction by enrolling a second account as a teacher (the same reason as in {@code CourseGroupService.requireManage}).
+     * Self-enrolment and the system paths (cohorts, memberships, reconciliation) do not go through here.
      */
     private void requireEnrolWrite(CourseView c) {
         require(Capabilities.ENROL_MANAGE, c);
@@ -1131,8 +1132,9 @@ public class EnrollmentService implements Enrollments {
     }
 
     /**
-     * Escribir paralelos al matricular, tras {@link #requireEnrolWrite} (que ya descartó la restricción, resuelta una vez por petición):
-     * falta solo {@code group:manage}. Es la guarda de {@code CourseGroupService.requirePlacement} sin volver a resolver la restricción.
+     * Writing groups when enrolling, after {@link #requireEnrolWrite} (which already ruled out the restriction, resolved once per
+     * request): only {@code group:manage} is missing. It is the guard of {@code CourseGroupService.requirePlacement} without resolving
+     * the restriction again.
      */
     private void requirePlacement(CourseView c) {
         require(Capabilities.GROUP_MANAGE, c);

@@ -15,10 +15,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: PagoPluxEventStore
  *
- * Avisos recibidos del procesador ({@code pagoplux_event}, tabla global sin {@code tenant_id}; spec §4.3). El aviso no trae id de evento:
- * {@code UNIQUE (transaction_id, state)} es la idempotencia. Nunca guarda el cuerpo crudo ni la identificación en claro. Cada escritura es
- * una transacción corta propia (como {@code PayPalEventStore}): la fila existe aunque el procesamiento falle después y el webhook
- * responda 500.
+ * Notices received from the processor ({@code pagoplux_event}, global table without {@code tenant_id}; spec §4.3). The notice carries no
+ * event id: {@code UNIQUE (transaction_id, state)} is the idempotency. It never stores the raw body or the plain identification. Each write
+ * is its own short transaction (like {@code PayPalEventStore}): the row exists even if processing fails afterwards and the webhook answers
+ * 500.
  */
 @Component
 public class PagoPluxEventStore {
@@ -26,17 +26,17 @@ public class PagoPluxEventStore {
     /**
      * Class: Event
      *
-     * Una fila de {@code pagoplux_event}: el aviso del procesador con su importe, el HMAC de la identificación ({@code clientIdHash}), el pedido
-     * con el que se casó ({@code intentId}, nulo si está sin casar) y su cierre ({@code processedAt} y {@code note}). {@code paidAt} es la
-     * {@code fecha} del aviso, nula si no se pudo leer; {@code receivedAt} es la hora de recepción.
+     * A {@code pagoplux_event} row: the processor's notice with its amount, the identification's HMAC ({@code clientIdHash}), the order it
+     * was matched with ({@code intentId}, null if unmatched) and its closure ({@code processedAt} and {@code note}). {@code paidAt} is the
+     * notice's {@code fecha}, null if it could not be read; {@code receivedAt} is the reception time.
      */
     public record Event(UUID id, String transactionId, String state, int amountCents, String clientIdHash, String cardIssuer, String cardType, String tipoPago,
                         String voucher, Instant paidAt, Instant receivedAt, UUID intentId, Instant processedAt, String note) {
         /**
          * Function: registeredManually
          *
-         * Un aviso que una persona registró desde la cuarentena ({@link PagoPluxEventStore#registerFromQuarantine}) y que sigue abierto: solo
-         * una persona lo liquida, desde la bandeja. Cerrado (liquidado o descartado) deja de serlo: su nota pasa a ser otra.
+         * A notice that a person registered from quarantine ({@link PagoPluxEventStore#registerFromQuarantine}) and that is still open:
+         * only a person settles it, from the inbox. Once closed (settled or discarded) it stops being so: its note becomes another one.
          */
         public boolean registeredManually() { return processedAt == null && note != null && note.startsWith(REGISTERED_PREFIX); }
     }
@@ -57,7 +57,8 @@ public class PagoPluxEventStore {
     /**
      * Function: insertIfAbsent
      *
-     * {@code true} si el aviso es nuevo; la repetición de un mismo (id_transaccion, estado) no inserta ni modifica nada. Sin {@code receivedAt} rige {@code now()}.
+     * {@code true} if the notice is new; the repetition of the same (id_transaccion, estado) neither inserts nor modifies anything. Without
+     * {@code receivedAt}, {@code now()} applies.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean insertIfAbsent(Event e) { return insert(e); }
@@ -65,7 +66,7 @@ public class PagoPluxEventStore {
     /**
      * Function: insert
      *
-     * El {@code INSERT} de {@link #insertIfAbsent}, sin transacción propia: lo reutiliza {@link #registerFromQuarantine} dentro de la suya.
+     * The {@code INSERT} of {@link #insertIfAbsent}, without its own transaction: {@link #registerFromQuarantine} reuses it inside its own.
      */
     private boolean insert(Event e) {
         return jdbc.sql("""
@@ -83,7 +84,7 @@ public class PagoPluxEventStore {
     /**
      * Function: byTransaction
      *
-     * El aviso de una transacción con un estado dado (la clave de idempotencia {@code (id_transaccion, estado)}).
+     * The notice of a transaction with a given state (the idempotency key {@code (id_transaccion, estado)}).
      */
     @Transactional(readOnly = true)
     public Optional<Event> byTransaction(String transactionId, String state) {
@@ -99,8 +100,8 @@ public class PagoPluxEventStore {
     /**
      * Function: unprocessed
      *
-     * Avisos sin cerrar recibidos antes de {@code olderThan} y después de {@code since}, el más reciente primero: los que la liquidación no
-     * llegó a cerrar (caída a medias) y los que quedaron sin casar, para reintentarlos.
+     * Unclosed notices received before {@code olderThan} and after {@code since}, most recent first: those the settlement did not get to
+     * close (a half-done crash) and those left unmatched, to retry them.
      */
     @Transactional(readOnly = true)
     public List<Event> unprocessed(Instant olderThan, Instant since, int limit) {
@@ -113,9 +114,9 @@ public class PagoPluxEventStore {
     /**
      * Function: link
      *
-     * Casa el aviso con el pedido (queda constancia aunque el pedido no llegue a liquidarse). {@code true} si el aviso existía y quedó casado;
-     * {@code false} si ya no existe (p. ej. {@link #annulRegistered} lo borró mientras tanto): el llamador no debe seguir adelante con un aviso
-     * que ya no está. Anular y casar se serializan en el bloqueo de la fila del aviso.
+     * Matches the notice with the order (a record remains even if the order never gets settled). {@code true} if the notice existed and was
+     * matched; {@code false} if it no longer exists (e.g. {@link #annulRegistered} deleted it in the meantime): the caller must not go
+     * ahead with a notice that is no longer there. Annulling and matching are serialized on the notice row's lock.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean link(UUID eventId, UUID intentId) {
@@ -125,7 +126,7 @@ public class PagoPluxEventStore {
     /**
      * Function: markProcessed
      *
-     * Cierra el aviso: {@code processed_at = now()} y la nota (puede ser nula) con el desenlace.
+     * Closes the notice: {@code processed_at = now()} and the note (may be null) with the outcome.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markProcessed(UUID eventId, String note) {
@@ -135,33 +136,33 @@ public class PagoPluxEventStore {
     /**
      * Constant: DISCARDED_PREFIX
      *
-     * Prefijo de la nota de un aviso descartado desde la bandeja.
+     * Prefix of the note of a notice discarded from the inbox.
      */
     public static final String DISCARDED_PREFIX = "DESCARTADO: ";
 
     /**
      * Constant: REGISTERED_PREFIX
      *
-     * Prefijo de la nota de un aviso registrado a mano desde la cuarentena (ola 2, R1); {@link Event#registeredManually} lo reconoce por él.
+     * Prefix of the note of a notice registered by hand from quarantine (wave 2, R1); {@link Event#registeredManually} recognizes it by it.
      */
     public static final String REGISTERED_PREFIX = "REGISTRADO: ";
 
-    /** Un aviso de la bandeja: sin pedido y sin cerrar. La misma condición para listarla ({@link #unmatched}) y para descartar ({@link #discard}). */
+    /** An inbox notice: without an order and unclosed. The same condition to list it ({@link #unmatched}) and to discard ({@link #discard}). */
     private static final String IN_INBOX = "intent_id IS NULL AND processed_at IS NULL";
 
-    /** Lo que {@link #discard} añade a {@link #IN_INBOX}: que no sea un aviso registrado a mano ({@value #REGISTERED_PREFIX}); lleva el parámetro {@code registered}. */
+    /** What {@link #discard} adds to {@link #IN_INBOX}: that it is not a notice registered by hand ({@value #REGISTERED_PREFIX}); it carries the {@code registered} parameter. */
     private static final String NOT_REGISTERED = "(note IS NULL OR NOT starts_with(note, CAST(:registered AS text)))";
 
     /**
      * Function: discard
      *
-     * Descarta desde la bandeja: cierra el aviso con la nota del superadministrador ({@value #DISCARDED_PREFIX} + nota). Solo un aviso de
-     * la bandeja (sin pedido y sin cerrar): uno casado o ya cerrado tiene su desenlace (pago, revisión, estado que no liquida o un
-     * descarte anterior) y no se toca. Tampoco uno registrado a mano y aún abierto ({@value #REGISTERED_PREFIX}, ola 3 R3): descartarlo lo
-     * cerraba con su clave {@code (id_transaccion, PAGADO)} ocupada y sin cobro aplicado, y el aviso real de esa transacción no se guardaba;
-     * lo que corresponde es {@link #annulRegistered}. {@code false} si no existe o no puede descartarse (ya casado, ya cerrado o
-     * registrado a mano y abierto): no dice cuál de las causas; quien necesite distinguir «no existe» (404) lo comprueba antes con
-     * {@link #byId}.
+     * Discards from the inbox: closes the notice with the superadministrator's note ({@value #DISCARDED_PREFIX} + note). Only an inbox
+     * notice (without an order and unclosed): a matched or already closed one has its outcome (payment, review, a state that does not
+     * settle or an earlier discard) and is not touched. Nor one registered by hand and still open ({@value #REGISTERED_PREFIX}, wave 3 R3):
+     * discarding it would close it with its key {@code (id_transaccion, PAGADO)} occupied and with no charge applied, and the real notice
+     * of that transaction would not be stored; what applies is {@link #annulRegistered}. {@code false} if it does not exist or cannot be
+     * discarded (already matched, already closed or registered by hand and open): it does not say which of the causes; whoever needs to
+     * distinguish «does not exist» (404) checks beforehand with {@link #byId}.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean discard(UUID eventId, String note) {
@@ -172,7 +173,7 @@ public class PagoPluxEventStore {
     /**
      * Function: unmatched
      *
-     * Bandeja de avisos sin casar: sin pedido y sin cerrar, el último recibido primero.
+     * Inbox of unmatched notices: without an order and unclosed, the last received first.
      */
     @Transactional(readOnly = true)
     public List<Event> unmatched(int limit) {
@@ -183,18 +184,18 @@ public class PagoPluxEventStore {
     /**
      * Class: OtherState
      *
-     * Un aviso guardado con estado distinto de {@value SettlementService#PAID_STATE} para la lista «Avisos con otro estado» de la bandeja.
-     * Solo lo que la lista muestra: ni el hash de la identificación, ni el comprobante, ni la tarjeta, ni la nota. {@code intentStatus}: el
-     * estado del pedido con que se casó, o nulo si no se casó (o el pedido ya no existe).
+     * A notice stored with a state other than {@value SettlementService#PAID_STATE} for the inbox's «Notices with another state» list. Only
+     * what the list shows: no identification hash, no receipt, no card, no note. {@code intentStatus}: the status of the order it was
+     * matched with, or null if it was not matched (or the order no longer exists).
      */
     public record OtherState(UUID id, Instant receivedAt, String transactionId, String state, int amountCents, String intentStatus) { }
 
     /**
      * Function: otherStates
      *
-     * Avisos con estado distinto de {@value SettlementService#PAID_STATE} (el único que liquida; el de éxito se guarda canonizado a él)
-     * recibidos desde {@code since}, el más reciente primero. Son los que se cierran fuera de la bandeja (constancia sin liquidar) y que
-     * antes solo dejaban un WARN. Solo lectura: nada de lo que lista se puede tratar desde aquí.
+     * Notices with a state other than {@value SettlementService#PAID_STATE} (the only one that settles; the success one is stored
+     * canonicalized to it) received since {@code since}, most recent first. They are those that are closed outside the inbox (a record
+     * without settling) and that previously only left a WARN. Read-only: nothing it lists can be handled from here.
      */
     @Transactional(readOnly = true)
     public List<OtherState> otherStates(Instant since, int limit) {
@@ -212,10 +213,10 @@ public class PagoPluxEventStore {
     /**
      * Enum: Reason
      *
-     * Motivo (código fijo) de un aviso autenticado pero inaceptable que va a cuarentena (ola 1, R1). {@link #UNKNOWN} es solo de lectura
-     * (ola 2, R10): un motivo que la tabla guarda y esta versión no conoce (p. ej. el que escribió una versión posterior durante un
-     * despliegue gradual) se lee como {@code UNKNOWN} en vez de romper toda la lista; nunca se guarda ({@link #quarantine} lo rechaza y el
-     * {@code CHECK} de la tabla tampoco lo admite).
+     * Reason (fixed code) for an authenticated but unacceptable notice that goes to quarantine (wave 1, R1). {@link #UNKNOWN} is read-only
+     * (wave 2, R10): a reason that the table stores and this version does not know (e.g. one written by a later version during a rolling
+     * deployment) is read as {@code UNKNOWN} instead of breaking the whole list; it is never stored ({@link #quarantine} rejects it and the
+     * table's {@code CHECK} does not admit it either).
      */
     public enum Reason {
         EMPTY_BODY, BODY_TOO_LARGE, NOT_JSON, NOT_AN_OBJECT, INVALID_FIELDS, UNKNOWN;
@@ -223,7 +224,7 @@ public class PagoPluxEventStore {
         /**
          * Function: read
          *
-         * El motivo que guarda la tabla como texto; {@link #UNKNOWN} (y no una excepción) si es nulo o no es de esta versión.
+         * The reason the table stores as text; {@link #UNKNOWN} (and not an exception) if it is null or not from this version.
          */
         public static Reason read(String stored) {
             if (stored == null) return UNKNOWN;
@@ -238,8 +239,8 @@ public class PagoPluxEventStore {
     /**
      * Class: Quarantined
      *
-     * Una fila de cuarentena ({@code pagoplux_rejected_notice}). Sin el cuerpo ni valores libres: {@code transactionId} y {@code state},
-     * si se pudieron leer, saneados; {@code failingFields}, los nombres de los campos que fallan (vacío si el cuerpo no llegó a leerse).
+     * A quarantine row ({@code pagoplux_rejected_notice}). Without the body or free-form values: {@code transactionId} and {@code state},
+     * if they could be read, sanitized; {@code failingFields}, the names of the failing fields (empty if the body could not be read).
      */
     public record Quarantined(UUID id, Instant receivedAt, Reason reason, List<String> failingFields, String transactionId, String state, Integer amountCents,
                               int bodySize) { }
@@ -247,41 +248,43 @@ public class PagoPluxEventStore {
     /**
      * Constant: PINNED_STATE
      *
-     * El estado ({@value}) de la fila de cuarentena que la bandeja fija arriba (ola 2, R7): un aviso de pago ilegible, dinero recibido que
-     * nunca se aplicó. Es el estado exacto que el webhook guarda canonizado ({@link SettlementService#PAID_STATE}); un estado nulo no lo es.
+     * The state ({@value}) of the quarantine row that the inbox pins at the top (wave 2, R7): an unreadable payment notice, money received
+     * that was never applied. It is the exact state the webhook stores canonicalized ({@link SettlementService#PAID_STATE}); a null state
+     * is not it.
      */
     public static final String PINNED_STATE = SettlementService.PAID_STATE;
 
     /**
      * Constant: QUARANTINE_MAX_STATE
      *
-     * Topes de lo que se guarda de un aviso en cuarentena (los mismos que comprueba la tabla).
+     * Caps on what is stored of a quarantined notice (the same ones the table checks).
      */
     static final int QUARANTINE_MAX_STATE = 32;
 
     /**
      * Function: quarantine
      *
-     * Guarda en cuarentena un aviso autenticado pero inaceptable, en su propia transacción corta. Sanea lo que recibe (aunque el llamador
-     * ya lo haya hecho): {@code transactionId} y {@code state} quedan con solo {@code [A-Za-z0-9_ -]} y a lo sumo {@value TransactionIds#MAX}
-     * y {@value #QUARANTINE_MAX_STATE} caracteres, o nulos si no queda nada; un importe no positivo no se guarda. No toca avisos ni pedidos.
+     * Stores in quarantine an authenticated but unacceptable notice, in its own short transaction. It sanitizes what it receives (even if
+     * the caller already did): {@code transactionId} and {@code state} are left with only {@code [A-Za-z0-9_ -]} and at most
+     * {@value TransactionIds#MAX} and {@value #QUARANTINE_MAX_STATE} characters, or null if nothing remains; a non-positive amount is not
+     * stored. It touches no notices or orders.
      *
      * Parameters:
      *
-     *    reason        - Motivo del rechazo; no puede ser {@link Reason#UNKNOWN}.
-     *    failingFields - Nombres de los campos que fallan.
-     *    transactionId - Id de transacción legible, si lo hay.
-     *    state         - Estado legible, si lo hay.
-     *    amountCents   - Importe legible, si lo hay.
-     *    bodySize      - Tamaño del cuerpo en bytes.
+     *    reason        - Reason for the rejection; it cannot be {@link Reason#UNKNOWN}.
+     *    failingFields - Names of the failing fields.
+     *    transactionId - Readable transaction id, if any.
+     *    state         - Readable state, if any.
+     *    amountCents   - Readable amount, if any.
+     *    bodySize      - Body size in bytes.
      *
      * Returns:
      *
-     *    El id de la fila.
+     *    The row id.
      *
      * Throws:
      *
-     *    IllegalArgumentException - Si {@code reason} es {@link Reason#UNKNOWN} (solo de lectura): antes de ejecutar SQL.
+     *    IllegalArgumentException - If {@code reason} is {@link Reason#UNKNOWN} (read-only): before executing SQL.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public UUID quarantine(Reason reason, List<String> failingFields, String transactionId, String state, Integer amountCents, int bodySize) {
@@ -300,40 +303,42 @@ public class PagoPluxEventStore {
     /**
      * Enum: RegisterOutcome
      *
-     * Desenlace de {@link #registerFromQuarantine}.
+     * Outcome of {@link #registerFromQuarantine}.
      */
     public enum RegisterOutcome {
-        /** Se creó el aviso y la fila quedó resuelta. */
+        /** The notice was created and the row was resolved. */
         REGISTERED,
-        /** Ya existía un aviso {@code PAGADO} de esa transacción: no se duplica y la fila queda resuelta igualmente. */
+        /** A {@code PAGADO} notice for that transaction already existed: it is not duplicated and the row is resolved all the same. */
         ALREADY_RECORDED,
-        /** La fila de cuarentena no existe. */
+        /** The quarantine row does not exist. */
         NOT_FOUND,
-        /** La fila ya estaba resuelta o su estado no es {@code PAGADO} (nulo incluido). */
+        /** The row was already resolved or its state is not {@code PAGADO} (null included). */
         NOT_REGISTRABLE
     }
 
     /**
      * Class: Registration
      *
-     * {@code eventId}: el aviso creado ({@code REGISTERED}) o el que ya existía ({@code ALREADY_RECORDED}); nulo en los otros dos desenlaces.
+     * {@code eventId}: the created notice ({@code REGISTERED}) or the one that already existed ({@code ALREADY_RECORDED}); null in the
+     * other two outcomes.
      */
     public record Registration(RegisterOutcome outcome, UUID eventId) { }
 
     /**
      * Function: registerFromQuarantine
      *
-     * «Registrar aviso» (ola 2, R1 a R4): convierte una fila de cuarentena sin resolver y con estado {@value SettlementService#PAID_STATE}
-     * (dinero recibido que nunca se aplicó) en un aviso abierto y sin casar, que «Vincular a pedido» liquida. Todo en una sola transacción:
-     * la fila se bloquea ({@code FOR UPDATE}) hasta el final, así que dos registros a la vez no crean dos avisos (el segundo la encuentra
-     * ya resuelta); el aviso se inserta con {@code ON CONFLICT DO NOTHING} y la fila se marca resuelta en ambos casos.
+     * «Register notice» (wave 2, R1 to R4): turns an unresolved quarantine row with state {@value SettlementService#PAID_STATE} (money
+     * received that was never applied) into an open, unmatched notice, which «Link to order» settles. All in a single transaction: the row
+     * is locked ({@code FOR UPDATE}) until the end, so two registrations at once do not create two notices (the second finds it already
+     * resolved); the notice is inserted with {@code ON CONFLICT DO NOTHING} and the row is marked resolved in both cases.
      *
-     * El aviso lleva el id y el importe que tecleó la persona, la nota con {@value #REGISTERED_PREFIX}, {@code paid_at} igual a la
-     * recepción de la fila (la mejor aproximación del pago), {@code received_at} ahora y nada más: ni identificación, ni tarjeta, ni
-     * comprobante, ni pedido; la liquidación automática lo ignora ({@link Event#registeredManually}). El llamador valida los tres datos.
+     * The notice carries the id and amount the person typed, the note with {@value #REGISTERED_PREFIX}, {@code paid_at} equal to the row's
+     * reception (the best approximation of the payment), {@code received_at} now and nothing else: no identification, no card, no receipt,
+     * no order; the automatic settlement ignores it ({@link Event#registeredManually}). The caller validates the three data.
      *
-     * Con {@code REGISTERED} la fila guarda además el enlace al aviso que creó ({@code registered_event_id}, V63), que es lo que permite
-     * {@link #annulRegistered}; con {@code ALREADY_RECORDED} no (el aviso es de otra entrega y anularlo no debe reabrir esta fila).
+     * With {@code REGISTERED} the row also stores the link to the notice it created ({@code registered_event_id}, V63), which is what
+     * enables {@link #annulRegistered}; with {@code ALREADY_RECORDED} it does not (the notice belongs to another delivery and annulling it
+     * must not reopen this row).
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Registration registerFromQuarantine(UUID quarantineId, String transactionId, int amountCents, String note) {
@@ -349,12 +354,13 @@ public class PagoPluxEventStore {
         if (insert(e)) {
             registration = new Registration(RegisterOutcome.REGISTERED, e.id());
         } else {
-            // la primera entrega sí llegó (o la registró otra fila de la misma transacción): se conserva tal cual
+            // the first delivery did arrive (or another row of the same transaction registered it): it is kept as is
             UUID existing = jdbc.sql("SELECT id FROM pagoplux_event WHERE transaction_id = :tx AND state = :state").param("tx", transactionId)
                     .param("state", SettlementService.PAID_STATE).query(UUID.class).single();
             registration = new Registration(RegisterOutcome.ALREADY_RECORDED, existing);
         }
-        // el enlace solo si esta fila CREÓ el aviso: en ALREADY_RECORDED el aviso es de otra entrega y anularlo no debe reabrir esta fila (ola 3, R7)
+        // the link only if this row CREATED the notice: in ALREADY_RECORDED the notice belongs to another delivery and annulling it must
+        // not reopen this row (wave 3, R7)
         jdbc.sql("UPDATE pagoplux_rejected_notice SET resolved_at = now(), registered_event_id = CAST(:event AS uuid) WHERE id = :id")
                 .param("id", quarantineId).param("event", registration.outcome() == RegisterOutcome.REGISTERED ? registration.eventId() : null).update();
         return registration;
@@ -363,44 +369,45 @@ public class PagoPluxEventStore {
     /**
      * Enum: AnnulOutcome
      *
-     * Desenlace de {@link #annulRegistered}.
+     * Outcome of {@link #annulRegistered}.
      */
     public enum AnnulOutcome {
-        /** Se borró el aviso y se reabrió su fila de cuarentena. */
+        /** The notice was deleted and its quarantine row was reopened. */
         ANNULLED,
-        /** El aviso no existe (p. ej. otra persona lo anuló antes). */
+        /** The notice does not exist (e.g. another person annulled it earlier). */
         NOT_FOUND,
-        /** El aviso existe pero no es uno registrado a mano que siga abierto y sin pedido: lo tiene casado, está cerrado o es un aviso real del webhook. */
+        /** The notice exists but is not a hand-registered one that is still open and without an order: it is matched, closed or a real webhook notice. */
         NOT_ANNULLABLE,
-        /** Es un aviso registrado a mano y abierto, pero ninguna fila de cuarentena lo tiene enlazado (se registró con la imagen anterior a V63): no se toca. */
+        /** It is a hand-registered, open notice, but no quarantine row has it linked (it was registered with the image prior to V63): it is not touched. */
         NO_SOURCE
     }
 
     /**
      * Class: Annulment
      *
-     * {@code quarantineId}: la fila de cuarentena que se reabrió; nulo salvo con {@link AnnulOutcome#ANNULLED}.
+     * {@code quarantineId}: the quarantine row that was reopened; null except with {@link AnnulOutcome#ANNULLED}.
      */
     public record Annulment(AnnulOutcome outcome, UUID quarantineId) { }
 
     /**
      * Function: annulRegistered
      *
-     * «Anular registro» (ola 3, R1, R2, R7 y R10): deshace un aviso que «Registrar aviso» creó, para registrarlo de nuevo con los datos
-     * correctos (corregir es anular y registrar otra vez: el {@code id_transaccion} y el importe son la clave de idempotencia). Borra el
-     * aviso y reabre la fila de cuarentena que lo creó ({@code resolved_at} y {@code registered_event_id} nulos), conservando su fecha de
-     * recepción: vuelve a la bandeja fijada arriba. Todo en una sola transacción.
+     * «Annul registration» (wave 3, R1, R2, R7 and R10): undoes a notice that «Register notice» created, to register it again with the
+     * correct data (correcting is annulling and registering again: the {@code id_transaccion} and the amount are the idempotency key). It
+     * deletes the notice and reopens the quarantine row that created it ({@code resolved_at} and {@code registered_event_id} null), keeping
+     * its reception date: it goes back to the inbox pinned at the top. All in a single transaction.
      *
-     * Orden de bloqueos (R10), el mismo de {@link #registerFromQuarantine}: primero la fila de cuarentena que lo tiene enlazado
-     * ({@code FOR UPDATE}; puede no haberla) y después el aviso ({@code FOR UPDATE}). Así dos anulaciones a la vez, o una anulación y un
-     * registro, no cruzan bloqueos; y anular y casar ({@link #link}) se serializan en el bloqueo del aviso: o el aviso se borra y el
-     * casado devuelve {@code false}, o el casado gana y aquí se ve {@code intent_id} ({@link AnnulOutcome#NOT_ANNULLABLE}); nunca un aviso
-     * con pedido y la fila reabierta. La fila se reabre ANTES de borrar el aviso: el {@code ON DELETE SET NULL} de la clave foránea
-     * borraría el enlace. El {@code DELETE} repite las condiciones por si el aviso cambiara entre la lectura y el borrado.
+     * Lock order (R10), the same as {@link #registerFromQuarantine}: first the quarantine row that has it linked ({@code FOR UPDATE}; there
+     * may be none) and then the notice ({@code FOR UPDATE}). This way two annulments at once, or an annulment and a registration, do not
+     * cross locks; and annulling and matching ({@link #link}) are serialized on the notice's lock: either the notice is deleted and the
+     * match returns {@code false}, or the match wins and here {@code intent_id} is seen ({@link AnnulOutcome#NOT_ANNULLABLE}); never a
+     * notice with an order and the row reopened. The row is reopened BEFORE deleting the notice: the foreign key's
+     * {@code ON DELETE SET NULL} would erase the link. The {@code DELETE} repeats the conditions in case the notice changed between the
+     * read and the delete.
      *
-     * Solo se reabre la fila enlazada: una fila de un reintento de la misma transacción, resuelta como {@code ALREADY_RECORDED}, no
-     * tiene enlace y sigue resuelta (R7). Los desenlaces se comprueban por este orden: aviso inexistente, aviso no anulable, y por último
-     * sin fila de origen (R2).
+     * Only the linked row is reopened: a row from a retry of the same transaction, resolved as {@code ALREADY_RECORDED}, has no link and
+     * stays resolved (R7). The outcomes are checked in this order: nonexistent notice, non-annullable notice, and lastly without an origin
+     * row (R2).
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Annulment annulRegistered(UUID eventId) {
@@ -414,7 +421,7 @@ public class PagoPluxEventStore {
         jdbc.sql("UPDATE pagoplux_rejected_notice SET resolved_at = NULL, registered_event_id = NULL WHERE id = :id").param("id", quarantineId).update();
         int deleted = jdbc.sql("DELETE FROM pagoplux_event WHERE id = :id AND " + IN_INBOX + " AND starts_with(note, CAST(:registered AS text))")
                 .param("id", eventId).param("registered", REGISTERED_PREFIX).update();
-        // con el aviso bloqueado no puede ocurrir; si ocurriera, deshacer la reapertura de la fila antes que dejarla reabierta con su aviso vivo
+        // with the notice locked it cannot happen; if it did, undo the row's reopening rather than leave it reopened with its notice alive
         if (deleted != 1) throw new IllegalStateException("No se pudo borrar el aviso registrado " + eventId + " que se había comprobado anulable");
         return new Annulment(AnnulOutcome.ANNULLED, quarantineId);
     }
@@ -422,29 +429,31 @@ public class PagoPluxEventStore {
     /**
      * Enum: QuarantineDiscard
      *
-     * Desenlace de {@link #discardQuarantine}.
+     * Outcome of {@link #discardQuarantine}.
      */
     public enum QuarantineDiscard {
-        /** La fila quedó resuelta con la nota. */
+        /** The row was resolved with the note. */
         DISCARDED,
-        /** La fila de cuarentena no existe. */
+        /** The quarantine row does not exist. */
         NOT_FOUND,
-        /** La fila ya estaba resuelta (registrada, descartada o cerrada a mano): no se toca ni se pisa su nota. */
+        /** The row was already resolved (registered, discarded or closed by hand): it is not touched and its note is not overwritten. */
         ALREADY_RESOLVED
     }
 
     /**
      * Function: discardQuarantine
      *
-     * «Descartar fila de cuarentena» (ola 3, R4): cierra con una nota una fila sin resolver que no corresponde a un cobro real. De cualquier
-     * estado ({@code PAGADO}, otro o nulo) y motivo. Una sola sentencia condicional ({@code resolved_at IS NULL}): dos descartes a la vez
-     * cierran la fila una vez y el segundo la encuentra resuelta. Nunca crea un aviso ni toca pedidos. Si no actualizó nada, una lectura
-     * distingue {@code NOT_FOUND} de {@code ALREADY_RESOLVED}. La nota (1 a 500 caracteres, sin control) la valida el llamador; aquí solo se
-     * rechaza la ausente o vacía (si no, la fila quedaría resuelta sin rastro) y el {@code CHECK} de la tabla pone el tope. Es texto libre de una persona: solo se guarda, no se expone.
+     * «Discard quarantine row» (wave 3, R4): closes with a note an unresolved row that does not correspond to a real charge. Of any state
+     * ({@code PAGADO}, other or null) and reason. A single conditional statement ({@code resolved_at IS NULL}): two discards at once close
+     * the row once and the second finds it resolved. It never creates a notice or touches orders. If it updated nothing, a read
+     * distinguishes {@code NOT_FOUND} from {@code ALREADY_RESOLVED}. The note (1 to 500 characters, no control characters) is validated by
+     * the caller; here only a missing or empty one is rejected (otherwise the row would be resolved without a trace) and the table's
+     * {@code CHECK} sets the cap. It is a person's free text: it is only stored, not exposed.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public QuarantineDiscard discardQuarantine(UUID quarantineId, String note) {
-        // sin nota la fila quedaría resuelta sin dejar rastro de por qué (el CHECK admite nulo): se rechaza antes de ejecutar SQL
+        // without a note the row would be resolved without leaving a trace of why (the CHECK admits null): it is rejected before executing
+        // SQL
         if (note == null || note.isEmpty()) throw new IllegalArgumentException("El descarte de una fila de cuarentena exige una nota");
         int updated = jdbc.sql("UPDATE pagoplux_rejected_notice SET resolved_at = now(), discard_note = :note WHERE id = :id AND resolved_at IS NULL")
                 .param("id", quarantineId).param("note", note).update();
@@ -456,10 +465,10 @@ public class PagoPluxEventStore {
     /**
      * Function: quarantined
      *
-     * Las filas de cuarentena sin resolver (R8: una registrada con {@link #registerFromQuarantine} sale de la lista; la tabla la conserva).
-     * Primero las de estado {@value #PINNED_STATE} (R7: dinero recibido que nunca se aplicó), después las demás, y en cada grupo la más
-     * reciente primero. Así, con {@code limit}, las {@code PAGADO} son las últimas en perderse. Una fila sin estado (nulo) NO es
-     * {@code PAGADO}: {@code state = 'PAGADO'} vale nulo para ella y {@code DESC} pone los nulos primero, de ahí el {@code COALESCE}.
+     * The unresolved quarantine rows (R8: one registered with {@link #registerFromQuarantine} leaves the list; the table keeps it). First
+     * those with state {@value #PINNED_STATE} (R7: money received that was never applied), then the others, and within each group the most
+     * recent first. This way, with {@code limit}, the {@code PAGADO} ones are the last to be lost. A row without a state (null) is NOT
+     * {@code PAGADO}: {@code state = 'PAGADO'} is null for it and {@code DESC} puts nulls first, hence the {@code COALESCE}.
      */
     @Transactional(readOnly = true)
     public List<Quarantined> quarantined(int limit) {

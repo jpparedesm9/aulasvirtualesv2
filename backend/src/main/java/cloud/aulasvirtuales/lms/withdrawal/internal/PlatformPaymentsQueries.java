@@ -11,21 +11,21 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: PlatformPaymentsQueries
  *
- * Lecturas del portal entre instituciones sobre tablas globales sin RLS (spec C §5 «Pagos»): un movimiento por cobro de plan o de
- * membresía, por reembolso (manual de A, de un cobro tardío de cualquier tipo, que nunca entra en el libro mayor, o REFUND/REVERSAL del
- * libro mayor de B) y por retiro pagado. El importe lleva el signo de la
- * caja de la plataforma: cobros +, reembolsos −, retiros −neto (la comisión, aparte). Solo lectura; no toca datos de destino.
+ * Cross-institution portal reads over global tables without RLS (spec C §5 «Payments»): one movement per plan or membership charge, per
+ * refund (manual from A, of a late charge of any type, which never enters the ledger, or REFUND/REVERSAL from B's ledger) and per paid
+ * withdrawal. The amount carries the sign of the platform's cash: charges +, refunds −, withdrawals −net (the commission, separate).
+ * Read-only; it does not touch destination data.
  *
- * Límite conocido (C7): los reembolsos parciales adicionales de B que se registran a mano como ADJUSTMENT no aparecen como REFUND
- * aquí, así que los totales de reembolsos los subestiman; el libro mayor de la institución sí los muestra.
+ * Known limit (C7): the additional partial refunds of B that are recorded by hand as ADJUSTMENT do not appear as REFUND here, so the refund
+ * totals underestimate them; the institution's ledger does show them.
  */
 @Component
 public class PlatformPaymentsQueries {
 
     /**
-     * Un movimiento. {@code reference}: la venta de PayPal o, sin ella, la referencia del proveedor ({@code external_ref}: la transacción
-     * de PagoPlux). {@code provider}: {@code PAYPAL} o {@code PAGOPLUX}, el del pago (un REFUND del libro mayor lleva el de su pago); nulo
-     * en los retiros, que no son cobros de ningún procesador (y en un REFUND huérfano sin pago).
+     * A movement. {@code reference}: the PayPal sale or, without one, the provider's reference ({@code external_ref}: the PagoPlux
+     * transaction). {@code provider}: {@code PAYPAL} or {@code PAGOPLUX}, that of the payment (a ledger REFUND carries that of its
+     * payment); null on withdrawals, which are not charges of any processor (and on an orphan REFUND without a payment).
      */
     public record PaymentRow(String type, UUID id, UUID tenantId, String tenantSlug, Instant at, long amountCents, Long commissionCents,
                              String reference, String status, String provider) { }
@@ -37,15 +37,15 @@ public class PlatformPaymentsQueries {
                             String note) { }
 
     /**
-     * Una baja pedida que aún no se confirmó en PayPal ({@code MEMBERSHIP} o {@code PLAN}) o un cobro tardío sin reembolsar ({@code LATE_CHARGE},
-     * con {@code origin} nulo). {@code ageHours} son las horas enteras desde que se pidió o se cobró.
+     * A requested cancellation not yet confirmed in PayPal ({@code MEMBERSHIP} or {@code PLAN}) or a late charge not yet refunded
+     * ({@code LATE_CHARGE}, with a null {@code origin}). {@code ageHours} is the whole hours since it was requested or charged.
      */
     public record PendingCancellation(String kind, UUID tenantId, String tenantName, UUID subscriptionId, Instant requestedAt, String origin, long ageHours) { }
 
-    /** Tope de filas de la lista de bajas pendientes: es una cola de trabajo, no un historial. */
+    /** Cap on the rows of the pending-cancellations list: it is a work queue, not a history. */
     private static final int PENDING_CANCELLATIONS_CAP = 500;
 
-    /** Nota: {@code COMMISSION_REFUND} no genera fila REFUND (solo resta del total de comisión), así que el filtro REFUND no la incluye, a propósito. */
+    /** Note: {@code COMMISSION_REFUND} generates no REFUND row (it only subtracts from the commission total), so the REFUND filter does not include it, on purpose. */
     private static final String MOVEMENTS = """
             SELECT b.id, b.tenant_id, b.kind AS type, b.paid_at AS moved_at, b.amount_cents::bigint AS amount_cents, NULL::bigint AS commission_cents,
                    COALESCE(b.paypal_sale_id, b.external_ref) AS reference, b.status, b.provider
@@ -61,7 +61,7 @@ public class PlatformPaymentsQueries {
             SELECT w.id, w.tenant_id, 'WITHDRAWAL', w.paid_at, -w.net_cents, w.commission_cents, w.paid_reference, w.status, NULL::text
               FROM withdrawal w WHERE w.status = 'PAID'""";
 
-    /** Con espacio inicial explícito: el bloque de texto recorta la sangría común y pegaría el WHERE al alias anterior. */
+    /** With an explicit leading space: the text block trims the common indentation and would glue the WHERE to the previous alias. */
     private static final String FILTER = " " + """
             WHERE (:type::text IS NULL OR m.type = :type) AND (:t::uuid IS NULL OR m.tenant_id = :t)
               AND (:from::timestamptz IS NULL OR m.moved_at >= :from) AND (:to::timestamptz IS NULL OR m.moved_at < :to)
@@ -72,7 +72,7 @@ public class PlatformPaymentsQueries {
     PlatformPaymentsQueries(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
 
     @Transactional(readOnly = true)
-    /** {@code provider} nulo = todos; con proveedor, solo sus movimientos (los retiros, sin proveedor, quedan fuera). */
+    /** {@code provider} null = all; with a provider, only its movements (withdrawals, which have no provider, are left out). */
     public List<PaymentRow> page(String type, UUID tenantId, Instant from, Instant to, String provider, int page, int size) {
         return jdbc.sql("SELECT m.*, tn.slug FROM (" + MOVEMENTS + ") m JOIN tenant tn ON tn.id = m.tenant_id" + FILTER
                         + " ORDER BY m.moved_at DESC, m.id OFFSET :off LIMIT :size")
@@ -100,10 +100,10 @@ public class PlatformPaymentsQueries {
     }
 
     /**
-     * Comisión de ventas del rango en positivo: {@code Σ SALE_COMMISSION − Σ COMMISSION_REFUND}. La comisión de cada venta se asigna al
-     * instante del cobro (como la fila de la venta) y la devuelta al del reembolso (como su fila REFUND). Solo cuenta sin filtro de tipo o con
-     * el de membresías, que es de donde sale. Los retiros antiguos que cobraron comisión al retirar siguen sumando por su fila de retiro.
-     * Con {@code provider}, solo la de los pagos de ese proveedor.
+     * Sales commission of the range as a positive number: {@code Σ SALE_COMMISSION − Σ COMMISSION_REFUND}. Each sale's commission is
+     * assigned to the instant of the charge (like the sale's row) and the returned one to that of the refund (like its REFUND row). It only
+     * counts without a type filter or with the memberships one, which is where it comes from. Old withdrawals that charged commission on
+     * withdrawal still add up through their withdrawal row. With {@code provider}, only that of the payments of that provider.
      */
     private long saleCommission(String type, UUID tenantId, Instant from, Instant to, String provider) {
         if (type != null && !"MEMBERSHIP".equals(type)) return 0;
@@ -130,8 +130,9 @@ public class PlatformPaymentsQueries {
     }
 
     /**
-     * Bajas pedidas sin confirmar y cobros tardíos aún sin reembolsar, la más antigua primero. Los predicados replican los de
-     * {@code MemberSubscriptionStore.pendingCancels}, {@code SubscriptionStore.pendingCancels} y {@code PaymentStore.lateChargesToRefund}.
+     * Requested, unconfirmed cancellations and late charges not yet refunded, oldest first. The predicates replicate those of
+     * {@code MemberSubscriptionStore.pendingCancels}, {@code SubscriptionStore.pendingCancels} and
+     * {@code PaymentStore.lateChargesToRefund}.
      */
     @Transactional(readOnly = true)
     public List<PendingCancellation> pendingCancellations() {

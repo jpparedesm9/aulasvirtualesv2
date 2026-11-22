@@ -1,14 +1,14 @@
 /**
  * Interface: LinkedInCertification
  *
- * Datos de una certificación para rellenar el formulario «Añadir a LinkedIn».
+ * Data of a certification to fill in the «Añadir a LinkedIn» form.
  */
 export interface LinkedInCertification {
-  /** Nombre de la certificación: tipo y curso. */
+  /** Name of the certification: type and course. */
   name: string;
-  /** Institución que la emitió. */
+  /** Institution that issued it. */
   organization: string;
-  /** Día impreso en el certificado (`yyyy-MM-dd`, el del servidor): de él salen el año y el mes. */
+  /** Day printed on the certificate (`yyyy-MM-dd`, the server's): the year and month come from it. */
   issuedOn: string;
   verificationUrl: string;
   code: string;
@@ -17,7 +17,7 @@ export interface LinkedInCertification {
 /**
  * Function: linkedInUrl
  *
- * Enlace de «Añadir a LinkedIn» (perfil → licencias y certificaciones) con la certificación ya rellenada.
+ * «Añadir a LinkedIn» link (profile → licenses and certifications) with the certification already filled in.
  */
 export function linkedInUrl({ name, organization, issuedOn, verificationUrl, code }: LinkedInCertification): string {
   const [year, month] = issuedOn.split('-');
@@ -26,6 +26,6 @@ export function linkedInUrl({ name, organization, issuedOn, verificationUrl, cod
     ['issueYear', String(Number(year))], ['issueMonth', String(Number(month))],
     ['certUrl', verificationUrl], ['certId', code],
   ];
-  // `URLSearchParams` codificaría los espacios como «+»; LinkedIn espera %20.
+  // `URLSearchParams` would encode spaces as «+»; LinkedIn expects %20.
   return `https://www.linkedin.com/profile/add?${params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }

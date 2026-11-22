@@ -1,24 +1,24 @@
 /**
  * File: csp.ts
  *
- * Construcción de la Content-Security-Policy por respuesta. El proxy (<proxy>) calcula los orígenes de cada ruta y llama a
- * <buildCsp>; Next lee el nonce de la CSP de la petición para firmar sus scripts inline.
+ * Construction of the Content-Security-Policy per response. The proxy (<proxy>) computes the origins of each route and calls
+ * <buildCsp>; Next reads the nonce from the request's CSP to sign its inline scripts.
  */
 
 /**
  * Interface: CspOrigins
  *
- * Orígenes variables que <buildCsp> añade a la política base. Los opcionales ausentes o vacíos no cambian la política.
+ * Variable origins that <buildCsp> adds to the base policy. Optional ones that are absent or empty do not change the policy.
  *
  * Properties:
  *
- *    imgOrigins       - Orígenes extra de `img-src` (S3 de la plataforma, STORAGE_ORIGINS).
- *    connectOrigins   - Orígenes extra de `connect-src`.
- *    frameOrigins     - Orígenes que la página puede incrustar en <iframe> (PDF prefirmados de S3) o reproducir en <audio>/<video>. Los reproductores van en <MEDIA_FRAME_ORIGINS>.
- *    mediaImgOrigins  - Host del CDN de Bunny para las miniaturas (MEDIA_CDN_ORIGINS).
- *    frameOnlyOrigins - Orígenes que solo se pueden incrustar en <iframe> (reproductor del servicio de vídeo, VIDEO_SERVICE_ORIGINS): nunca van a media-src.
- *    realtimeOrigins  - Fuentes de red de RealtimeKit (REALTIMEKIT_ORIGINS, p. ej. `https://*.host`): solo la página de la reunión (`/meet/*`) las pasa. Con ellas la política añade `connect-src` (cada una y su gemela `wss://`), `blob:` en `media-src` y `worker-src 'self' blob:`; sin ellas, nada de eso existe.
- *    paymentOrigins   - Orígenes del Paybox de PagoPlux y de jQuery (DEFAULT_PAGOPLUX_ORIGINS + PAGOPLUX_ORIGINS): solo la página de pago (`/pagar`) los pasa. Con ellos la política los añade a `script-src`, `style-src`, `font-src`, `img-src`, `connect-src`, `frame-src` y `form-action`, y agrega `script-src-attr` con el hash del único manejador en línea del Paybox y, solo a `frame-src`, el desafío 3DS de Cardinal; vacío o ausente, la política es idéntica a la de siempre. Nunca añade `'unsafe-eval'` ni `'unsafe-inline'`.
+ *    imgOrigins       - Extra `img-src` origins (platform S3, STORAGE_ORIGINS).
+ *    connectOrigins   - Extra `connect-src` origins.
+ *    frameOrigins     - Origins the page can embed in an <iframe> (presigned S3 PDFs) or play in <audio>/<video>. The players go in <MEDIA_FRAME_ORIGINS>.
+ *    mediaImgOrigins  - Bunny CDN host for thumbnails (MEDIA_CDN_ORIGINS).
+ *    frameOnlyOrigins - Origins that can only be embedded in an <iframe> (video service player, VIDEO_SERVICE_ORIGINS): they never go to media-src.
+ *    realtimeOrigins  - RealtimeKit network sources (REALTIMEKIT_ORIGINS, e.g. `https://*.host`): only the meeting page (`/meet/*`) passes them. With them the policy adds `connect-src` (each one and its `wss://` twin), `blob:` in `media-src` and `worker-src 'self' blob:`; without them, none of that exists.
+ *    paymentOrigins   - Origins of the PagoPlux Paybox and jQuery (DEFAULT_PAGOPLUX_ORIGINS + PAGOPLUX_ORIGINS): only the payment page (`/pagar`) passes them. With them the policy adds them to `script-src`, `style-src`, `font-src`, `img-src`, `connect-src`, `frame-src` and `form-action`, and adds `script-src-attr` with the hash of the Paybox's only inline handler and, to `frame-src` only, the Cardinal 3DS challenge; empty or absent, the policy is identical to the usual one. It never adds `'unsafe-eval'` or `'unsafe-inline'`.
  */
 export interface CspOrigins {
   imgOrigins: string[];
@@ -33,72 +33,72 @@ export interface CspOrigins {
 /**
  * Constant: PAYBOX_INLINE_HANDLER_HASHES
  *
- * Manejadores de evento en línea que el script del Paybox escribe en la página de pago: el botón de cerrar del modal lleva
- * `onclick="Data.closeModal()"` (observado en el sandbox el 2026-11-20; sin permiso, la CSP lo bloquea y la «X» no cierra el modal).
- * Se admiten por hash con `'unsafe-hashes'` en `script-src-attr`, no con `'unsafe-inline'`: el hash es el SHA-256 en base64 del texto exacto del
- * atributo, así que solo ese manejador corre. Si PagoPlux cambia el texto, la «X» deja de funcionar y se añade el hash nuevo aquí.
+ * Inline event handlers that the Paybox script writes into the payment page: the modal's close button carries
+ * `onclick="Data.closeModal()"` (observed in the sandbox on 2026-11-20; without permission, the CSP blocks it and the "X" does not close the modal).
+ * They are allowed by hash with `'unsafe-hashes'` in `script-src-attr`, not with `'unsafe-inline'`: the hash is the base64 SHA-256 of the exact text of the
+ * attribute, so only that handler runs. If PagoPlux changes the text, the "X" stops working and the new hash is added here.
  */
 export const PAYBOX_INLINE_HANDLER_HASHES = ["'sha256-TkxbG2MFB2GW2QBUmlyYvNXBLchfUSJQx/NFyEDeoQc='"] as const;
 
 /**
  * Constant: PAYBOX_FRAME_ORIGINS
  *
- * Destinos a los que el iframe del Paybox se navega a sí mismo: con tarjeta y 3DS, `PaymentCard.js` escribe en `paybox.html` un
- * `<form id="step_up_form" method="POST" target="_self">` con el JWT y lo envía al desafío de Cardinal (`*.cardinalcommerce.com`). Esa navegación del
- * iframe hijo la valida la `frame-src` de ESTA página (la del padre), no la del Paybox, y sin el host Chrome muestra «This content is blocked»
- * justo después de «Completar Pago» (observado en el sandbox el 2026-11-20). Solo `frame-src` y solo en `/pagar`: los marcos anidados de Cardinal
- * (recolección de datos del dispositivo, desafío del banco) cuelgan del Paybox y los gobierna su propia política.
+ * Destinations the Paybox iframe navigates itself to: with card and 3DS, `PaymentCard.js` writes into `paybox.html` a
+ * `<form id="step_up_form" method="POST" target="_self">` with the JWT and submits it to the Cardinal challenge (`*.cardinalcommerce.com`). That navigation of the
+ * child iframe is validated by the `frame-src` of THIS page (the parent's), not the Paybox's, and without the host Chrome shows "This content is blocked"
+ * right after "Completar Pago" (observed in the sandbox on 2026-11-20). `frame-src` only and only on `/pagar`: Cardinal's nested frames
+ * (device data collection, bank challenge) hang from the Paybox and are governed by its own policy.
  */
 export const PAYBOX_FRAME_ORIGINS = ['https://*.cardinalcommerce.com'] as const;
 
 /**
  * Constant: MEDIA_FRAME_ORIGINS
  *
- * Reproductores admitidos (spec de material §9): YouTube sin cookies y el reproductor de Bunny Stream. Van siempre en `frame-src`.
+ * Supported players (material spec §9): cookie-less YouTube and the Bunny Stream player. They always go in `frame-src`.
  */
 export const MEDIA_FRAME_ORIGINS = ['https://www.youtube-nocookie.com', 'https://player.mediadelivery.net'] as const;
 /**
  * Constant: MEDIA_IMG_ORIGINS
  *
- * Miniaturas de YouTube; van siempre en `img-src`.
+ * YouTube thumbnails; they always go in `img-src`.
  */
 export const MEDIA_IMG_ORIGINS = ['https://i.ytimg.com'] as const;
 /**
  * Constant: MEDIA_CONNECT_ORIGINS
  *
- * Subida TUS directa del navegador a Bunny (ningún byte de vídeo pasa por el backend). Va siempre en `connect-src`.
+ * Direct TUS upload from the browser to Bunny (no video byte goes through the backend). It always goes in `connect-src`.
  */
 export const MEDIA_CONNECT_ORIGINS = ['https://video.bunnycdn.com'] as const;
 
 /**
  * Function: buildCsp
  *
- * CSP estricta por respuesta: scripts y estilos solo con nonce; imágenes/conexiones solo self + S3 (+ miniaturas de YouTube); marcos solo S3 + YouTube sin cookies. `dev` añade 'unsafe-eval' (Next dev).
+ * Strict CSP per response: scripts and styles only with a nonce; images/connections only self + S3 (+ YouTube thumbnails); frames only S3 + cookie-less YouTube. `dev` adds 'unsafe-eval' (Next dev).
  *
- *  `selfFraming` permite que la propia app la incruste (`frame-ancestors 'self'`): solo la vista previa del editor de tema.
- *  `blobFrames` añade `blob:` a `frame-src`: solo la vista previa del editor de plantillas de certificado (/admin/certificates), que pinta en un
- *  <iframe> el PDF que el navegador acaba de recibir (URL.createObjectURL). El PDF lo genera el servidor y nunca lleva contenido de otra persona.
- *  `blobMedia` añade `blob:` a `media-src`: el diálogo de subida abre el vídeo elegido en un <video> con URL.createObjectURL para leer su
- *  duración y comprobar que se reproduce; sin ello la CSP rechaza la carga (MEDIA_ERR_SRC_NOT_SUPPORTED) y parecería un códec no soportado.
- *  Solo afecta a <audio>/<video> con URL creadas por la propia página.
+ *  `selfFraming` lets the app itself embed it (`frame-ancestors 'self'`): only the theme editor preview.
+ *  `blobFrames` adds `blob:` to `frame-src`: only the certificate template editor preview (/admin/certificates), which paints in an
+ *  <iframe> the PDF the browser has just received (URL.createObjectURL). The PDF is generated by the server and never carries another person's content.
+ *  `blobMedia` adds `blob:` to `media-src`: the upload dialog opens the chosen video in a <video> with URL.createObjectURL to read its
+ *  duration and check that it plays; without it the CSP rejects the load (MEDIA_ERR_SRC_NOT_SUPPORTED) and it would look like an unsupported codec.
+ *  It only affects <audio>/<video> with URLs created by the page itself.
  *
- * Reglas no obvias:
+ * Non-obvious rules:
  *
- *  - `script-src` usa `'nonce-…'` y `'strict-dynamic'`; `style-src-attr 'unsafe-inline'` existe para los `style="…"` que React
- *    escribe en el HTML de servidor (anchos de ProgressBar): sin él se pierden.
- *  - `frame-ancestors` es `'none'` salvo `selfFraming`; `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`.
- *  - Cada origen `https://` de `realtimeOrigins` recibe su gemela `wss://` en `connect-src` (sin duplicados).
- *  - Los orígenes de pago se repiten en cada directiva que el Paybox necesita; la política no cambia si no hay ninguno.
+ *  - `script-src` uses `'nonce-…'` and `'strict-dynamic'`; `style-src-attr 'unsafe-inline'` exists for the `style="…"` that React
+ *    writes into the server HTML (ProgressBar widths): without it they are lost.
+ *  - `frame-ancestors` is `'none'` except with `selfFraming`; `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`.
+ *  - Each `https://` origin in `realtimeOrigins` gets its `wss://` twin in `connect-src` (no duplicates).
+ *  - The payment origins are repeated in every directive the Paybox needs; the policy does not change if there are none.
  *
  * Parameters:
  *
- *    nonce   - Nonce de la respuesta (<randomNonce>).
- *    origins - Orígenes extra de la ruta (<CspOrigins>); las entradas vacías se descartan.
- *    opts    - `dev` añade `'unsafe-eval'` a `script-src`; `selfFraming`, `blobFrames` y `blobMedia` como se describe arriba.
+ *    nonce   - Response nonce (<randomNonce>).
+ *    origins - Extra origins of the route (<CspOrigins>); empty entries are discarded.
+ *    opts    - `dev` adds `'unsafe-eval'` to `script-src`; `selfFraming`, `blobFrames` and `blobMedia` as described above.
  *
  * Returns:
  *
- *    La política como cadena de directivas separadas por `; ` y terminada en `;`.
+ *    The policy as a string of directives separated by `; ` and ending in `;`.
  */
 export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boolean; selfFraming?: boolean; blobFrames?: boolean; blobMedia?: boolean } = {}): string {
   const clean = (xs: string[]) => xs.filter((x) => x && x.trim().length > 0).map((x) => x.trim());
@@ -106,22 +106,22 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
   const frame = ["'self'", ...(opts.blobFrames ? ['blob:'] : []), ...clean(origins.frameOrigins ?? []), ...clean(origins.frameOnlyOrigins ?? []), ...MEDIA_FRAME_ORIGINS].join(' ');
   const realtime = clean(origins.realtimeOrigins ?? []);
   const withRealtime = realtime.length > 0;
-  // Cada https tiene su gemela wss (el kit abre WebSockets al mismo host); sin duplicados si la lista ya trae ambas.
+  // Each https has its wss twin (the kit opens WebSockets to the same host); no duplicates if the list already carries both.
   const realtimeConnect = [...new Set(realtime.flatMap((o) => (o.startsWith('https://') ? [o, `wss://${o.slice('https://'.length)}`] : [o])))];
   const connect = ["'self'", ...clean(origins.connectOrigins), ...MEDIA_CONNECT_ORIGINS, ...realtimeConnect].join(' ');
   const media = ["'self'", ...clean(origins.frameOrigins ?? []), ...(withRealtime || opts.blobMedia ? ['blob:'] : [])].join(' ');
-  // Página de pago: los mismos orígenes en cada directiva que el Paybox necesita (cadena vacía sin ellos, así la política no cambia).
+  // Payment page: the same origins in every directive the Paybox needs (empty string without them, so the policy does not change).
   const payment = [...new Set(clean(origins.paymentOrigins ?? []))];
   const pay = payment.length > 0 ? ` ${payment.join(' ')}` : '';
-  // Solo `frame-src` y solo con la página de pago: el desafío 3DS de Cardinal al que el iframe del Paybox se navega a sí mismo.
+  // `frame-src` only and only with the payment page: the Cardinal 3DS challenge the Paybox iframe navigates itself to.
   const payFrame = payment.length > 0 ? ` ${PAYBOX_FRAME_ORIGINS.join(' ')}` : '';
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${pay}${opts.dev ? " 'unsafe-eval'" : ''}`,
-    // Solo en la página de pago: el manejador `onclick` del botón de cerrar del Paybox, por hash (ver PAYBOX_INLINE_HANDLER_HASHES).
+    // Only on the payment page: the `onclick` handler of the Paybox close button, by hash (see PAYBOX_INLINE_HANDLER_HASHES).
     ...(payment.length > 0 ? [`script-src-attr 'unsafe-hashes' ${PAYBOX_INLINE_HANDLER_HASHES.join(' ')}`] : []),
     `style-src 'self' 'nonce-${nonce}'${pay}`,
-    // Atributos style="…" (React `style={{}}`, p. ej. anchos de ProgressBar): sin esto el HTML renderizado en servidor los pierde.
+    // style="…" attributes (React `style={{}}`, e.g. ProgressBar widths): without this the server-rendered HTML loses them.
     "style-src-attr 'unsafe-inline'",
     `img-src ${img}${pay}`,
     `font-src 'self'${pay}`,
@@ -139,7 +139,7 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
 /**
  * Function: randomNonce
  *
- * Nonce de CSP: 16 bytes aleatorios (`crypto.getRandomValues`) en base64. Uno por respuesta.
+ * CSP nonce: 16 random bytes (`crypto.getRandomValues`) in base64. One per response.
  */
 export function randomNonce(): string {
   const bytes = new Uint8Array(16);
@@ -150,16 +150,16 @@ export function randomNonce(): string {
 /**
  * Function: originOf
  *
- * Origen (scheme://host[:port]) de una URL, o '' si no parsea. Con `data:` o `blob:` devuelve `'null'` (origen opaco), que el
- * proxy descarta.
+ * Origin (scheme://host[:port]) of a URL, or '' if it does not parse. With `data:` or `blob:` it returns `'null'` (opaque origin), which the
+ * proxy discards.
  *
  * Parameters:
  *
- *    url - URL cruda (puede ser nula o vacía).
+ *    url - Raw URL (may be null or empty).
  *
  * Returns:
  *
- *    El origen o `''`.
+ *    The origin or `''`.
  */
 export function originOf(url: string | undefined | null): string {
   if (!url) return '';

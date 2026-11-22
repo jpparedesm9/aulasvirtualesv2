@@ -18,9 +18,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: RoutingEmailSender
  *
- * {@link EmailSender} de la aplicación: elige el proveedor según los ajustes vigentes en cada envío y entrega el correo al
- * {@link MailDispatcher}, volviendo de inmediato. Sin ajustes usa el proveedor {@code log} (así el perfil {@code prod}
- * arranca); un proveedor elegido pero incompleto o desconocido falla en el acto y nunca cae al log.
+ * The application's {@link EmailSender}: picks the provider according to the settings in force at each send and hands the email to the
+ * {@link MailDispatcher}, returning immediately. With no settings it uses the {@code log} provider (so the {@code prod} profile
+ * starts); a chosen but incomplete or unknown provider fails on the spot and never falls back to the log.
  */
 @Component
 public class RoutingEmailSender implements EmailSender, ApplicationRunner {
@@ -40,7 +40,7 @@ public class RoutingEmailSender implements EmailSender, ApplicationRunner {
     /**
      * Function: run
      *
-     * Avisa al arrancar de lo que se hará con el correo: solo registrarlo, no poder enviarlo o por dónde saldrá.
+     * Announces on startup what will be done with email: only log it, not be able to send it, or where it will go out.
      */
     @Override
     public void run(ApplicationArguments args) {
@@ -60,12 +60,12 @@ public class RoutingEmailSender implements EmailSender, ApplicationRunner {
     /**
      * Function: send
      *
-     * Elige el proveedor con los ajustes vigentes en este instante y encola el correo transaccional en el despachador; vuelve de
-     * inmediato.
+     * Picks the provider with the settings in force at this instant and enqueues the transactional email in the dispatcher; returns
+     * immediately.
      *
      * Throws:
      *
-     *    MailException si el correo no tiene destinatario, el proveedor elegido es desconocido o la configuración está incompleta.
+     *    MailException if the email has no recipient, the chosen provider is unknown or the configuration is incomplete.
      */
     @Override
     public void send(EmailMessage message) {
@@ -75,11 +75,11 @@ public class RoutingEmailSender implements EmailSender, ApplicationRunner {
     /**
      * Function: sendBulk
      *
-     * Mismas comprobaciones que {@link #send}; el correo va al carril masivo del despachador, en la subcola del tenant.
+     * Same checks as {@link #send}; the email goes to the dispatcher's bulk lane, in the tenant's sub-queue.
      *
      * Throws:
      *
-     *    MailRejectedException si el despachador no lo admite (carril lleno, cupo del tenant agotado o apagándose).
+     *    MailRejectedException if the dispatcher does not admit it (lane full, tenant quota used up or shutting down).
      */
     @Override
     public void sendBulk(UUID tenantId, EmailMessage message) {
@@ -91,7 +91,7 @@ public class RoutingEmailSender implements EmailSender, ApplicationRunner {
 
     private Delivery delivery(EmailMessage message) {
         if (message.to() == null || message.to().isBlank()) throw new MailException(0, "Correo sin destinatario");
-        // los ajustes se leen una sola vez: un cambio posterior no afecta a un correo ya encolado
+        // the settings are read only once: a later change does not affect an email already enqueued
         MailConfig c = config.current();
         return new Delivery(provider(c), c, message);
     }
@@ -99,7 +99,7 @@ public class RoutingEmailSender implements EmailSender, ApplicationRunner {
     /**
      * Function: provider
      *
-     * Proveedor elegido en {@code c}, si existe y tiene todo lo necesario; si no, {@link MailException}.
+     * Provider chosen in {@code c}, if it exists and has everything it needs; otherwise, {@link MailException}.
      */
     EmailProvider provider(MailConfig c) {
         EmailProvider provider = providers.get(c.effectiveProvider());

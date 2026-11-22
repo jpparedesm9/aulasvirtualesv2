@@ -7,8 +7,8 @@ import java.util.List;
 /**
  * Class: PagoPluxConfig
  *
- * Ajustes de PagoPlux guardados en el portal (el secreto del webhook viene descifrado) y las tarifas del grupo de cobros. La pimienta
- * del hash NO está aquí: es una propiedad de la aplicación ({@link PagoPluxProperties}).
+ * PagoPlux settings stored in the portal (the webhook secret comes decrypted) and the fees of the billing group. The hash pepper is NOT
+ * here: it is an application property ({@link PagoPluxProperties}).
  */
 public record PagoPluxConfig(boolean enabled, String mode, String establishmentEmail, String establishmentName, String webhookClientId,
                              String webhookClientSecret, Integer feeBp, Integer feeFixedCents, String taxMode) {
@@ -16,18 +16,18 @@ public record PagoPluxConfig(boolean enabled, String mode, String establishmentE
     /**
      * Function: ready
      *
-     * Todo lo necesario para cobrar está presente (spec §6: correo, nombre, credenciales y ambas tarifas). El nombre del establecimiento
-     * cuenta como presente solo si le queda algo tras el saneado con que viaja al Paybox (un {@code &&&} no cuenta). No mira
-     * {@code enabled}: el interruptor lo suma {@code PagoPluxStatus}. Tampoco exige {@code taxMode}: sin él rige {@code BASE0} (spec §4.7),
-     * que resuelve {@link PagoPluxConfigProvider}.
+     * Everything needed to charge is present (spec §6: email, name, credentials and both fees). The establishment name counts as present
+     * only if something remains of it after the sanitizing with which it travels to the Paybox (a {@code &&&} does not count). It does not
+     * look at {@code enabled}: the switch is added by {@code PagoPluxStatus}. Nor does it require {@code taxMode}: without it {@code BASE0}
+     * applies (spec §4.7), which {@link PagoPluxConfigProvider} resolves.
      */
     public boolean ready() { return missing().isEmpty(); }
 
     /**
      * Function: missing
      *
-     * Los ajustes que faltan para poder cobrar, por su clave (la misma de {@code fields[].key} y de los errores de validación); vacío
-     * es lo mismo que {@link #ready()}. No incluye la pimienta del hash: no es un ajuste del portal.
+     * The settings missing in order to charge, by their key (the same as {@code fields[].key} and the validation errors); empty is the same
+     * as {@link #ready()}. It does not include the hash pepper: it is not a portal setting.
      */
     public List<String> missing() {
         List<String> m = new ArrayList<>();
@@ -48,8 +48,9 @@ public record PagoPluxConfig(boolean enabled, String mode, String establishmentE
     /**
      * Function: establishmentNameUsable
      *
-     * El nombre del establecimiento viaja al Paybox saneado y cortado a su tope ({@code PayboxRename}): uno como {@code &&&} o {@code {}}
-     * no está en blanco pero se queda en nada, y con él el cobro saldría con el parámetro vacío. Se mira lo mismo que se enviaría.
+     * The establishment name travels to the Paybox sanitized and cut to its cap ({@code PayboxRename}): one such as {@code &&&} or
+     * {@code {}} is not blank but ends up as nothing, and with it the charge would go out with the parameter empty. What would be sent is
+     * what is checked.
      */
     private boolean establishmentNameUsable() {
         return !ParamSanitizer.clean(establishmentName, PayboxDataBuilder.ESTABLISHMENT_NAME_MAX).isEmpty();
@@ -58,7 +59,7 @@ public record PagoPluxConfig(boolean enabled, String mode, String establishmentE
     /**
      * Function: toString
      *
-     * Sin el secreto: el registro puede acabar en un log.
+     * Without the secret: the record can end up in a log.
      */
     @Override
     public String toString() {

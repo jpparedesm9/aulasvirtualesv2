@@ -3,9 +3,9 @@ package cloud.aulasvirtuales.lms.settings;
 /**
  * Interface: SecretBox
  *
- * Cifrado de datos sensibles de otros módulos (p. ej. el destino de un retiro) con la misma primitiva y la misma clave maestra
- * que los secretos de los ajustes ({@code SETTINGS_MASTER_KEY}, AES-256-GCM). El {@code context} se usa como dato autenticado:
- * un valor cifrado para un contexto no se abre con otro. No se inventa criptografía (spec cobros C §8).
+ * Encryption of sensitive data of other modules (e.g. a withdrawal's destination) with the same primitive and the same master key
+ * as the settings secrets ({@code SETTINGS_MASTER_KEY}, AES-256-GCM). The {@code context} is used as authenticated data:
+ * a value encrypted for one context does not open with another. No cryptography is invented (payments spec C §8).
  */
 public interface SecretBox {
 
@@ -14,7 +14,7 @@ public interface SecretBox {
      *
      * Returns:
      *
-     *    {@code false} sin {@code SETTINGS_MASTER_KEY}: quien la use debe rechazar la operación antes de guardar nada.
+     *    {@code false} without {@code SETTINGS_MASTER_KEY}: whoever uses it must reject the operation before storing anything.
      */
     boolean available();
 
@@ -23,16 +23,16 @@ public interface SecretBox {
      *
      * Parameters:
      *
-     *    context   - Dato autenticado que ata el valor a su uso (no puede estar en blanco).
-     *    plaintext - Texto a cifrar.
+     *    context   - Authenticated data that ties the value to its use (cannot be blank).
+     *    plaintext - Text to encrypt.
      *
      * Returns:
      *
-     *    Nonce de 12 bytes seguido del texto cifrado y su etiqueta.
+     *    12-byte nonce followed by the ciphertext and its tag.
      *
      * Throws:
      *
-     *    IllegalStateException si no hay clave maestra configurada.
+     *    IllegalStateException if no master key is configured.
      */
     byte[] seal(String context, String plaintext);
 
@@ -41,16 +41,16 @@ public interface SecretBox {
      *
      * Parameters:
      *
-     *    context - El mismo contexto con el que se cifró.
-     *    sealed  - Valor devuelto por {@link #seal}.
+     *    context - The same context it was encrypted with.
+     *    sealed  - Value returned by {@link #seal}.
      *
      * Returns:
      *
-     *    El texto original.
+     *    The original text.
      *
      * Throws:
      *
-     *    IllegalStateException si el contexto o la clave no coinciden o el valor está alterado.
+     *    IllegalStateException if the context or the key do not match or the value has been tampered with.
      */
     String open(String context, byte[] sealed);
 }

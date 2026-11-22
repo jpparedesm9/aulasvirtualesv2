@@ -5,7 +5,7 @@ import java.util.UUID;
 /**
  * Interface: ProgressRecorder
  *
- * Registro de progreso del estudiante para otros módulos (el foro o la tarea avisan de la participación en una actividad). Implementa
+ * Student progress recording for other modules (the forum or the assignment report participation in an activity). Implements
  * {@code ProgressService}.
  */
 public interface ProgressRecorder {
@@ -13,15 +13,15 @@ public interface ProgressRecorder {
     /**
      * Function: activityParticipated
      *
-     * Quien no modera participó en la actividad (publicó un mensaje en el foro o entregó la tarea): el ítem queda completado (por
-     * {@code "AUTO"}). Corre en la transacción de quien llama; es idempotente y solo avisa ({@code ItemCompleted}) al pasar de no completado
-     * a completado.
+     * Someone who does not moderate participated in the activity (posted a message in the forum or submitted the assignment): the item is
+     * left completed (by {@code "AUTO"}). Runs in the caller's transaction; it is idempotent and only notifies ({@code ItemCompleted}) on
+     * going from not completed to completed.
      *
      * Parameters:
      *
-     *    userId   - Persona que participó.
-     *    courseId - Curso de la actividad.
-     *    itemId   - Ítem de la actividad.
+     *    userId   - Person who participated.
+     *    courseId - Course of the activity.
+     *    itemId   - Item of the activity.
      */
     void activityParticipated(UUID userId, UUID courseId, UUID itemId);
 }

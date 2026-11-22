@@ -10,9 +10,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: PermissionGuard
  *
- * Guard para {@code @PreAuthorize("@perm.has('...')")}: nunca lanza, ante cualquier duda deniega. Es el bean {@code perm}. Solo concede
- * si hay una institución activa distinta de la de plataforma, el principal es un usuario (no administrador de plataforma) y su token es de
- * la misma institución que la petición; después consulta {@link Permissions}.
+ * Guard for {@code @PreAuthorize("@perm.has('...')")}: never throws, denies on any doubt. It is the {@code perm} bean. It only grants
+ * if there is an active institution other than the platform one, the principal is a user (not a platform administrator) and its token
+ * belongs to the same institution as the request; it then consults {@link Permissions}.
  */
 @Component("perm")
 public class PermissionGuard {
@@ -27,11 +27,11 @@ public class PermissionGuard {
      *
      * Parameters:
      *
-     *    capability - Código de capacidad (ver {@code Capabilities}).
+     *    capability - Capability code (see {@code Capabilities}).
      *
      * Returns:
      *
-     *    true si el usuario autenticado tiene la capacidad en la institución actual; false en cualquier otro caso.
+     *    true if the authenticated user has the capability in the current institution; false in any other case.
      */
     public boolean has(String capability) {
         Optional<UUID> tenant = TenantContext.current().filter(t -> !TenantContext.PLATFORM.equals(t));

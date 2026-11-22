@@ -7,13 +7,13 @@ type T = (key: string, values?: Record<string, string | number>) => string;
 /**
  * File: scorm/errors.ts
  *
- * Traducción de los errores de SCORM a claves de mensaje de `scorm.errors.*`.
+ * Translation of the SCORM errors into `scorm.errors.*` message keys.
  */
 
 /**
  * Interface: FieldProblem
  *
- * Un error de un 422 `VALIDATION`: el campo y el motivo (`length`, `range`, `beforeOpen`, `invalid`…).
+ * An error from a 422 `VALIDATION`: the field and the reason (`length`, `range`, `beforeOpen`, `invalid`…).
  */
 export interface FieldProblem { field: string; reason: string }
 
@@ -22,7 +22,7 @@ const problemOf = (e: unknown): Record<string, unknown> | null => (isApiError(e)
 /**
  * Function: fieldProblems
  *
- * Los errores de campo de un 422 (`errors[]`); descarta los que no traen `field` y `reason` como texto.
+ * The field errors of a 422 (`errors[]`); it discards those that do not carry `field` and `reason` as text.
  */
 export function fieldProblems(e: unknown): FieldProblem[] {
   const errors = problemOf(e)?.errors;
@@ -37,8 +37,8 @@ const CODES = new Set([
 /**
  * Function: scormErrorMessage
  *
- * Traduce un error de SCORM (claves de `scorm.errors.*`, espejo de `error.scorm.*` del backend); un código desconocido cae en el
- * mensaje genérico: nunca se muestra el texto crudo del servidor. Un `CONFLICT` con `reason=processing` es «ya hay un paquete en proceso».
+ * Translates a SCORM error (keys of `scorm.errors.*`, mirror of the backend's `error.scorm.*`); an unknown code falls back to the
+ * generic message: the raw server text is never shown. A `CONFLICT` with `reason=processing` means «ya hay un paquete en proceso».
  */
 export function scormErrorMessage(e: unknown, t: T): string {
   if (e instanceof UnsupportedFileTypeError) return t('notZip');
@@ -54,14 +54,14 @@ export function scormErrorMessage(e: unknown, t: T): string {
 /**
  * Constant: FAILURE_REASONS
  *
- * Motivos de un paquete `FAILED` (backend `PackageFailure`), en el orden del backend.
+ * Reasons for a `FAILED` package (backend `PackageFailure`), in the backend's order.
  */
 export const FAILURE_REASONS = ['not-zip', 'too-large', 'too-many-files', 'unsafe-path', 'no-manifest', 'bad-manifest', 'no-launch', 'unsupported', 'quota', 'storage'] as const;
 
 /**
  * Function: failureReasonText
  *
- * El texto del motivo del fallo (`scorm.failure.*`); un código desconocido cae en el genérico.
+ * The text of the failure reason (`scorm.failure.*`); an unknown code falls back to the generic one.
  */
 export function failureReasonText(code: string | null | undefined, t: T): string {
   return code && (FAILURE_REASONS as readonly string[]).includes(code) ? t(code) : t('unknown');

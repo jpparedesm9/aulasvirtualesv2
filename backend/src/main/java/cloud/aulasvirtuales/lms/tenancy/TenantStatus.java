@@ -3,10 +3,10 @@ package cloud.aulasvirtuales.lms.tenancy;
 /**
  * Enum: TenantStatus
  *
- * Estado de una institución.
+ * Status of an institution.
  *
- * - PENDING: en proceso de registro; no resuelve por host hasta terminar.
- * - ACTIVE: operativa.
- * - SUSPENDED: suspendida por la plataforma; solo sigue resolviendo la verificación pública de certificados.
+ * - PENDING: being registered; it does not resolve by host until finished.
+ * - ACTIVE: operational.
+ * - SUSPENDED: suspended by the platform; only the public certificate verification keeps resolving.
  */
 public enum TenantStatus { PENDING, ACTIVE, SUSPENDED }

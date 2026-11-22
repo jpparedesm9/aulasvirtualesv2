@@ -3,11 +3,11 @@ package cloud.aulasvirtuales.lms.identity;
 /**
  * Interface: PreparedPassword
  *
- * Una contraseña que ya pasó la política de la institución y cuyo hash ya está calculado. Solo la crea
- * {@link UserAccounts#preparePassword} y solo {@link UserAccounts} sabe leerla: quien la lleva de un sitio a otro no ve nada de ella.
+ * A password that has already passed the institution's policy and whose hash is already computed. Only
+ * {@link UserAccounts#preparePassword} creates it and only {@link UserAccounts} knows how to read it: whoever carries it from one place to another sees nothing of it.
  *
- * Existe para separar el cálculo del hash (Argon2, caro a propósito) de la transacción que lo guarda: se prepara sin transacción
- * abierta y se entrega después, ya dentro, a {@link UserAccounts#create(NewUser, PreparedPassword)},
- * {@link UserAccounts#createPending(NewUser, PreparedPassword)} o {@link UserAccounts#changePassword}.
+ * It exists to separate the hash computation (Argon2, expensive on purpose) from the transaction that stores it: it is prepared with no open
+ * transaction and handed over afterwards, already inside, to {@link UserAccounts#create(NewUser, PreparedPassword)},
+ * {@link UserAccounts#createPending(NewUser, PreparedPassword)} or {@link UserAccounts#changePassword}.
  */
 public interface PreparedPassword { }

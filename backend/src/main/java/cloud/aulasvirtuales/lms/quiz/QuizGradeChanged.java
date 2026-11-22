@@ -6,7 +6,8 @@ import java.util.UUID;
 /**
  * Class: QuizGradeChanged
  *
- * La nota de una persona en un cuestionario pudo cambiar: un intento real quedó calificado (al enviarlo sin ensayos, al calificar a
- * mano o al recalificar). Se publica en la transacción del cambio, como {@code AssignmentGraded}; quien escucha relee la nota.
+ * A person's grade on a quiz may have changed: a real attempt has been graded (on submitting it with no practice attempts, on manual
+ * grading or on regrading). It is published inside the transaction of the change, like {@code AssignmentGraded}; whoever listens
+ * rereads the grade.
  */
 public record QuizGradeChanged(UUID courseId, UUID itemId, UUID userId, Instant at) { }

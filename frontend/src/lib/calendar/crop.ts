@@ -1,19 +1,19 @@
 /**
  * File: calendar/crop.ts
  *
- * Geometría del recorte de la portada de un evento: siempre 3:1, con zoom de 1 a 4.
+ * Geometry of the crop of an event's cover: always 3:1, with zoom from 1 to 4.
  */
 
 /**
  * Constant: COVER_ASPECT
  *
- * Proporción fija de la portada (ancho / alto): la misma con la que se muestra (`aspect-[3/1]`).
+ * Fixed cover ratio (width / height): the same one it is displayed with (`aspect-[3/1]`).
  */
 export const COVER_ASPECT = 3;
 /**
  * Constant: COVER_MAX_WIDTH
  *
- * Ancho máximo de la imagen que se sube; una imagen más pequeña nunca se agranda.
+ * Maximum width of the uploaded image; a smaller image is never enlarged.
  */
 export const COVER_MAX_WIDTH = 1600;
 export const COVER_MIN_ZOOM = 1;
@@ -22,13 +22,13 @@ export const COVER_MAX_ZOOM = 4;
 /**
  * Interface: Rect
  *
- * Rectángulo en píxeles de la imagen original.
+ * Rectangle in pixels of the original image.
  */
 export interface Rect { x: number; y: number; width: number; height: number }
 
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max);
 
-/** Tamaño del mayor rectángulo 3:1 que cabe en la imagen (zoom 1). */
+/** Size of the largest 3:1 rectangle that fits in the image (zoom 1). */
 function fitted(imgW: number, imgH: number): { width: number; height: number } {
   if (imgW >= imgH * COVER_ASPECT) return { width: imgH * COVER_ASPECT, height: imgH };
   return { width: imgW, height: Math.round(imgW / COVER_ASPECT) };
@@ -37,7 +37,7 @@ function fitted(imgW: number, imgH: number): { width: number; height: number } {
 /**
  * Function: initialCrop
  *
- * El mayor rectángulo 3:1 centrado dentro de la imagen (zoom 1).
+ * The largest 3:1 rectangle centered in the image (zoom 1).
  */
 export function initialCrop(imgW: number, imgH: number): Rect {
   return cropAt(imgW, imgH, COVER_MIN_ZOOM, imgW / 2, imgH / 2);
@@ -46,7 +46,7 @@ export function initialCrop(imgW: number, imgH: number): Rect {
 /**
  * Function: cropAt
  *
- * Rectángulo con zoom (1–4, más zoom = rectángulo más pequeño) centrado en (cx, cy) y encajado dentro de la imagen.
+ * Rectangle with zoom (1–4, more zoom = smaller rectangle) centered at (cx, cy) and fitted inside the image.
  */
 export function cropAt(imgW: number, imgH: number, zoom: number, cx: number, cy: number): Rect {
   const base = fitted(imgW, imgH);
@@ -64,7 +64,7 @@ export function cropAt(imgW: number, imgH: number, zoom: number, cx: number, cy:
 /**
  * Function: outputSize
  *
- * Tamaño de salida: ancho = min(rect.width, 1600), alto = ancho / 3, redondeados; nunca mayor que el rectángulo.
+ * Output size: width = min(rect.width, 1600), height = width / 3, rounded; never larger than the rectangle.
  */
 export function outputSize(rect: Rect): { width: number; height: number } {
   const width = Math.min(Math.round(rect.width), COVER_MAX_WIDTH);

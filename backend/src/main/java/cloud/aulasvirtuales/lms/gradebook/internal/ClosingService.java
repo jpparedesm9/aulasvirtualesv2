@@ -53,28 +53,27 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Class: ClosingService
  *
- * Cerrar y reabrir (spec frente E §6): un bloque, las notas del curso (la raíz) y un bloque en todos los cursos de un periodo académico.
+ * Close and reopen (spec front E §6): a block, the course grades (the root) and a block in all the courses of an academic period.
  *
- * Cerrar guarda una foto por estudiante del curso en cualquier estado de matrícula (Ruling 17) con el valor de cada celda del bloque y
- * los totales del bloque y de cada categoría bajo él, oficial y vista previa, en el formato de {@link GradebookReadStore}; desde entonces la
- * foto manda en la lectura. En la foto las celdas vivas pendientes de un ítem que cuenta (tarea sin entrega, con o sin fecha; manual vacía,
- * también una fila vaciada) valen 0 ({@code MISSED}); nada se escribe en la tarea. Las exoneradas siguen exoneradas, una cualitativa vacía
- * sigue pendiente (no entra en totales) y la foto guarda todas las columnas, publicadas o no y tareas visibles o no: los totales oficiales
- * dejan fuera lo no publicado y lo que los estudiantes aún no ven, como la lectura (Ruling 16), y la vista previa lo incluye. Cerrar fija las
- * tareas del bloque (les crea su fila en él) para que un cambio de fecha no las saque; una tarea sin fila que después cae por su fecha en un
- * bloque cerrado queda marcada y fuera de la foto hasta reabrir y volver a cerrar (Ruling 24). No se cierra con entregas sin calificar ni
- * con un padre {@code PERCENT} del bloque cuyos porcentajes no suman 100 (409 con las dos listas); un padre {@code PERCENT} con tareas en
- * 0 % y ningún hijo con porcentaje solo avisa ({@code unweighted}, Ruling 28) y se cierra «sin nota». Tampoco se cierra con una actividad
- * del bloque todavía abierta para alguien ({@code openUntil} futuro, p. ej. un cuestionario; las tareas nunca lo están): 409 con la lista
- * {@code open}. Cada celda de la foto deja una fila
- * {@code CLOSE} en su historial; reabrir (con motivo de 1 a 500 caracteres) deja una {@code REOPEN} por celda de la foto, borra las fotos y
- * abre el bloque. Al cerrar o reabrir el curso, las celdas que siguen congeladas por un bloque interior cerrado no dejan historial (no
- * cambian), y una columna que llegó a ese bloque después de su cierre no entra en la foto del curso (Minor 1). Cerrar el curso cierra la raíz: todo lo de debajo queda cerrado por ella (los bloques ya cerrados guardan su foto y su estado, y
- * reabrir el curso los deja como estaban) y la nota queda definitiva aunque no haya bloques.
+ * Closing stores one snapshot per course student in any enrolment state (Ruling 17) with the value of each cell of the block and
+ * the totals of the block and of each category under it, official and preview, in the format of {@link GradebookReadStore}; from then on the
+ * snapshot rules on reads. In the snapshot, live pending cells of an item that counts (task with no submission, with or without a date; empty
+ * manual, also an emptied row) are worth 0 ({@code MISSED}); nothing is written to the task. Exempted cells stay exempted, an empty
+ * qualitative one stays pending (it does not enter totals) and the snapshot stores all columns, published or not and tasks visible or not: the
+ * official totals leave out what is unpublished and what students cannot yet see, like the read path (Ruling 16), and the preview includes it.
+ * Closing pins the block's tasks (creates their row in it) so that a date change does not take them out; a task without a row that later falls
+ * by its date into a closed block is flagged and left out of the snapshot until reopened and closed again (Ruling 24). It cannot be closed
+ * with ungraded submissions or with a {@code PERCENT} parent of the block whose percentages do not add up to 100 (409 with both lists); a
+ * {@code PERCENT} parent with 0 % tasks and no child with a percentage only warns ({@code unweighted}, Ruling 28) and is closed "ungraded".
+ * Nor can it be closed with an activity of the block still open for someone (future {@code openUntil}, e.g. a quiz; tasks never are): 409
+ * with the {@code open} list. Each cell of the snapshot leaves a {@code CLOSE} row in its history; reopening (with a reason of 1 to 500
+ * characters) leaves a {@code REOPEN} per snapshot cell, deletes the snapshots and opens the block. When closing or reopening the course,
+ * cells still frozen by a closed inner block leave no history (they do not change), and a column that reached that block after its close
+ * does not enter the course snapshot (Minor 1). Closing the course closes the root: everything below is closed by it (already closed blocks
+ * keep their snapshot and state, and reopening the course leaves them as they were) and the grade is definitive even with no blocks.
  *
- * Bloqueos: la raíz del libro {@code FOR UPDATE} (como los cambios de estructura; los escritores de celdas la toman compartida, así que
- * esperan), luego las filas de los ítems del bloque por id. Las acciones del personal sobre todo el curso no emiten la revisión de
- * certificados ({@code GradebookPersonChanged}, ADR-0113).
+ * Locks: the book root {@code FOR UPDATE} (like structure changes; cell writers take it shared, so they wait), then the rows of the
+ * block's items by id. Staff actions on the whole course do not emit the certificate review ({@code GradebookPersonChanged}, ADR-0113).
  */
 @Service
 public class ClosingService {
@@ -86,48 +85,49 @@ public class ClosingService {
 
     public record ReopenInput(String reason, Long version) { }
 
-    /** Celda que contará 0 al cerrar (pendiente de un ítem que pesa en el total del bloque). {@code ref}: la tarea o la fila del ítem. */
+    /** Cell that will count 0 on closing (pending on an item that weighs in the block total). {@code ref}: the task or the item's row. */
     public record ZeroCell(UUID userId, String name, UUID ref, String item) { }
 
-    /** Entrega sin calificar que impide cerrar. */
+    /** Ungraded submission that prevents closing. */
     public record Ungraded(UUID userId, String name, UUID activityItemId, String title) { }
 
-    /** Actividad todavía abierta para alguien hasta {@code until}, que impide cerrar. */
+    /** Activity still open for someone until {@code until}, which prevents closing. */
     public record OpenActivity(UUID activityItemId, String title, Instant until) { }
 
-    /** Padre {@code PERCENT} cuyos porcentajes no suman 100.00 (Ruling 20: las tareas con 0 % no cuentan como hijos con porcentaje). */
+    /** {@code PERCENT} parent whose percentages do not add up to 100.00 (Ruling 20: tasks with 0 % do not count as children with a percentage). */
     public record WeightProblem(UUID categoryId, String name, BigDecimal sum) { }
 
     /**
-     * {@code students}: cuántas fotos se guardarían; {@code weights}, {@code ungraded} y {@code open} impiden cerrar; {@code unweighted}:
-     * padres {@code PERCENT} con tareas en 0 % y ningún hijo con porcentaje, que se cierran «sin nota» (aviso que no bloquea, Ruling 28).
+     * {@code students}: how many snapshots would be stored; {@code weights}, {@code ungraded} and {@code open} prevent closing;
+     * {@code unweighted}: {@code PERCENT} parents with 0 % tasks and no child with a percentage, which are closed "ungraded" (a warning that
+     * does not block, Ruling 28).
      */
     public record ClosePreview(UUID categoryId, int students, List<ZeroCell> zeroCells, List<Ungraded> ungraded, List<WeightProblem> weights,
                                List<WeightProblem> unweighted, List<OpenActivity> open) { }
 
-    /** {@code missedCells}: celdas pendientes que la foto guardó como 0; {@code pinnedTasks}: tareas fijadas al bloque. */
+    /** {@code missedCells}: pending cells the snapshot stored as 0; {@code pinnedTasks}: tasks pinned to the block. */
     public record CloseResult(UUID categoryId, String status, long version, int snapshots, int missedCells, int pinnedTasks) { }
 
     public record PeriodCloseInput(UUID templateBlockId) { }
 
     /**
-     * {@code code}: por qué no se cerró ({@code GRADEBOOK_WEIGHTS_INCOMPLETE}, {@code GRADEBOOK_OPEN_ACTIVITIES}, {@code
-     * GRADEBOOK_UNGRADED_SUBMISSIONS}, otro error del dominio o {@code INTERNAL_ERROR} si falló algo inesperado; ese curso volvió atrás y el
-     * resto siguió).
+     * {@code code}: why it was not closed ({@code GRADEBOOK_WEIGHTS_INCOMPLETE}, {@code GRADEBOOK_OPEN_ACTIVITIES}, {@code
+     * GRADEBOOK_UNGRADED_SUBMISSIONS}, another domain error or {@code INTERNAL_ERROR} if something unexpected failed; that course rolled back
+     * and the rest continued).
      */
     public record BlockedCourse(UUID courseId, String code, List<Ungraded> ungraded, List<WeightProblem> weights, List<OpenActivity> open) { }
 
-    /** Un curso del informe del cierre por periodo, para nombrarlo. */
+    /** A course in the per-period close report, to name it. */
     public record CourseRef(UUID id, String shortName, String fullName) { }
 
     /**
-     * Informe del cierre por periodo: cursos cerrados ahora, los que ya lo tenían cerrado (el bloque o el curso entero), los que no tienen un
-     * bloque salido de ese bloque de la plantilla y los que no se pudieron cerrar; {@code courses} nombra a todos los cursos del periodo.
+     * Per-period close report: courses closed now, those that already had it closed (the block or the whole course), those that have no
+     * block derived from that template block and those that could not be closed; {@code courses} names all the courses of the period.
      */
     public record PeriodCloseResult(List<UUID> closed, List<UUID> alreadyClosed, List<UUID> missingBlock, List<BlockedCourse> blocked,
                                     List<CourseRef> courses) { }
 
-    /** Lo necesario para cerrar {@code target}: el libro, las personas con sus datos y su cálculo en vivo, y lo que impide cerrar. */
+    /** What is needed to close {@code target}: the book, the people with their data and live calculation, and what prevents closing. */
     private record Plan(Model model, CourseBook book, Cat target, Set<UUID> scope, List<Column> columns, List<UUID> users,
                         Map<UUID, Map<UUID, ActivityCell>> activity, Map<UUID, Map<UUID, BookCell>> cells,
                         Map<UUID, Map<UUID, Snapshot>> snapshots, Map<UUID, Person> live, List<ZeroCell> zeroCells, List<Ungraded> ungraded,
@@ -172,13 +172,13 @@ public class ClosingService {
         this.perCourse.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    // ---- un bloque o el curso
+    // ---- a block or the course
 
     /**
      * Function: preview
      *
-     * Lo que pasaría al cerrar {@code categoryId} (un bloque; {@code null} = el curso): celdas que contarán 0, entregas sin calificar y
-     * porcentajes que no suman 100. Exige {@code course:update}; no escribe nada salvo, como la primera lectura del libro, su raíz (Ruling 8).
+     * What would happen on closing {@code categoryId} (a block; {@code null} = the course): cells that will count 0, ungraded submissions and
+     * percentages that do not add up to 100. Requires {@code course:update}; it writes nothing except, like the first read of the book, its root (Ruling 8).
      */
     @Transactional
     public ClosePreview preview(UUID courseId, UUID categoryId) {
@@ -194,10 +194,10 @@ public class ClosingService {
     /**
      * Function: close
      *
-     * Cierra un bloque ({@code categoryId}) o el curso ({@code null}). 403 sin {@code course:update}; 409 {@code COURSE_READ_ONLY}, {@code
-     * GRADEBOOK_CONFLICT} (versión), {@code GRADEBOOK_BLOCK_CLOSED} (ya cerrado o bajo algo cerrado), {@code GRADEBOOK_WEIGHTS_INCOMPLETE},
-     * {@code GRADEBOOK_OPEN_ACTIVITIES} o {@code GRADEBOOK_UNGRADED_SUBMISSIONS} (el primero que falle; el 409 trae las tres listas, {@code
-     * weights}, {@code open} y {@code ungraded}); 422 si no es un bloque.
+     * Closes a block ({@code categoryId}) or the course ({@code null}). 403 without {@code course:update}; 409 {@code COURSE_READ_ONLY}, {@code
+     * GRADEBOOK_CONFLICT} (version), {@code GRADEBOOK_BLOCK_CLOSED} (already closed or under something closed), {@code GRADEBOOK_WEIGHTS_INCOMPLETE},
+     * {@code GRADEBOOK_OPEN_ACTIVITIES} or {@code GRADEBOOK_UNGRADED_SUBMISSIONS} (the first one that fails; the 409 carries all three lists, {@code
+     * weights}, {@code open} and {@code ungraded}); 422 if it is not a block.
      */
     @Transactional
     public CloseResult close(UUID courseId, UUID categoryId, CloseInput in) {
@@ -218,9 +218,9 @@ public class ClosingService {
     /**
      * Function: reopen
      *
-     * Reabre un bloque ({@code categoryId}) o el curso ({@code null}) con un motivo de 1 a 500 caracteres (422): borra sus fotos y deja en
-     * el historial de cada celda de la foto su valor y el que vuelve a mostrar. 409 {@code GRADEBOOK_BLOCK_OPEN} si no está cerrado y
-     * {@code GRADEBOOK_BLOCK_CLOSED} si está bajo el curso cerrado (se reabre el curso primero).
+     * Reopens a block ({@code categoryId}) or the course ({@code null}) with a reason of 1 to 500 characters (422): deletes its snapshots and leaves in
+     * the history of each snapshot cell its value and the one it shows again. 409 {@code GRADEBOOK_BLOCK_OPEN} if it is not closed and
+     * {@code GRADEBOOK_BLOCK_CLOSED} if it is under the closed course (the course is reopened first).
      */
     @Transactional
     public CloseResult reopen(UUID courseId, UUID categoryId, ReopenInput in) {
@@ -242,11 +242,11 @@ public class ClosingService {
         for (UUID u : users) {
             Map<UUID, Snapshot> others = new HashMap<>(snapshots.getOrDefault(u, Map.of()));
             Snapshot photo = others.remove(target.id());
-            if (photo == null) continue;            // ilegible: la lectura ya la ignoraba
+            if (photo == null) continue;            // unreadable: the read path already ignored it
             Person after = book.compute(activity.getOrDefault(u, Map.of()), cells.getOrDefault(u, Map.of()), others);
             for (Map.Entry<UUID, SnapCell> e : photo.cells().entrySet()) {
                 CellOut shown = after.cells().get(e.getKey());
-                if (shown != null && shown.closed()) continue;      // sigue congelada por un bloque interior cerrado: no cambia
+                if (shown != null && shown.closed()) continue;      // still frozen by a closed inner block: it does not change
                 history.add(new HistoryRow(u, e.getKey(), toJson(value(e.getValue())), shown == null ? null : toJson(value(shown))));
             }
         }
@@ -257,16 +257,16 @@ public class ClosingService {
         return new CloseResult(target.id(), "OPEN", target.version() + 1, 0, 0, 0);
     }
 
-    // ---- un bloque en todos los cursos de un periodo
+    // ---- a block in all the courses of a period
 
     /**
      * Function: closeBlockInPeriod
      *
-     * Cierra en cada curso del periodo el bloque salido del bloque {@code templateBlockId} de la plantilla, cada curso en su propia
-     * transacción (uno bloqueado no deshace los demás). Exige {@code period:manage} (403), no mira {@code course:update}. Un periodo
-     * cerrado responde 409 {@code COURSE_READ_ONLY}: todos sus cursos son de solo lectura y no habría nada que cerrar. Solo tienen el
-     * bloque los cursos creados después de la plantilla y los que la aplicaron a mano (Ruling 8 revisado); los demás se informan en
-     * {@code missingBlock}. Un bloque ya cerrado (o en un curso cerrado) no se vuelve a fotografiar: se informa en {@code alreadyClosed}.
+     * Closes, in each course of the period, the block derived from the template's {@code templateBlockId} block, each course in its own
+     * transaction (a blocked one does not undo the others). Requires {@code period:manage} (403), it does not look at {@code course:update}. A closed
+     * period answers 409 {@code COURSE_READ_ONLY}: all its courses are read-only and there would be nothing to close. Only courses created after the
+     * template and those that applied it by hand have the block (Ruling 8 revised); the others are reported in
+     * {@code missingBlock}. A block already closed (or in a closed course) is not photographed again: it is reported in {@code alreadyClosed}.
      */
     public PeriodCloseResult closeBlockInPeriod(UUID periodId, PeriodCloseInput in) {
         UUID me = currentUser();
@@ -284,9 +284,9 @@ public class ClosingService {
             CourseOutcome o;
             try {
                 o = perCourse.execute(s -> closeInCourse(courseId, templateBlockId, me));
-            } catch (DomainException e) {             // la transacción de ese curso ya volvió atrás
+            } catch (DomainException e) {             // that course's transaction already rolled back
                 o = new CourseOutcome(Outcome.BLOCKED, new BlockedCourse(courseId, e.code().name(), List.of(), List.of(), List.of()));
-            } catch (RuntimeException e) {            // algo inesperado: ese curso vuelve atrás, se informa y los demás siguen
+            } catch (RuntimeException e) {            // something unexpected: that course rolls back, it is reported and the others continue
                 log.error("cierre por periodo {}: el curso {} no se pudo cerrar", periodId, courseId, e);
                 o = new CourseOutcome(Outcome.BLOCKED, new BlockedCourse(courseId, ErrorCode.INTERNAL_ERROR.name(), List.of(), List.of(), List.of()));
             }
@@ -317,9 +317,9 @@ public class ClosingService {
         return new CourseOutcome(Outcome.CLOSED, null);
     }
 
-    // ---- el cálculo
+    // ---- the calculation
 
-    /** Lo que impide cerrar, el primero que falla: porcentajes, actividades abiertas y entregas sin calificar; {@code null} si nada. */
+    /** What prevents closing, the first that fails: percentages, open activities and ungraded submissions; {@code null} if nothing. */
     private static ErrorCode refusal(Plan p) {
         if (!p.weights().isEmpty()) return ErrorCode.GRADEBOOK_WEIGHTS_INCOMPLETE;
         if (!p.open().isEmpty()) return ErrorCode.GRADEBOOK_OPEN_ACTIVITIES;
@@ -327,7 +327,7 @@ public class ClosingService {
         return null;
     }
 
-    /** Bloquea las filas de los ítems del alcance (por id, después de la raíz) y arma el plan. */
+    /** Locks the rows of the scope's items (by id, after the root) and builds the plan. */
     private Plan lockAndPlan(Model m, Cat target, Instant now) {
         Set<UUID> scope = scope(m, target);
         structureStore.lockItems(m.items.stream().filter(i -> scope.contains(i.categoryId())).map(Itm::id).toList());
@@ -352,7 +352,7 @@ public class ClosingService {
             live.put(u, p);
             for (Column col : columns) {
                 CellOut c = p.cells().get(col.ref());
-                if (c.closed()) continue;                   // ya viene de la foto de un bloque cerrado
+                if (c.closed()) continue;                   // it already comes from the snapshot of a closed block
                 if (col.isActivity() && "SUBMITTED".equals(c.state())) ungraded.add(new Ungraded(u, names.get(u), col.activityItemId(), col.name()));
                 else if ("PENDING".equals(c.state()) && book.weighsIn(col, target)) zero.add(new ZeroCell(u, names.get(u), col.ref(), col.name()));
             }
@@ -362,9 +362,9 @@ public class ClosingService {
     }
 
     /**
-     * Las actividades del alcance que siguen abiertas para alguien después de {@code now}; no cuentan las de un bloque interior ya cerrado
-     * (su foto manda) ni las que no están visibles para los estudiantes ({@code live} falso: un borrador con un cierre futuro no se puede
-     * entregar, así que no frena el cierre).
+     * The scope's activities still open for someone after {@code now}; those of an already closed inner block (its snapshot rules) and those
+     * not visible to students ({@code live} false: a draft with a future close cannot be submitted, so it does not hold up the close) do
+     * not count.
      */
     private static List<OpenActivity> open(Model m, List<Column> columns, Instant now) {
         List<OpenActivity> out = new ArrayList<>();
@@ -376,14 +376,14 @@ public class ClosingService {
         return out;
     }
 
-    /** Avisos {@code reason} de las categorías del alcance que no están ya cerradas. */
+    /** {@code reason} warnings of the scope's categories that are not already closed. */
     private static List<WeightProblem> warnings(Model m, CourseBook book, Set<UUID> scope, String reason) {
         return book.warnings().stream()
                 .filter(w -> reason.equals(w.reason()) && scope.contains(w.categoryId()) && !m.inClosed(m.cat(w.categoryId())))
                 .map(w -> new WeightProblem(w.categoryId(), m.cat(w.categoryId()).name(), w.sum())).toList();
     }
 
-    /** Guarda las fotos y su historial, fija las tareas y cierra. */
+    /** Stores the snapshots and their history, pins the tasks and closes. */
     private CloseResult write(Plan p, UUID me) {
         List<Cat> scopeCats = p.book().categories().stream().filter(c -> p.scope().contains(c.id())).toList();
         List<SnapshotRow> photos = new ArrayList<>();
@@ -396,10 +396,10 @@ public class ClosingService {
             for (Column col : p.columns()) {
                 CellOut b = before.cells().get(col.ref());
                 CellOut a = after.cells().get(col.ref());
-                // llegó a un bloque interior ya cerrado después de su cierre: tampoco entra en esta foto (no cuenta en ninguna)
+                // it reached an already closed inner block after its close: it does not enter this snapshot either (it counts in none)
                 if (a.outsidePhoto()) continue;
                 cells.put(col.ref().toString(), snapCell(a, col));
-                if (b.closed()) continue;           // congelada por un bloque interior cerrado: su valor y su historial no cambian
+                if (b.closed()) continue;           // frozen by a closed inner block: its value and history do not change
                 if ("MISSED".equals(a.state()) && "PENDING".equals(b.state()) && p.book().weighsIn(col, p.target())) missed++;
                 history.add(new HistoryRow(u, col.ref(), toJson(value(b)), toJson(value(a))));
             }
@@ -422,9 +422,9 @@ public class ClosingService {
     }
 
     /**
-     * Fija en su lugar las tareas sin fila del alcance (fila {@code ACTIVITY} en la categoría donde las pone su fecha, con 0 % bajo un padre
-     * {@code PERCENT}), para que un cambio de fecha posterior no las saque del bloque cerrado. Las que están bajo un bloque ya cerrado
-     * llegaron después de su cierre y siguen fuera de su foto: no se fijan (Ruling 24).
+     * Pins in place the scope's tasks that have no row ({@code ACTIVITY} row in the category where their date puts them, with 0 % under a {@code PERCENT}
+     * parent), so that a later date change does not take them out of the closed block. Those under an already closed block
+     * arrived after its close and stay outside its snapshot: they are not pinned (Ruling 24).
      */
     private int pin(Model m, Set<UUID> scope) {
         int pinned = 0;
@@ -440,11 +440,11 @@ public class ClosingService {
         return pinned;
     }
 
-    // ---- formato
+    // ---- format
 
     /**
-     * Celda de la foto: {@code {state, points, max, label, exemptReason, forStudents}} con los números como texto; {@code forStudents}: la
-     * columna era visible para los estudiantes al cerrar (la de la foto interior si la celda ya venía de una).
+     * Snapshot cell: {@code {state, points, max, label, exemptReason, forStudents}} with numbers as text; {@code forStudents}: the
+     * column was visible to students at close (the inner snapshot's if the cell already came from one).
      */
     private static Map<String, Object> snapCell(CellOut c, Column col) {
         BigDecimal max = c.closed() && c.maxAtClose() != null ? c.maxAtClose() : col.maxPoints();
@@ -459,7 +459,7 @@ public class ClosingService {
         return out;
     }
 
-    /** Total de la foto: {@code {ratio, definitive, pending, effectiveWeight}}; {@code ratio} nulo = sin nota. */
+    /** Snapshot total: {@code {ratio, definitive, pending, effectiveWeight}}; {@code ratio} null = ungraded. */
     private static Map<String, Object> total(Res r) {
         if (r == null) return null;
         Map<String, Object> out = new LinkedHashMap<>();
@@ -470,7 +470,7 @@ public class ClosingService {
         return out;
     }
 
-    /** Valor de una celda en el historial: las claves de las celdas ({@code points, label, exempt, reason}) más su {@code state}. */
+    /** Value of a cell in the history: the cells' keys ({@code points, label, exempt, reason}) plus its {@code state}. */
     private static Map<String, Object> value(CellOut c) {
         return value(c.state(), c.points(), c.label(), c.exemptReason());
     }
@@ -491,7 +491,7 @@ public class ClosingService {
 
     private String toJson(Object value) { return json.writeValueAsString(value); }
 
-    // ---- comunes
+    // ---- common
 
     private CourseView requireEditor(UUID courseId) {
         CourseView course = courses.require(courseId);
@@ -499,7 +499,7 @@ public class ClosingService {
         return course;
     }
 
-    /** {@code null} = la raíz; si no, un bloque del curso (404 si no es del curso, 422 si es otra categoría). */
+    /** {@code null} = the root; otherwise a block of the course (404 if it is not in the course, 422 if it is another category). */
     private static Cat target(Model m, UUID categoryId) {
         if (categoryId == null) return m.root;
         Cat c = m.cat(categoryId);
@@ -525,7 +525,7 @@ public class ClosingService {
         return r;
     }
 
-    /** Nombre para mostrar de cada persona, ordenadas por nombre (sin distinguir mayúsculas ni acentos) y luego por id. */
+    /** Display name of each person, ordered by name (ignoring case and accents) and then by id. */
     private Map<UUID, String> names(List<UUID> ids) {
         List<UserAccount> list = new ArrayList<>(accounts.findAllById(new LinkedHashSet<>(ids)));
         list.sort(Comparator.comparing((UserAccount a) -> fold(display(a))).thenComparing(UserAccount::id));

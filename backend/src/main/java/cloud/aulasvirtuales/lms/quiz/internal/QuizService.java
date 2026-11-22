@@ -21,11 +21,11 @@ import tools.jackson.databind.JsonNode;
 /**
  * Class: QuizService
  *
- * Crear, leer y configurar el cuestionario (spec §6). Crear es UNA transacción: el ítem {@code QUIZ} en borrador del material y su
- * fila de configuración con los valores por defecto, como {@code AssignmentService.create}. Leer es solo para el personal
- * ({@code course:update} o {@code assignment:grade}; el resto, 404: el estudiante tiene su propia vista). Crear y editar piden
- * {@code course:update} (403) y un curso que admita escrituras (409 {@code COURSE_READ_ONLY}). La validación junta todos los errores en
- * un 422 {@code VALIDATION} con {@code errors:[{field, reason}]} y no escribe nada.
+ * Create, read and configure the quiz (spec §6). Creating is ONE transaction: the draft {@code QUIZ} item in the material and its
+ * configuration row with the default values, like {@code AssignmentService.create}. Reading is for staff only
+ * ({@code course:update} or {@code assignment:grade}; everyone else gets 404: the student has their own view). Creating and editing require
+ * {@code course:update} (403) and a course that accepts writes (409 {@code COURSE_READ_ONLY}). Validation gathers all errors into
+ * a 422 {@code VALIDATION} with {@code errors:[{field, reason}]} and writes nothing.
  */
 @Service
 public class QuizService {
@@ -40,12 +40,12 @@ public class QuizService {
     private static final List<String> BLOCKS = Arrays.stream(ItemBlock.values()).map(Enum::name).toList();
     private static final Set<String> MOMENT_FIELDS = Set.of("marks", "correctness", "rightAnswer", "feedback");
 
-    /** Cuestionario nuevo: título y, opcional, el apartado de la unidad (nulo: «Evaluación», {@code ASSESSMENT}). */
+    /** New quiz: title and, optionally, the unit block (null: «Evaluación», {@code ASSESSMENT}). */
     public record CreateSpec(String title, String block) { }
 
     /**
-     * La configuración tal como la ve el personal. {@code password} en claro (el docente la dicta). {@code attemptsCount}: intentos
-     * reales (no de vista previa); con alguno, {@code structureLocked}. {@code readOnly}: el periodo del curso está cerrado.
+     * The configuration as staff sees it. {@code password} in clear (the teacher dictates it). {@code attemptsCount}: real
+     * attempts (not previews); with any, {@code structureLocked}. {@code readOnly}: the course's period is closed.
      */
     public record QuizView(UUID itemId, UUID sectionId, String title, PublicationStatus status, Instant openAt, Instant closeAt,
                            Integer timeLimitMinutes, Integer maxAttempts, String gradeMethod, BigDecimal maxPoints, String password,
@@ -65,7 +65,7 @@ public class QuizService {
     /**
      * Function: create
      *
-     * Crea el cuestionario en la sección (404 si no es del curso), en borrador y con los valores por defecto de la configuración.
+     * Creates the quiz in the section (404 if it does not belong to the course), as a draft and with the configuration's default values.
      */
     @Transactional
     public QuizView create(UUID courseId, UUID sectionId, CreateSpec spec) {
@@ -92,11 +92,11 @@ public class QuizService {
     }
 
     /**
-     * Edita el título y la configuración. Solo cambia lo que viene en el cuerpo; un campo que admite «sin valor» (fechas, límite de
-     * tiempo, intentos, clave) se quita con {@code null}. Reglas que miran el resultado entero: apertura antes del cierre
-     * ({@code closeAt=beforeOpen}); «nota solo después del cierre» ({@code review.afterAttempt.marks=false}) exige fecha de cierre
-     * ({@code review=needsCloseDate}); y la nota se ve, a más tardar, al cierre ({@code review=marksAfterClose}). La estructura bloqueada
-     * no impide cambiar nada de esto.
+     * Edits the title and the configuration. Only what comes in the body changes; a field that admits "no value" (dates, time limit,
+     * attempts, password) is removed with {@code null}. Rules that look at the whole result: opening before closing
+     * ({@code closeAt=beforeOpen}); "grade only after closing" ({@code review.afterAttempt.marks=false}) requires a close date
+     * ({@code review=needsCloseDate}); and the grade is seen, at the latest, at closing ({@code review=marksAfterClose}). Locked structure
+     * does not prevent changing any of this.
      */
     @Transactional
     public QuizView update(UUID courseId, UUID itemId, JsonNode body) {
@@ -117,7 +117,7 @@ public class QuizService {
         Review review = required(in, "review") ? review(in) : null;
         in.throwIfInvalid();
 
-        // Orden de bloqueos = el del borrado del ítem (material → configuración), como en las tareas.
+        // Lock order = that of item deletion (material → configuration), as in assignments.
         if (title != null) materials.renameActivityItem(courseId, itemId, title, ItemKind.QUIZ);
         Config current = store.findForUpdate(itemId).filter(c -> c.courseId().equals(courseId)).orElseThrow(QuizInput::notFound);
         Config next = new Config(itemId, courseId,
@@ -140,17 +140,17 @@ public class QuizService {
         return get(courseId, itemId);
     }
 
-    /** La configuración del ítem QUIZ de este curso; 404 si no existe o es de otro curso. */
+    /** The configuration of this course's QUIZ item; 404 if it does not exist or belongs to another course. */
     Config config(UUID courseId, UUID itemId) {
         return store.find(itemId).filter(c -> c.courseId().equals(courseId)).orElseThrow(QuizInput::notFound);
     }
 
-    /** Apertura estrictamente antes del cierre (si están las dos); si no, {@code closeAt=beforeOpen}. */
+    /** Opening strictly before closing (if both are present); otherwise {@code closeAt=beforeOpen}. */
     static void requireDates(Instant open, Instant close, QuizInput in) {
         if (open != null && close != null && !open.isBefore(close)) in.error("closeAt", "beforeOpen");
     }
 
-    // ------------------------------------------------------------------ campos
+    // ------------------------------------------------------------------ fields
 
     private static String title(String raw, QuizInput in) {
         String t = raw == null ? "" : raw.strip();
@@ -158,7 +158,7 @@ public class QuizService {
         return t;
     }
 
-    /** ¿Vino con valor? Un campo que no admite «sin valor» enviado como {@code null} anota {@code required}. */
+    /** Did it come with a value? A field that does not admit "no value" sent as {@code null} records {@code required}. */
     private static boolean required(QuizInput in, String field) {
         if (!in.has(field)) return false;
         if (!in.present(field)) {
@@ -168,7 +168,7 @@ public class QuizService {
         return true;
     }
 
-    /** (0, 1000] con a lo más dos decimales (la columna es numeric(6,2): no se redondea en silencio). */
+    /** (0, 1000] with at most two decimals (the column is numeric(6,2): it is not silently rounded). */
     private static BigDecimal maxPoints(QuizInput in) {
         BigDecimal v = in.decimal("maxPoints");
         if (v == null) return null;
@@ -176,7 +176,7 @@ public class QuizService {
         return v;
     }
 
-    /** Hasta 50 caracteres, sin los espacios de los extremos; vacía o nula = sin clave. */
+    /** Up to 50 characters, without leading or trailing spaces; empty or null = no password. */
     private static String password(QuizInput in) {
         String raw = in.text("password");
         if (raw == null) return null;
@@ -185,7 +185,7 @@ public class QuizService {
         return p.isEmpty() ? null : p;
     }
 
-    /** Los dos momentos con sus cuatro booleanos, ni más ni menos; si no, {@code review=invalid}. */
+    /** The two moments with their four booleans, no more and no fewer; otherwise {@code review=invalid}. */
     private static Review review(QuizInput in) {
         JsonNode n = in.node("review");
         Moment afterAttempt = n.isObject() && n.size() == 2 ? moment(n.get("afterAttempt")) : null;

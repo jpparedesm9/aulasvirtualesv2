@@ -5,22 +5,22 @@ import { api } from '@/lib/api/client';
 /**
  * File: scorm/availability.ts
  *
- * Disponibilidad de SCORM. Módulo aparte a propósito: el menú «Agregar» de la ficha del curso solo necesita saber si hay SCORM y se monta al cargar la página,
- * así que no debe arrastrar el cliente completo (`api.ts`, `hooks.ts`) al presupuesto de bundle de esa ruta.
+ * SCORM availability. A separate module on purpose: the «Agregar» menu of the course page only needs to know whether SCORM exists and is mounted when the page loads,
+ * so it must not drag the whole client (`api.ts`, `hooks.ts`) into that route's bundle budget.
  */
 export const scormAvailabilityKey = ['scorm', 'availability'] as const;
 
 /**
  * Function: fetchScormAvailability
  *
- * Hay origen de contenido y clave de firma: sin ellos «Paquete SCORM» no se ofrece.
+ * There is a content origin and a signing key: without them «Paquete SCORM» is not offered.
  */
 export const fetchScormAvailability = () => api.get<{ available: boolean }>('tenant/scorm/availability');
 
 /**
  * Function: useScormAvailability
  *
- * «Agregar → Paquete SCORM» solo con origen de contenido y clave; no cambia mientras la página vive (`staleTime: Infinity`).
+ * «Agregar → Paquete SCORM» only with a content origin and key; it does not change while the page lives (`staleTime: Infinity`).
  */
 export function useScormAvailability() {
   return useQuery<{ available: boolean }>({ queryKey: scormAvailabilityKey, queryFn: fetchScormAvailability, staleTime: Infinity });

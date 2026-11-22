@@ -40,11 +40,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /**
  * Class: UserAccountService
  *
- * Implementación de {@link UserAccounts}. Detalles que no se ven en la interfaz: el hash de contraseña (Argon2, caro) nunca se calcula
- * dentro de una transacción larga: {@code preparePassword} y {@code verifyPassword} no abren ninguna y {@code recordFailure} /
- * {@code recordSuccess} delegan en {@link LoginAttemptService}, dueño de su propia transacción. Las altas piden plaza al plan justo antes de
- * insertar (el bloqueo dura hasta el commit) y la unicidad se garantiza además con los índices únicos, por si dos altas coinciden. Los
- * cambios de estado y las altas con bienvenida publican eventos tras el commit.
+ * Implementation of {@link UserAccounts}. Details not visible in the interface: the password hash (Argon2, expensive) is never computed
+ * inside a long transaction: {@code preparePassword} and {@code verifyPassword} open none and {@code recordFailure} /
+ * {@code recordSuccess} delegate to {@link LoginAttemptService}, owner of its own transaction. Sign-ups ask the plan for a seat right before
+ * inserting (the lock lasts until the commit) and uniqueness is also guaranteed by the unique indexes, in case two sign-ups coincide. Status
+ * changes and sign-ups with a welcome publish events after the commit.
  */
 @Service
 @Transactional
@@ -52,7 +52,7 @@ public class UserAccountService implements UserAccounts {
 
     private static final java.util.regex.Pattern USERNAME_FORMAT = java.util.regex.Pattern.compile("^[a-z0-9._-]{3,64}$");
     private static final java.util.regex.Pattern EMAIL_FORMAT = java.util.regex.Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
-    /** Lo más largo que puede ser una dirección de correo (RFC 5321). */
+    /** The longest an email address can be (RFC 5321). */
     private static final int EMAIL_MAX = 254;
 
     private final AppUserRepository users;
@@ -80,7 +80,7 @@ public class UserAccountService implements UserAccounts {
     /**
      * Class: Hashed
      *
-     * Lo que devuelve {@link #preparePassword}. No es un record: el hash no debe salir en un {@code toString}.
+     * What {@link #preparePassword} returns. It is not a record: the hash must not appear in a {@code toString}.
      */
     private static final class Hashed implements PreparedPassword {
         private final String hash;
@@ -94,9 +94,9 @@ public class UserAccountService implements UserAccounts {
     }
 
     /**
-     * SUPPORTS: no abre transacción. El hash es caro a propósito (Argon2: 16 MiB y decenas de milisegundos) y tiene un tope de cálculos
-     * a la vez; quien va a guardar el resultado llama aquí antes de abrir su transacción, para no retener una conexión del pool mientras
-     * se calcula ni mientras se espera turno.
+     * SUPPORTS: it does not open a transaction. The hash is expensive on purpose (Argon2: 16 MiB and tens of milliseconds) and has a cap on simultaneous
+     * computations; whoever is going to store the result calls here before opening their transaction, so as not to hold a pool connection while it is
+     * computed or while waiting for a turn.
      */
     @Override
     @Transactional(propagation = Propagation.SUPPORTS)
@@ -123,14 +123,14 @@ public class UserAccountService implements UserAccounts {
         String email = n.email() == null ? "" : n.email().trim();
         String displayName = n.displayName() == null ? "" : n.displayName().trim();
         if (!USERNAME_FORMAT.matcher(username).matches()) throw invalid("username", "error.username.invalid");
-        // medir antes de evaluar la expresión: con una cadena hostil (p. ej. «x@.a.a.a…@») retrocede de forma cuadrática
+        // measure before evaluating the expression: with a hostile string (e.g. «x@.a.a.a…@») it backtracks quadratically
         if (email.length() > EMAIL_MAX || !EMAIL_FORMAT.matcher(email).matches()) throw invalid("email", "validation.email");
         if (displayName.isEmpty()) throw invalid("displayName", "validation.required");
         if (n.locale() == null || !policies.supportedLocales().contains(n.locale())) throw invalid("locale", "error.locale.unsupported");
         if (users.existsByEmailIgnoreCase(email) || users.existsByUsername(username)) throw new DomainException(ErrorCode.CONFLICT);
         AppUser u = new AppUser(username, email, displayName, n.locale());
         u.setNationalId(normalizeNationalId(n.nationalId()));
-        u.setStatus(UserStatus.ACTIVE);   // sin hash: no puede entrar hasta que elija su contraseña con el enlace de bienvenida
+        u.setStatus(UserStatus.ACTIVE);   // no hash: cannot sign in until they choose their password with the welcome link
         slotGuard.ifAvailable(UserSlotGuard::requireSlot);
         try {
             return toView(users.saveAndFlush(u));
@@ -149,7 +149,7 @@ public class UserAccountService implements UserAccounts {
         String locale = n.locale() != null && supported.contains(n.locale()) ? n.locale() : supported.get(0);
         if (users.existsByEmailIgnoreCase(email)) throw new DomainException(ErrorCode.CONFLICT);
         AppUser u = new AppUser(UsernameSuggester.fromEmail(email), email, displayName, locale);
-        u.setStatus(UserStatus.ACTIVE);   // sin hash: la contraseña, si la quiere, la crea con «¿Olvidaste tu contraseña?»
+        u.setStatus(UserStatus.ACTIVE);   // no hash: the password, if they want one, they create with «Forgot your password?»
         slotGuard.ifAvailable(UserSlotGuard::requireSlot);
         try {
             return toView(users.saveAndFlush(u));
@@ -167,7 +167,7 @@ public class UserAccountService implements UserAccounts {
     public boolean deleteIfPending(UUID id) {
         return users.findForUpdate(id).filter(u -> u.getStatus() == UserStatus.PENDING).map(u -> {
             users.delete(u);
-            users.flush();   // las filas que cuelgan de app_user caen por ON DELETE CASCADE / SET NULL
+            users.flush();   // the rows hanging off app_user fall away through ON DELETE CASCADE / SET NULL
             return true;
         }).orElse(false);
     }
@@ -175,7 +175,7 @@ public class UserAccountService implements UserAccounts {
     /**
      * Function: create
      *
-     * {@code preparedHash} nulo: la contraseña viene en claro en {@code n} y se valida y se calcula aquí, dentro de la transacción.
+     * Null {@code preparedHash}: the password comes in the clear in {@code n} and is validated and computed here, inside the transaction.
      */
     private UserAccount create(NewUser n, UserStatus status, String preparedHash) {
         String username = n.username().trim().toLowerCase();
@@ -193,12 +193,12 @@ public class UserAccountService implements UserAccounts {
         AppUser u = new AppUser(username, email, n.displayName().trim(), n.locale());
         u.setPasswordHash(hash);
         u.setStatus(status);
-        // tope del plan (spec cobros A §8): toma el bloqueo por institución hasta el commit, así que va después del hash (caro), justo antes de insertar
+        // plan cap (payments spec A §8): takes the per-institution lock until the commit, so it goes after the (expensive) hash, right before inserting
         slotGuard.ifAvailable(UserSlotGuard::requireSlot);
         try {
             return toView(users.saveAndFlush(u));
         } catch (DataIntegrityViolationException e) {
-            // Duplicado concurrente que pasó los pre-chequeos: lo atrapa el índice único.
+            // Concurrent duplicate that passed the pre-checks: the unique index catches it.
             throw new DomainException(ErrorCode.CONFLICT);
         }
     }
@@ -271,13 +271,13 @@ public class UserAccountService implements UserAccounts {
         AppUser u = users.findById(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (displayName != null) u.setDisplayName(displayName.trim());
         if (locale != null) {
-            // solo los idiomas que la institución tiene habilitados (el selector ya no ofrece otros)
+            // only the languages the institution has enabled (the selector no longer offers others)
             if (!policies.supportedLocales().contains(locale)) throw invalid("locale", "error.locale.unsupported");
             u.setLocale(locale);
         }
         if (timezone != null) u.setTimezone(normalizeTimezone(timezone));
         if (nationalId != null) u.setNationalId(normalizeNationalId(nationalId));
-        // Toda salida de SUSPENDED (a ACTIVE o a PENDING) vuelve a ocupar plaza; PENDING -> ACTIVE no, porque PENDING ya cuenta (spec §8).
+        // Every exit from SUSPENDED (to ACTIVE or to PENDING) takes a seat again; PENDING -> ACTIVE does not, because PENDING already counts (spec §8).
         if (u.getStatus() == UserStatus.SUSPENDED && status != null && status != UserAccount.UserStatusView.SUSPENDED) {
             slotGuard.ifAvailable(UserSlotGuard::requireSlot);
         }
@@ -290,7 +290,7 @@ public class UserAccountService implements UserAccounts {
     /**
      * Function: publishAfterCommit
      *
-     * Tras el commit de quien llama (los oyentes leen lo confirmado); sin transacción activa, al instante.
+     * After the caller's commit (listeners read what was committed); with no active transaction, immediately.
      */
     private void publishAfterCommit(UserStatusChanged event) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -305,15 +305,15 @@ public class UserAccountService implements UserAccounts {
     /**
      * Function: verifyPassword
      *
-     * NOT_SUPPORTED: el hash es caro a propósito (Argon2: 16 MiB y decenas de milisegundos) y se calcula sin transacción, para no retener
-     * una conexión del pool mientras dura (un aula entrando a la vez lo vaciaba). La lectura y el re-hash van cada uno en la transacción
-     * corta del repositorio.
+     * NOT_SUPPORTED: the hash is expensive on purpose (Argon2: 16 MiB and tens of milliseconds) and is computed without a transaction, so as not to hold
+     * a pool connection while it lasts (a classroom signing in at once used to drain it). The read and the re-hash each go in the repository's
+     * short transaction.
      */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public boolean verifyPassword(UUID userId, String raw) {
         String stored = users.findById(userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)).getPasswordHash();
-        if (stored == null) return false;   // cuenta sin contraseña (carga masiva): nada con qué comparar
+        if (stored == null) return false;   // account without a password (bulk upload): nothing to compare against
         if (!hasher.matches(raw, stored)) return false;
         if (hasher.needsRehash(stored)) users.replacePasswordHash(userId, stored, hasher.hash(raw), Instant.now());
         return true;
@@ -325,7 +325,7 @@ public class UserAccountService implements UserAccounts {
         u.setPasswordHash(hashOf(password));
     }
 
-    /** NOT_SUPPORTED: LoginAttemptService es dueño de la única transacción (evita dos conexiones por login). */
+    /** NOT_SUPPORTED: LoginAttemptService owns the single transaction (avoids two connections per login). */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void recordFailure(UUID userId) { attempts.failure(userId); }
@@ -337,9 +337,9 @@ public class UserAccountService implements UserAccounts {
     /**
      * Function: normalizeTimezone
      *
-     * En blanco ⇒ {@code UTC}, que es también el valor por defecto de la columna: «sin zona fijada» (así vacía el formulario la zona y
-     * el calendario sigue avisando). Elegir UTC a propósito se guarda como {@code Etc/UTC}, la misma zona pero ya fijada, para que el
-     * aviso desaparezca. Lo que no es una zona IANA (p. ej. {@code GMT+5} o {@code Z}) ⇒ 422 con el error en el campo.
+     * Blank => {@code UTC}, which is also the column's default value: «no zone set» (that is how the form clears the zone and
+     * the calendar keeps warning). Choosing UTC on purpose is stored as {@code Etc/UTC}, the same zone but now set, so that the
+     * warning goes away. Anything that is not an IANA zone (e.g. {@code GMT+5} or {@code Z}) => 422 with the error on the field.
      */
     private String normalizeTimezone(String timezone) {
         String tz = timezone.strip();
@@ -352,7 +352,7 @@ public class UserAccountService implements UserAccounts {
     /**
      * Function: invalid
      *
-     * 422 con el error en su campo: el formulario lo pinta bajo el campo y no como error general.
+     * 422 with the error on its field: the form paints it under the field and not as a general error.
      */
     private DomainException invalid(String field, String messageKey) {
         return new DomainException(ErrorCode.VALIDATION)
@@ -366,7 +366,7 @@ public class UserAccountService implements UserAccounts {
     /**
      * Function: normalizeNationalId
      *
-     * Recortada; en blanco = sin cédula ({@code null}); más de 30 caracteres es un error de validación.
+     * Trimmed; blank = no ID ({@code null}); more than 30 characters is a validation error.
      */
     private String normalizeNationalId(String raw) {
         String v = raw == null ? "" : raw.trim();

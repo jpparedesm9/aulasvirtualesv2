@@ -3,34 +3,34 @@ package cloud.aulasvirtuales.lms.billing;
 /**
  * Interface: SaleRecovery
  *
- * Relleno de ventas perdidas (ADR-0121): PayPal reintenta {@code PAYMENT.SALE.COMPLETED} unos días y luego lo da por perdido. Sin la
- * venta, una renovación cobrada antes de la baja o una sucesora ya empezada vencen aunque se pagaron, y una membresía no asienta su
- * cobro en el libro mayor. El repaso pregunta a PayPal por las ventas recientes de cada suscripción abierta y las que aquí no constan
- * entran por el mismo camino que el webhook (plan de plataforma o el manejador de su módulo): idempotente por id de venta, con las
- * mismas reglas de cobro tardío y de cobro legítimo previo a la baja.
+ * Backfill of lost sales (ADR-0121): PayPal retries {@code PAYMENT.SALE.COMPLETED} for a few days and then gives it up as lost. Without the
+ * sale, a renewal charged before the cancellation or an already started successor expire even though they were paid, and a membership does
+ * not record its charge in the ledger. The sweep asks PayPal for the recent sales of each open subscription and those not recorded here
+ * enter through the same path as the webhook (platform plan or its module's handler): idempotent by sale id, with the same rules for late
+ * charges and for legitimate charges prior to the cancellation.
  *
- * Llamada HTTP a PayPal: nunca dentro de una transacción de base de datos. Si PayPal falla lanza
- * {@code DomainException(PAYPAL_ERROR)} (o {@code PAYPAL_NOT_CONFIGURED}).
+ * HTTP call to PayPal: never inside a database transaction. If PayPal fails it throws {@code DomainException(PAYPAL_ERROR)} (or
+ * {@code PAYPAL_NOT_CONFIGURED}).
  */
 public interface SaleRecovery {
 
     /**
      * Function: recover
      *
-     * Ventas {@code COMPLETED} de la suscripción de PayPal en los últimos días que aquí no constan, procesadas como si hubiera llegado
-     * su webhook. Devuelve cuántas se procesaron (0 si no faltaba ninguna).
+     * {@code COMPLETED} sales of the PayPal subscription in the last days that are not recorded here, processed as if their webhook had
+     * arrived. Returns how many were processed (0 if none was missing).
      *
      * Parameters:
      *
-     *    paypalSubscriptionId - Id de la suscripción en PayPal.
+     *    paypalSubscriptionId - Subscription id in PayPal.
      *
      * Returns:
      *
-     *    Cuántas ventas se procesaron.
+     *    How many sales were processed.
      *
      * Throws:
      *
-     *    DomainException - {@code PAYPAL_ERROR} (o {@code PAYPAL_NOT_CONFIGURED}) si PayPal falla.
+     *    DomainException - {@code PAYPAL_ERROR} (or {@code PAYPAL_NOT_CONFIGURED}) if PayPal fails.
      */
     int recover(String paypalSubscriptionId);
 }

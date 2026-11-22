@@ -3,11 +3,11 @@ package cloud.aulasvirtuales.lms.auth;
 /**
  * Class: AuthRequest
  *
- * Credenciales presentadas al iniciar sesión.
+ * Credentials presented at sign-in.
  *
  * Parameters:
  *
- *    login    - Nombre de usuario o correo.
- *    password - Contraseña en claro.
+ *    login    - Username or email.
+ *    password - Password in the clear.
  */
 public record AuthRequest(String login, String password) { }

@@ -4,14 +4,14 @@ import type { Beat, ItemProgress } from './types';
 /**
  * File: progress/api.ts
  *
- * Llamadas a la API del progreso de un ítem. Ninguna redirige a /login ante un 401 (`redirectOn401: false`): el progreso nunca interrumpe
- * al estudiante.
+ * Calls to the item progress API. None redirects to /login on a 401 (`redirectOn401: false`): progress never interrupts
+ * the student.
  */
 
 /**
  * Function: progressKey
  *
- * Clave de caché del progreso de un curso.
+ * Cache key of a course's progress.
  */
 export const progressKey = (courseId: string) => ['course-progress', courseId] as const;
 const base = (courseId: string, itemId: string) => `tenant/courses/${encodeURIComponent(courseId)}/items/${encodeURIComponent(itemId)}/progress`;
@@ -19,7 +19,7 @@ const base = (courseId: string, itemId: string) => `tenant/courses/${encodeURICo
 /**
  * Function: sendBeat
  *
- * Envía un latido de reproducción (`PUT`); con `keepalive` sobrevive al cierre de la pestaña.
+ * Sends a playback heartbeat (`PUT`); with `keepalive` it survives the tab closing.
  */
 export function sendBeat(courseId: string, itemId: string, beat: Beat, opts: { keepalive?: boolean } = {}): Promise<ItemProgress> {
   return apiFetch<ItemProgress>(base(courseId, itemId), { method: 'PUT', body: beat, keepalive: opts.keepalive, redirectOn401: false });
@@ -27,7 +27,7 @@ export function sendBeat(courseId: string, itemId: string, beat: Beat, opts: { k
 /**
  * Function: markComplete
  *
- * Marca el ítem como completado (`POST …/complete`).
+ * Marks the item as completed (`POST …/complete`).
  */
 export const markComplete = (courseId: string, itemId: string) => apiFetch<ItemProgress>(`${base(courseId, itemId)}/complete`, { method: 'POST', body: {}, redirectOn401: false });
 export const unmarkComplete = (courseId: string, itemId: string) => apiFetch<ItemProgress>(`${base(courseId, itemId)}/complete`, { method: 'DELETE', redirectOn401: false });

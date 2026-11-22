@@ -6,113 +6,112 @@ import java.util.UUID;
 /**
  * Interface: PaymentPurposeHandler
  *
- * SPI de los propósitos de pago (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.6). {@code billing} y {@code membership} la
- * implementan; {@code pagoplux} la consume sin importarlos, así no hay ciclos entre módulos.
+ * SPI of the payment purposes (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.6). {@code billing} and {@code membership}
+ * implement it; {@code pagoplux} consumes it without importing them, so there are no cycles between modules.
  */
 public interface PaymentPurposeHandler {
 
     /**
      * Function: supports
      *
-     * Si este consumidor atiende el propósito ({@code PLAN}, {@code PACK} o {@code MEMBERSHIP}).
+     * Whether this consumer handles the purpose ({@code PLAN}, {@code PACK} or {@code MEMBERSHIP}).
      *
      * Parameters:
      *
-     *    purpose - Propósito del pedido de pago.
+     *    purpose - Purpose of the payment order.
      *
      * Returns:
      *
-     *    Verdadero si esta implementación lo atiende.
+     *    True if this implementation handles it.
      */
     boolean supports(String purpose);
 
     /**
      * Function: canonicalRef
      *
-     * La forma canónica de la referencia: la que se guarda en {@code payment_intent.purpose_ref}, la que cuenta en el tope por
-     * {@code (propósito, referencia)} y la que recibe {@link #quote}. Pura y sin base de datos: dos grafías del mismo objeto (p. ej. un UUID
-     * en mayúsculas o con grupos cortos) deben dar la misma cadena, o un anónimo esquivaría el tope con variantes. Por omisión, sin
-     * espacios alrededor.
+     * The canonical form of the reference: the one stored in {@code payment_intent.purpose_ref}, the one that counts in the cap per
+     * {@code (purpose, reference)} and the one that {@link #quote} receives. Pure and without a database: two spellings of the same object
+     * (e.g. an upper-case UUID or one with short groups) must give the same string, or an anonymous user would dodge the cap with variants.
+     * By default, without surrounding spaces.
      *
      * Parameters:
      *
-     *    ref - Referencia tal como llegó.
+     *    ref - Reference as it arrived.
      *
      * Returns:
      *
-     *    La referencia canónica ({@code null} si llegó {@code null} en la implementación por omisión).
+     *    The canonical reference ({@code null} if {@code null} arrived in the default implementation).
      *
      * Throws:
      *
-     *    DomainException - Si la referencia no se puede canonicalizar: el mismo que daría {@link #quote} con ella (sin el valor en el
-     *    mensaje).
+     *    DomainException - If the reference cannot be canonicalized: the same one {@link #quote} would give with it (without the value in
+     *    the message).
      */
     default String canonicalRef(String ref) { return ref == null ? null : ref.strip(); }
 
     /**
      * Function: quote
      *
-     * Valida y fija el importe. Sin efectos.
+     * Validates and fixes the amount. No side effects.
      *
      * Parameters:
      *
-     *    request - Institución, usuario, propósito y referencia canónica.
+     *    request - Institution, user, purpose and canonical reference.
      *
      * Returns:
      *
-     *    El importe en centavos y la descripción.
+     *    The amount in cents and the description.
      *
      * Throws:
      *
-     *    DomainException - 409 o 404 cuando el objeto no se puede cobrar.
+     *    DomainException - 409 or 404 when the object cannot be charged.
      */
     Quote quote(QuoteRequest request);
 
     /**
      * Function: fulfill
      *
-     * Asienta el pago y su efecto en una transacción propia de la implementación (la liquidación la llama fuera de toda transacción) y
-     * devuelve {@code billing_payment.id}. Contrato (spec §4.5, Ruling 9):
+     * Records the payment and its effect in a transaction of the implementation's own (the settlement calls it outside any transaction) and
+     * returns {@code billing_payment.id}. Contract (spec §4.5, Ruling 9):
      *
-     * - *Idempotente por {@code (provider, externalRef)}*, garantizado por el índice único de la base
-     *   ({@code billing_payment_provider_ref}), NO por consultar antes de insertar: dos llamadas pueden solaparse de verdad (el reintento
-     *   retoma un pedido cuyo {@code fulfill} tarda más que {@code app.pagoplux.settling-retry-after}). La repetición devuelve el mismo pago
-     *   sin repetir efectos.
-     * - *Conflicto de negocio permanente* (el efecto ya no se puede aplicar: p. ej. una suscripción PayPal aprobada o otro plan
-     *   pagado entre la cotización y la liquidación, o un plan desconocido): lanzar un {@code DomainException} con estado HTTP 4xx, sin
-     *   dejar NINGÚN efecto parcial (la transacción propia debe deshacerse). La liquidación deja el pedido en revisión con solo el código
-     *   del error, cierra el aviso y no reintenta: el dinero está recibido y decide una persona desde la bandeja.
-     * - *Fallo transitorio* (base caída, un {@code DomainException} 5xx, cualquier otra excepción): lanzar otra cosa. El pedido
-     *   queda en liquidación, el webhook responde 500 y la tarea programada reintenta.
+     * - *Idempotent by {@code (provider, externalRef)}*, guaranteed by the database's unique index ({@code billing_payment_provider_ref}),
+     *   NOT by querying before inserting: two calls can genuinely overlap (the retry resumes an order whose {@code fulfill} takes longer
+     *   than {@code app.pagoplux.settling-retry-after}). The repetition returns the same payment without repeating effects.
+     * - *Permanent business conflict* (the effect can no longer be applied: e.g. a PayPal subscription approved or another plan paid
+     *   between the quote and the settlement, or an unknown plan): throw a {@code DomainException} with HTTP status 4xx, leaving NO partial
+     *   effect (its own transaction must roll back). The settlement leaves the order under review with only the error code, closes the
+     *   notice and does not retry: the money is received and a person decides from the inbox.
+     * - *Transient failure* (database down, a 5xx {@code DomainException}, any other exception): throw something else. The order stays in
+     *   settlement, the webhook answers 500 and the scheduled task retries.
      *
      * Parameters:
      *
-     *    paid - El pedido cobrado y los datos de la transacción.
+     *    paid - The charged order and the transaction data.
      *
      * Returns:
      *
-     *    El id de {@code billing_payment}.
+     *    The {@code billing_payment} id.
      */
     UUID fulfill(PaidIntent paid);
 
     /**
      * Class: QuoteRequest
      *
-     * Lo que se cotiza: institución, usuario, propósito y referencia canónica.
+     * What is quoted: institution, user, purpose and canonical reference.
      */
     record QuoteRequest(UUID tenantId, UUID userId, String purpose, String ref) { }
 
     /**
      * Class: Quote
      *
-     * Importe en centavos y descripción que devuelve {@link #quote}.
+     * Amount in cents and description returned by {@link #quote}.
      */
     record Quote(int amountCents, String description) { }
 
     /**
      * Class: PaidIntent
      *
-     * Pedido ya cobrado que recibe {@link #fulfill}: identificadores, importe, id de transacción y comprobante de PagoPlux, y fecha de pago.
+     * Already charged order received by {@link #fulfill}: identifiers, amount, transaction id and PagoPlux receipt, and payment date.
      */
     record PaidIntent(UUID intentId, UUID tenantId, UUID payerUserId, String purpose, String ref,
                       int amountCents, String transactionId, String voucher, Instant paidAt) { }

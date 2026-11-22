@@ -7,9 +7,9 @@ import java.util.UUID;
 /**
  * Interface: RegistrationCoupons
  *
- * Canje de un cupón de invitación durante el registro público de una institución (ADR-0102). La implementa el módulo de cobros; sin
- * implementación el código se ignora. Se llama una vez que la institución está activa y nunca debe impedir el registro: un código
- * inválido devuelve vacío.
+ * Redemption of an invitation coupon during the public registration of an institution (ADR-0102). It is implemented by the payments module; without an
+ * implementation the code is ignored. It is called once the institution is active and must never prevent the registration: an
+ * invalid code returns empty.
  */
 public interface RegistrationCoupons {
 
@@ -18,26 +18,26 @@ public interface RegistrationCoupons {
      *
      * Parameters:
      *
-     *    tenantId    - Institución recién activada.
-     *    adminUserId - Su administrador.
-     *    code        - Código de cupón.
+     *    tenantId    - Newly activated institution.
+     *    adminUserId - Its administrator.
+     *    code        - Coupon code.
      *
      * Returns:
      *
-     *    El plan concedido y hasta cuándo, o vacío si el código no se pudo canjear.
+     *    The plan granted and until when, or empty if the code could not be redeemed.
      */
     Optional<Granted> apply(UUID tenantId, UUID adminUserId, String code);
 
     /**
      * Class: Granted
      *
-     * Plan concedido por un cupón.
+     * Plan granted by a coupon.
      *
      * Parameters:
      *
-     *    planCode - Código del plan.
-     *    planName - Nombre del plan.
-     *    until    - Hasta cuándo rige.
+     *    planCode - Plan code.
+     *    planName - Plan name.
+     *    until    - Until when it applies.
      */
     record Granted(String planCode, String planName, Instant until) { }
 }

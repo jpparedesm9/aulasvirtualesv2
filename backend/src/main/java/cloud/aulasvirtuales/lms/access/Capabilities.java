@@ -5,10 +5,10 @@ import java.util.List;
 /**
  * Class: Capabilities
  *
- * Catálogo de códigos de capacidad (permisos) de la plataforma, con forma {@code área:acción}. Son las cadenas que se usan en
- * {@code @PreAuthorize("@perm.has('...')")} y en {@link Permissions}. Una capacidad nueva debe añadirse a {@link #ALL} (el rol
- * administrador las recibe todas), a los roles por defecto que corresponda y a una migración que la inserte en la tabla
- * {@code capability} y la conceda a las instituciones ya creadas.
+ * Catalog of the platform's capability codes (permissions), shaped as {@code area:action}. These are the strings used in
+ * {@code @PreAuthorize("@perm.has('...')")} and in {@link Permissions}. A new capability must be added to {@link #ALL} (the admin
+ * role receives all of them), to the default roles that apply and to a migration that inserts it into the {@code capability} table
+ * and grants it to the institutions that already exist.
  */
 public final class Capabilities {
     private Capabilities() { }
@@ -19,7 +19,7 @@ public final class Capabilities {
     public static final String USERS_MANAGE = "users:manage";
     public static final String ROLES_MANAGE = "roles:manage";
     public static final String ASSETS_UPLOAD = "assets:upload";
-    // catálogo
+    // catalog
     public static final String COURSE_BROWSE = "course:browse";
     public static final String COURSE_VIEW = "course:view";
     public static final String COURSE_VIEW_HIDDEN = "course:viewhidden";
@@ -27,7 +27,7 @@ public final class Capabilities {
     public static final String COURSE_UPDATE = "course:update";
     public static final String COURSE_DELETE = "course:delete";
     public static final String CATEGORY_MANAGE = "category:manage";
-    // matrícula
+    // enrollment
     public static final String ENROL_VIEW = "enrol:view";
     public static final String ENROL_MANAGE = "enrol:manage";
     public static final String ENROL_CONFIG = "enrol:config";
@@ -38,29 +38,29 @@ public final class Capabilities {
     public static final String BACKUP_MANAGE = "backup:manage";
     public static final String BILLING_MANAGE = "billing:manage";
     public static final String MEMBERSHIP_MANAGE = "membership:manage";
-    /** Solicitar y cancelar retiros de la institución (cobros C). Solo el rol {@code admin}, no los roles MANAGER personalizados. */
+    /** Request and cancel withdrawals for the institution (C charges). Only the {@code admin} role, not custom MANAGER roles. */
     public static final String WITHDRAWAL_MANAGE = "withdrawal:manage";
-    /** Crear, editar y borrar eventos del calendario de toda la institución (los de un curso los gestiona quien edita el curso). */
+    /** Create, edit and delete institution-wide calendar events (a course's events are managed by whoever edits the course). */
     public static final String EVENT_MANAGE = "event:manage";
     public static final String ASSIGNMENT_GRADE = "assignment:grade";
-    /** Crear, renombrar y borrar los paralelos de un curso. */
+    /** Create, rename and delete the parallels (groups) of a course. */
     public static final String GROUP_MANAGE = "group:manage";
-    /** Ver a todos los paralelos aunque el curso los separe y el docente tenga uno asignado. */
+    /** See all the parallels even when the course separates them and the teacher has one assigned. */
     public static final String GROUP_ACCESS_ALL = "group:access_all";
-    /** Crear, editar, cerrar, reabrir y borrar los periodos académicos de la institución. */
+    /** Create, edit, close, reopen and delete the institution's academic terms. */
     public static final String PERIOD_MANAGE = "period:manage";
-    /** Dar el visto bueno y ver el avance hacia el certificado de los estudiantes de un curso. */
+    /** Give the go-ahead and see the progress toward the certificate of a course's students. */
     public static final String CERTIFICATE_ISSUE = "certificate:issue";
-    /** Administrar los certificados de toda la institución. */
+    /** Manage the certificates of the whole institution. */
     public static final String CERTIFICATE_MANAGE = "certificate:manage";
-    /** Ver el libro de notas de todos los cursos de la institución (solo lectura). */
+    /** See the gradebook of all the institution's courses (read-only). */
     public static final String GRADES_VIEWALL = "grades:viewall";
-    // portada y mantenimiento
+    // landing page and maintenance
     public static final String TENANT_SITE_MANAGE = "tenant:site:manage";
     public static final String TENANT_MAINTENANCE_MANAGE = "tenant:maintenance:manage";
     public static final String TENANT_MAINTENANCE_BYPASS = "tenant:maintenance:bypass";
 
-    // comunidad del curso
+    // course community
     public static final String FORUM_VIEW = "forum:view";
     public static final String FORUM_POST = "forum:post";
     public static final String FORUM_ANNOUNCE = "forum:announce";
@@ -70,7 +70,7 @@ public final class Capabilities {
     /**
      * Constant: ALL
      *
-     * Todas las capacidades de la plataforma; son las que recibe el rol de administrador al crear una institución.
+     * All the platform's capabilities; these are the ones the admin role receives when an institution is created.
      */
     public static final List<String> ALL = List.of(TENANT_SETTINGS_MANAGE, TENANT_DOMAINS_MANAGE, TENANT_THEME_MANAGE,
             USERS_VIEW, USERS_MANAGE, ROLES_MANAGE, ASSETS_UPLOAD,

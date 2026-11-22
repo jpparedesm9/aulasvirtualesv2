@@ -9,14 +9,14 @@ import org.springframework.validation.annotation.Validated;
 /**
  * Class: PagoPluxProperties
  *
- * Parámetros de PagoPlux que no son ajustes del portal. {@code hashPepper} es la pimienta del HMAC de la identificación del pagador
- * (obligatoria para activar PagoPlux); {@code requireIdentificationMatch} exige que la identificación del aviso coincida con la del
- * pedido; {@code intentTtl} es la vida de un pedido {@code PENDING}; {@code settlingRetryAfter}, la espera antes de reintentar una
- * liquidación que quedó a medias. {@code intentsPerHourCheckout} y {@code intentsPerHourMembership} son los topes de pedidos que una
- * institución puede crear en una hora (spec §5), contados en la base: {@code PLAN} y {@code PACK} juntos, y {@code MEMBERSHIP} aparte (las
- * altas públicas llegan en ráfagas legítimas); {@code intentsPerHourPerRef} es el tope por {@code (propósito, referencia)} de la institución,
- * que se mira antes (un anónimo con una sola referencia válida no agota el cupo de toda la institución). {@code stuckClaimedAfter} y
- * {@code stuckSettlingAfter}: desde cuándo un pedido {@code CLAIMED} o {@code SETTLING} se muestra como atascado en la bandeja del portal.
+ * PagoPlux parameters that are not portal settings. {@code hashPepper} is the pepper of the payer identification's HMAC (mandatory to
+ * activate PagoPlux); {@code requireIdentificationMatch} requires the notice's identification to match that of the order; {@code intentTtl}
+ * is the lifetime of a {@code PENDING} order; {@code settlingRetryAfter}, the wait before retrying a settlement left half done.
+ * {@code intentsPerHourCheckout} and {@code intentsPerHourMembership} are the caps on orders that an institution can create in an hour
+ * (spec §5), counted in the database: {@code PLAN} and {@code PACK} together, and {@code MEMBERSHIP} separately (public sign-ups arrive in
+ * legitimate bursts); {@code intentsPerHourPerRef} is the cap per institution's {@code (purpose, reference)}, which is checked first (an
+ * anonymous user with a single valid reference does not exhaust the whole institution's quota). {@code stuckClaimedAfter} and
+ * {@code stuckSettlingAfter}: since when a {@code CLAIMED} or {@code SETTLING} order is shown as stuck in the portal's inbox.
  */
 @Validated
 @ConfigurationProperties("app.pagoplux")
@@ -35,7 +35,7 @@ public record PagoPluxProperties(@DefaultValue("") String hashPepper,
     /**
      * Function: toString
      *
-     * Sin la pimienta: el registro puede acabar en un log (como {@link PagoPluxConfig#toString()} con el secreto del webhook).
+     * Without the pepper: the record can end up in a log (like {@link PagoPluxConfig#toString()} with the webhook secret).
      */
     @Override
     public String toString() {

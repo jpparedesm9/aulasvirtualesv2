@@ -6,13 +6,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * Class: TenancyProperties
  *
- * Configuración {@code app.tenancy.*}.
+ * {@code app.tenancy.*} configuration.
  *
  * Parameters:
  *
- *    baseDomain    - Dominio base bajo el que viven los subdominios de las instituciones.
- *    platformHosts - Hosts que corresponden a la plataforma, no a una institución.
- *    reservedSlugs - Identificadores que ninguna institución puede usar.
+ *    baseDomain    - Base domain under which the institutions' subdomains live.
+ *    platformHosts - Hosts that belong to the platform, not to an institution.
+ *    reservedSlugs - Identifiers that no institution can use.
  */
 @ConfigurationProperties("app.tenancy")
 public record TenancyProperties(String baseDomain, List<String> platformHosts, List<String> reservedSlugs) {

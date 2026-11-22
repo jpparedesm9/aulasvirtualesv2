@@ -31,9 +31,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: QuestionImages
  *
- * Imágenes de las preguntas ({@code QUIZ_IMAGE}): privadas, como el material del curso (se sirven con un GET firmado de 10 min), y
- * en la cuota de archivos de la institución. Hasta {@link #MAX} por pregunta, que se muestran tras el enunciado. Una imagen que ya no
- * usa ninguna pregunta ni ninguna foto de intento se borra.
+ * Question images ({@code QUIZ_IMAGE}): private, like the course material (served with a 10-minute signed GET), and
+ * counted in the institution's file quota. Up to {@link #MAX} per question, shown after the statement. An image that no
+ * question and no attempt snapshot uses any more is deleted.
  */
 @Component
 public class QuestionImages {
@@ -42,7 +42,7 @@ public class QuestionImages {
 
     public static final int MAX = 5;
 
-    /** Una imagen de la pregunta con su URL firmada (nula si el asset ya no está listo). */
+    /** An image of the question with its signed URL (null if the asset is no longer ready). */
     record ImageView(UUID assetId, String url) { }
 
     private final Assets assets;
@@ -57,14 +57,14 @@ public class QuestionImages {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    /** Ticket PRIVATE de propósito {@code QUIZ_IMAGE}; antes, la comprobación temprana de la cuota (como el material). */
+    /** PRIVATE ticket with purpose {@code QUIZ_IMAGE}; first, the early quota check (like the material). */
     UploadTicket requestUpload(UUID owner, String filename, String contentType, long sizeBytes) {
         materials.checkFileUpload(sizeBytes);
         return assets.requestUpload(new UploadRequest(filename, contentType, sizeBytes, UploadRequest.Visibility.PRIVATE,
                 AssetPurpose.QUIZ_IMAGE), owner);
     }
 
-    /** Solo el dueño de un asset {@code QUIZ_IMAGE}; cualquier otro caso es 404 (no revela existencia). Sin transacción: HEAD a S3. */
+    /** Only the owner of a {@code QUIZ_IMAGE} asset; any other case is 404 (does not reveal existence). No transaction: HEAD to S3. */
     ImageView complete(UUID owner, UUID assetId) {
         AssetView found = assets.find(assetId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (!isQuizImage(found) || !owner.equals(found.ownerUserId())) throw new DomainException(ErrorCode.NOT_FOUND);
@@ -73,8 +73,8 @@ public class QuestionImages {
     }
 
     /**
-     * Valida las imágenes de una pregunta: a lo más {@link #MAX}, sin repetir, y cada una ya de la pregunta ({@code current}) o una
-     * imagen {@code QUIZ_IMAGE} lista que subió {@code owner}.
+     * Validates a question's images: at most {@link #MAX}, no repeats, and each one either already the question's ({@code current}) or a ready
+     * {@code QUIZ_IMAGE} image uploaded by {@code owner}.
      */
     void validate(List<UUID> ids, Collection<UUID> current, UUID owner, List<FieldError> errors) {
         if (ids.size() > MAX) {
@@ -100,7 +100,7 @@ public class QuestionImages {
         }
     }
 
-    /** Las imágenes con su URL firmada, en el orden de la pregunta; las que ya no existen se omiten. */
+    /** The images with their signed URL, in the question's order; those that no longer exist are omitted. */
     List<ImageView> views(List<UUID> ids) {
         if (ids.isEmpty()) return List.of();
         Map<UUID, AssetView> found = assets.findAll(ids);
@@ -114,9 +114,9 @@ public class QuestionImages {
     }
 
     /**
-     * Copia cada imagen en un asset nuevo de {@code owner} (otro objeto, no una referencia compartida). Va fuera de transacción
-     * (lecturas y escrituras en S3); antes de cada una, la comprobación de la cuota, que ya cuenta las copiadas. Si algo falla, borra las
-     * copias hechas y propaga el error. Devuelve el id nuevo de cada original.
+     * Copies each image into a new asset of {@code owner} (another object, not a shared reference). It runs outside a transaction
+     * (S3 reads and writes); before each one, the quota check, which already counts the ones copied. If anything fails, it deletes the
+     * copies made and propagates the error. Returns the new id of each original.
      */
     Map<UUID, UUID> duplicate(Collection<UUID> ids, UUID owner) {
         Map<UUID, UUID> copies = new LinkedHashMap<>();
@@ -143,9 +143,9 @@ public class QuestionImages {
     }
 
     /**
-     * Guarda imágenes que trae un archivo importado como assets {@code QUIZ_IMAGE} privados de {@code owner}, en el mismo orden. Como
-     * {@link #duplicate}: fuera de transacción, con la comprobación de la cuota antes de cada una, y si algo falla borra las ya
-     * guardadas y propaga el error (409 {@code QUOTA_EXCEEDED}, 422 {@code ASSET_INVALID}…).
+     * Saves images brought by an imported file as private {@code QUIZ_IMAGE} assets of {@code owner}, in the same order. Like
+     * {@link #duplicate}: outside a transaction, with the quota check before each one, and if anything fails it deletes those already
+     * saved and propagates the error (409 {@code QUOTA_EXCEEDED}, 422 {@code ASSET_INVALID}…).
      */
     public List<UUID> storeAll(List<NewImage> images, UUID owner) {
         List<UUID> stored = new ArrayList<>();
@@ -162,10 +162,10 @@ public class QuestionImages {
         }
     }
 
-    /** Una imagen que llega en un archivo importado (Moodle XML), aún sin asset. */
+    /** An image that arrives in an imported file (Moodle XML), still without an asset. */
     public record NewImage(String filename, String contentType, byte[] bytes) { }
 
-    /** Borra (de mejor esfuerzo) assets recién copiados o importados que no llegaron a ninguna pregunta. */
+    /** Deletes (best effort) freshly copied or imported assets that did not reach any question. */
     public void discard(Collection<UUID> assetIds) {
         if (assetIds.isEmpty()) return;
         try {
@@ -176,8 +176,8 @@ public class QuestionImages {
     }
 
     /**
-     * En la transacción en curso: borra las imágenes que ya no usa ninguna pregunta ni ninguna foto de intento (la fila ya, el
-     * objeto de S3 tras el commit), y devuelve cuántas.
+     * In the current transaction: deletes the images no question and no attempt snapshot uses any more (the row now, the
+     * S3 object after the commit), and returns how many.
      */
     int deleteUnreferenced(Collection<UUID> assetIds) {
         int deleted = 0;

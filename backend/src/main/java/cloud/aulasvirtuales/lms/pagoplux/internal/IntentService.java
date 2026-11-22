@@ -22,51 +22,51 @@ import org.springframework.stereotype.Service;
 /**
  * Class: IntentService
  *
- * Creación de pedidos de pago y consulta de su estado (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.2 y §4.4). El importe y
- * la descripción los fija el servidor con la cotización del consumidor del propósito ({@link PaymentPurposeHandler#quote}); del pagador solo se
- * guarda el HMAC de la identificación (nombre, teléfono, dirección y correo viajan en la respuesta y el navegador los pasa al Paybox). Sin
- * transacción propia: la cotización de cada consumidor y la escritura del pedido abren la suya.
+ * Creation of payment orders and querying of their status (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.2 and §4.4). The
+ * amount and description are fixed by the server with the quote of the purpose's consumer ({@link PaymentPurposeHandler#quote}); of the
+ * payer only the identification's HMAC is stored (name, phone, address and email travel in the response and the browser passes them to the
+ * Paybox). Without its own transaction: each consumer's quote and the order's write open their own.
  */
 @Service
 public class IntentService {
     private static final Logger log = LoggerFactory.getLogger(IntentService.class);
 
-    /** Descripción de respaldo: la columna no admite vacío y el Paybox necesita una. */
+    /** Fallback description: the column does not allow empty and the Paybox needs one. */
     static final String FALLBACK_DESCRIPTION = "Aulas Virtuales";
 
     /**
      * Class: CreateIntent
      *
-     * Orden de crear un pedido. {@code userId} es nulo en el alta pública de membresía (no hay sesión).
+     * Order to create an order. {@code userId} is null in the public membership sign-up (there is no session).
      */
     public record CreateIntent(UUID tenantId, UUID userId, String purpose, String ref, Payer payer) { }
 
     /**
      * Class: Payer
      *
-     * Datos de facturación del pagador. Nunca se persisten, salvo el HMAC de la identificación.
+     * Payer's billing data. It is never persisted, except the identification's HMAC.
      */
     public record Payer(String identification, String name, String phone, String address, String email) { }
 
     /**
      * Class: IntentCreated
      *
-     * Respuesta de la creación. {@code data} es lo que el navegador pasa a {@code Data.init} del Paybox; {@code environment} es
-     * {@code sandbox} o {@code prod}.
+     * Creation response. {@code data} is what the browser passes to the Paybox's {@code Data.init}; {@code environment} is {@code sandbox}
+     * or {@code prod}.
      */
     public record IntentCreated(UUID intentId, Map<String, Object> data, Scripts scripts, String environment) { }
 
     /**
      * Class: Scripts
      *
-     * Las dos direcciones de script que el navegador debe cargar (jQuery y el Paybox del entorno).
+     * The two script addresses the browser must load (jQuery and the environment's Paybox).
      */
     public record Scripts(String jquery, String paybox) { }
 
     /**
      * Class: IntentView
      *
-     * Lo que el navegador puede ver de un pedido: id, estado, propósito y nota.
+     * What the browser can see of an order: id, status, purpose and note.
      */
     public record IntentView(UUID id, String status, String purpose, String note) { }
 
@@ -90,55 +90,57 @@ public class IntentService {
     /**
      * Function: create
      *
-     * Canonicaliza la referencia con el consumidor del propósito ({@link PaymentPurposeHandler#canonicalRef}; mal formada, su 422 sin tocar
-     * ningún tope), cotiza con él (409/404 de su validación se propagan tal cual) y guarda el pedido {@code PENDING} con la referencia
-     * canónica. 503
-     * {@code PAGOPLUX_NOT_CONFIGURED} si PagoPlux no está activo y completo; 422 si la identificación no es una cédula o un RUC de
-     * persona natural válidos, si tras sanearlos el nombre, la dirección o el teléfono quedan vacíos, o si el correo se queda sin un lado
-     * de la arroba o el saneado lo altera (quitó, colapsó o cortó algo) ({@code payer.name}, {@code payer.address}, {@code payer.phone},
-     * {@code payer.email}: el Paybox los exige; el correo no se corrige en silencio, porque {@code o&brien@x.com} llegaría como
-     * {@code obrien@x.com}, quizá otro buzón; el error no echa ningún valor; la propiedad {@code field} del problema nombra el campo, también
-     * {@code payer.identification}) o nadie atiende el propósito; 409 {@code PAYMENT_IN_PROGRESS} con la propiedad {@code intentId} si ya hay un pedido
-     * {@code CLAIMED} o {@code SETTLING} de la misma institución, propósito y referencia canónica creado en las últimas 24 h (va antes de
-     * los topes: no gasta cupo ni deja fila; {@code PENDING} no bloquea); 429 {@code RATE_LIMITED} si la institución ya creó su tope de
-     * pedidos en la última hora (el tope va antes de cotizar: un pedido frenado no llama al consumidor ni deja fila).
+     * Canonicalizes the reference with the purpose's consumer ({@link PaymentPurposeHandler#canonicalRef}; if malformed, its 422 without
+     * touching any cap), quotes with it (409/404 from its validation are propagated as is) and stores the {@code PENDING} order with the
+     * canonical reference. 503 {@code PAGOPLUX_NOT_CONFIGURED} if PagoPlux is not active and complete; 422 if the identification is not a
+     * valid natural-person cédula or RUC, if after sanitizing the name, address or phone are empty, or if the email is left without one
+     * side of the at-sign or the sanitizing alters it (it removed, collapsed or cut something) ({@code payer.name}, {@code payer.address},
+     * {@code payer.phone}, {@code payer.email}: the Paybox requires them; the email is not silently corrected, because
+     * {@code o&brien@x.com} would arrive as {@code obrien@x.com}, perhaps another mailbox; the error does not echo any value; the problem's
+     * {@code field} property names the field, also {@code payer.identification}) or nobody handles the purpose; 409
+     * {@code PAYMENT_IN_PROGRESS} with the {@code intentId} property if there is already a {@code CLAIMED} or {@code SETTLING} order of the
+     * same institution, purpose and canonical reference created in the last 24 h (it goes before the caps: it spends no quota and leaves no
+     * row; {@code PENDING} does not block); 429 {@code RATE_LIMITED} if the institution already created its cap of orders in the last hour
+     * (the cap goes before quoting: a throttled order does not call the consumer or leave a row).
      *
      * Parameters:
      *
-     *    cmd - Institución, usuario (nulo en el alta pública), propósito, referencia y datos del pagador.
+     *    cmd - Institution, user (null in the public sign-up), purpose, reference and payer data.
      *
      * Returns:
      *
-     *    El id del pedido y lo que el navegador necesita para abrir el Paybox.
+     *    The order id and what the browser needs to open the Paybox.
      *
      * Throws:
      *
-     *    DomainException - Los códigos de arriba. Un propósito que cotiza un importe no positivo lanza {@code IllegalStateException}.
+     *    DomainException - The codes above. A purpose that quotes a non-positive amount throws {@code IllegalStateException}.
      */
     public IntentCreated create(CreateIntent cmd) {
         if (!status.enabled()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
         PagoPluxConfig cfg = config.current();
-        // la configuración pudo cambiar entre las dos lecturas: sin ella completa no hay correo ni nombre del establecimiento para el Paybox
+        // the configuration may have changed between the two reads: without it complete there is no email or establishment name for the
+        // Paybox
         if (!cfg.ready()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
-        // el Paybox exige los datos libres del pagador: se valida lo que quedará tras el saneado (el mismo que aplica el constructor de data),
-        // no lo que llegó, y antes de contar tope o escribir nada
+        // the Paybox requires the payer's free-form data: what will remain after sanitizing is validated (the same one the data constructor
+        // applies), not what arrived, and before counting a cap or writing anything
         PayerData valid = PayerRules.validated(new PayerData(cmd.payer().identification(), cmd.payer().name(), cmd.payer().phone(),
                 cmd.payer().address(), cmd.payer().email()));
         String identification = valid.identification();
         Payer payer = new Payer(identification, valid.name(), valid.phone(), valid.address(), valid.email());
 
         PaymentPurposeHandler handler = handlerFor(cmd.purpose());
-        // la forma canónica antes de nada: la clave del tope, lo que se cotiza y lo que se guarda son la misma cadena, así dos grafías del
-        // mismo objeto (un UUID en mayúsculas o con grupos cortos) cuentan en el mismo cupo; la mal formada falla aquí, sin gastar cupo
+        // the canonical form first of all: the cap's key, what is quoted and what is stored are the same string, so two spellings of the
+        // same object (an upper-case UUID or one with short groups) count against the same quota; a malformed one fails here, without
+        // spending quota
         String ref = handler.canonicalRef(cmd.ref());
-        // un pedido de esta misma referencia ya reclamado o liquidándose: se reanuda ese (la página consulta su estado) en lugar de abrir un
-        // segundo cobro. Antes de los topes: reintentar desde una pestaña recargada no gasta cupo ni deja fila
+        // an order for this same reference already claimed or settling: that one is resumed (the page queries its status) instead of
+        // opening a second charge. Before the caps: retrying from a reloaded tab spends no quota and leaves no row
         UUID inProgress = intents.inProgress(cmd.tenantId(), cmd.purpose(), ref).orElse(null);
         if (inProgress != null) {
             log.info("Pedido PagoPlux {} en curso para la misma referencia: institución {}, propósito {}", inProgress, cmd.tenantId(), cmd.purpose());
             throw new DomainException(ErrorCode.PAYMENT_IN_PROGRESS).withProperty("intentId", inProgress.toString());
         }
-        // antes de cotizar: un pedido frenado ni llama al consumidor ni deja fila
+        // before quoting: a throttled order neither calls the consumer nor leaves a row
         throttle(cmd.tenantId(), cmd.purpose(), ref);
         Quote quote = handler.quote(new QuoteRequest(cmd.tenantId(), cmd.userId(), cmd.purpose(), ref));
         if (quote.amountCents() <= 0) {
@@ -159,20 +161,20 @@ public class IntentService {
     /**
      * Function: status
      *
-     * El estado del pedido, solo dentro de su institución: el de otra se ve igual que uno inexistente (404).
+     * The order's status, only within its institution: another's looks the same as a nonexistent one (404).
      *
      * Parameters:
      *
-     *    tenantId - Institución del solicitante.
-     *    intentId - Pedido consultado.
+     *    tenantId - Requester's institution.
+     *    intentId - Order queried.
      *
      * Returns:
      *
-     *    La vista del pedido.
+     *    The order's view.
      *
      * Throws:
      *
-     *    DomainException - 404 si no existe o es de otra institución.
+     *    DomainException - 404 if it does not exist or belongs to another institution.
      */
     public IntentView status(UUID tenantId, UUID intentId) {
         return intents.byId(intentId).filter(i -> i.tenantId().equals(tenantId)).map(i -> new IntentView(i.id(), i.status(), i.purpose(), i.note()))
@@ -182,14 +184,14 @@ public class IntentService {
     /**
      * Function: throttle
      *
-     * Tope por {@code (propósito, referencia)} de la institución (5 por hora) y, después, por institución y hora, contando filas de la base
-     * (vale entre réplicas), como el de checkouts de PayPal: 10 pedidos de
-     * {@code PLAN}/{@code PACK} (juntos) y 200 de {@code MEMBERSHIP} (las altas públicas llegan en ráfagas legítimas), 429 al pasarse. Es un
-     * freno y no un contador exacto: con peticiones simultáneas pueden colarse unas pocas.
+     * Cap per institution's {@code (purpose, reference)} (5 per hour) and, afterwards, per institution per hour, counting database rows
+     * (holds across replicas), like the PayPal checkout one: 10 orders of {@code PLAN}/{@code PACK} (together) and 200 of
+     * {@code MEMBERSHIP} (public sign-ups arrive in legitimate bursts), 429 when exceeded. It is a brake and not an exact counter: with
+     * simultaneous requests a few may slip through.
      */
     private void throttle(UUID tenantId, String purpose, String ref) {
-        // primero el de la referencia: con una sola referencia válida (p. ej. el id de un alta PENDING) un anónimo no agota el cupo de
-        // membresías de toda la institución (las altas y renovaciones de los demás seguirían pasando)
+        // the reference's first: with a single valid reference (e.g. the id of a PENDING sign-up) an anonymous user cannot exhaust the
+        // whole institution's membership quota (other people's sign-ups and renewals would keep going through)
         int perRef = props.intentsPerHourPerRef();
         List<Instant> sameRef = intents.createdLastHourForRef(tenantId, purpose, ref, perRef);
         if (sameRef.size() >= perRef) throw rateLimited(sameRef, tenantId, purpose, "por referencia");
@@ -202,7 +204,7 @@ public class IntentService {
     /**
      * Function: rateLimited
      *
-     * 429 con el {@code Retry-After}: el cupo vuelve cuando el pedido más antiguo de la ventana cumple su hora.
+     * 429 with the {@code Retry-After}: the quota comes back when the oldest order in the window reaches its hour.
      */
     private static DomainException rateLimited(List<Instant> window, UUID tenantId, String purpose, String which) {
         long retry = Math.max(1, Duration.between(Instant.now(), window.get(0).plus(Duration.ofHours(1))).toSeconds());
@@ -213,7 +215,7 @@ public class IntentService {
     /**
      * Function: handlerFor
      *
-     * El primero por orden de Spring cuyo {@code supports} sea verdadero.
+     * The first in Spring's order whose {@code supports} is true.
      */
     private PaymentPurposeHandler handlerFor(String purpose) {
         return handlers.orderedStream().filter(h -> h.supports(purpose)).findFirst().orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "purpose"));

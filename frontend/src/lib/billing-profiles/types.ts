@@ -1,35 +1,35 @@
 /**
  * File: billing-profiles/types.ts
  *
- * Tipos de los perfiles de facturación guardados. El servidor los guarda cifrados juntos y nunca guarda datos de la tarjeta.
+ * Types of the saved billing profiles. The server stores them encrypted together and never stores card data.
  */
 export type IdType = 'CEDULA' | 'RUC';
 /**
  * Type: ProfileScope
  *
- * `INSTITUTION`: perfiles de la institución (planes y paquetes); `PERSONAL`: del usuario en esa institución (membresía).
+ * `INSTITUTION`: institution profiles (plans and packages); `PERSONAL`: the user's profiles in that institution (membership).
  */
 export type ProfileScope = 'INSTITUTION' | 'PERSONAL';
 
 /**
  * Interface: ProfileData
  *
- * Los seis datos de facturación; el servidor los guarda cifrados juntos. Nunca nada de la tarjeta.
+ * The six billing data fields; the server stores them encrypted together. Never anything from the card.
  */
 export interface ProfileData { idType: IdType; identification: string; name: string; address: string; phone: string; email: string }
 
 /**
  * Interface: BillingProfile
  *
- * `readable: false`: el servidor ya no puede descifrarlo (otra clave maestra): sin `data`, solo se puede borrar (o reescribir). Cuenta para
- * el tope igual que los demás.
+ * `readable: false`: the server can no longer decrypt it (another master key): without `data`, it can only be deleted (or rewritten). It counts toward
+ * the cap like the others.
  */
 export interface BillingProfile { id: string; label: string | null; isDefault: boolean; readable: boolean; data: ProfileData | null; updatedAt: string }
 
 /**
  * Type: ReadableProfile
  *
- * Un perfil con sus datos: el único que el checkout puede elegir o editar.
+ * A profile with its data: the only kind the checkout can choose or edit.
  */
 export type ReadableProfile = BillingProfile & { readable: true; data: ProfileData };
 export const isReadable = (p: BillingProfile): p is ReadableProfile => p.readable && p.data !== null;
@@ -37,7 +37,7 @@ export const isReadable = (p: BillingProfile): p is ReadableProfile => p.readabl
 /**
  * Interface: ProfileListing
  *
- * `canSave` es falso sin la clave maestra de la plataforma: el checkout funciona igual, sin la casilla de guardar.
+ * `canSave` is false without the platform master key: the checkout works the same, without the save checkbox.
  */
 export interface ProfileListing { profiles: BillingProfile[]; canSave: boolean; max: number }
 
@@ -45,13 +45,13 @@ export interface CreateProfileBody extends ProfileData {
   scope: ProfileScope;
   label?: string | null;
   isDefault?: boolean;
-  /** Obligatorio `true`: el servidor responde 422 `consent` sin él. */
+  /** Required `true`: the server answers 422 `consent` without it. */
   consent: true;
 }
 
 /**
  * Interface: UpdateProfileBody
  *
- * `isDefault: false` no desmarca el predeterminado: solo se mueve al marcar otro perfil o al borrar el predeterminado.
+ * `isDefault: false` does not unmark the default: it only moves when another profile is marked or the default one is deleted.
  */
 export interface UpdateProfileBody extends ProfileData { label?: string | null; isDefault?: boolean }

@@ -16,10 +16,10 @@ import org.springframework.stereotype.Service;
 /**
  * Class: MembershipOfferService
  *
- * Oferta de membresía (spec B §4.1). Abrir la venta exige el plan Comunidad vigente ({@code Entitlement.sellingEnabled}); un precio
- * > 0 exige un medio de cobro: PayPal configurado o PagoPlux activo (Ruling 13; sin ninguno, 503 {@code PAYPAL_NOT_CONFIGURED}). El plan
- * de PayPal se crea perezosamente con la primera alta de PayPal (nunca para PagoPlux) y solo para el precio vigente; cambiar el precio lo
- * anula y solo afecta a miembros nuevos (cada suscripción guarda su plan y su precio).
+ * Membership offer (spec B §4.1). Opening the sale requires the Community plan in force ({@code Entitlement.sellingEnabled}); a price > 0
+ * requires a payment method: PayPal configured or PagoPlux active (Ruling 13; with neither, 503 {@code PAYPAL_NOT_CONFIGURED}). The PayPal
+ * plan is created lazily on the first PayPal sign-up (never for PagoPlux) and only for the current price; changing the price voids it and
+ * only affects new members (each subscription stores its plan and its price).
  */
 @Service
 public class MembershipOfferService {
@@ -29,8 +29,8 @@ public class MembershipOfferService {
     /**
      * Class: OfferView
      *
-     * {@code estimatedNetCents}: lo que recibiría la institución por un cobro al precio vigente (precio − tarifa estimada − comisión de su plan); 0 si el precio es 0.
-     * {@code pagoPluxEnabled}: PagoPlux activo en la plataforma ({@link PagoPluxStatus#enabled()}).
+     * {@code estimatedNetCents}: what the institution would receive for a charge at the current price (price − estimated fee − its plan's
+     * commission); 0 if the price is 0. {@code pagoPluxEnabled}: PagoPlux active on the platform ({@link PagoPluxStatus#enabled()}).
      */
     public record OfferView(boolean enabled, int priceCents, String title, String benefits, boolean sellingEnabled, boolean paypalConfigured, int estimatedNetCents,
                             boolean pagoPluxEnabled) { }
@@ -64,7 +64,7 @@ public class MembershipOfferService {
     /**
      * Function: estimatedNetCents
      *
-     * Lo mismo que una venta real a ese precio: cálculo de {@link SaleCharges} con la tarifa estimada y la comisión del plan vigente.
+     * The same as a real sale at that price: {@link SaleCharges} computation with the estimated fee and the current plan's commission.
      */
     private int estimatedNetCents(UUID tenantId, int priceCents) {
         if (priceCents <= 0) return 0;
@@ -82,14 +82,15 @@ public class MembershipOfferService {
     /**
      * Function: open
      *
-     * Venta abierta: oferta activada y plan Comunidad vigente. Si la institución pierde Comunidad, se cierra sin tocar a los miembros.
+     * Sale open: offer activated and Community plan in force. If the institution loses Community, it is closed without touching the
+     * members.
      */
     public boolean open(UUID tenantId) { return offers.get(tenantId).enabled() && entitlements.current(tenantId).sellingEnabled(); }
 
     /**
      * Function: requireOpen
      *
-     * La oferta abierta, o 409 {@code MEMBERSHIP_CLOSED} (mensaje uniforme para el alta pública).
+     * The open offer, or 409 {@code MEMBERSHIP_CLOSED} (uniform message for the public sign-up).
      */
     public MembershipOfferStore.Offer requireOpen(UUID tenantId) {
         MembershipOfferStore.Offer o = offers.get(tenantId);
@@ -100,10 +101,11 @@ public class MembershipOfferService {
     /**
      * Function: ensurePayPalPlan
      *
-     * Plan de PayPal del precio vigente (> 0); lo crea si falta. Camino rápido sin candado cuando el plan ya existe. Si falta, bajo el
-     * candado de sesión {@code membership:plan:} más el id de la institución (dos altas simultáneas no crean dos planes; quien espera no retiene
-     * conexión) se relee la oferta —otra alta pudo crearlo— y solo entonces se llama a PayPal, sin transacción abierta (R5). Si el
-     * precio cambia mientras se crea, el plan recién creado queda sin suscripciones (no cobra) y se reintenta una vez con el nuevo.
+     * PayPal plan for the current price (> 0); creates it if missing. Fast path without a lock when the plan already exists. If missing,
+     * under the session lock {@code membership:plan:} plus the institution id (two simultaneous sign-ups do not create two plans; whoever
+     * waits does not hold a connection) the offer is re-read —another sign-up may have created it— and only then PayPal is called, with no
+     * open transaction (R5). If the price changes while it is being created, the newly created plan is left without subscriptions (it does
+     * not charge) and it is retried once with the new one.
      */
     public PayPalPlan ensurePayPalPlan(UUID tenantId) {
         PayPalPlan existing = existingPlan(offers.get(tenantId));
@@ -123,7 +125,7 @@ public class MembershipOfferService {
     /**
      * Function: existingPlan
      *
-     * El plan guardado si corresponde al precio vigente; {@code MEMBERSHIP_CLOSED} si la oferta no tiene precio de pago.
+     * The stored plan if it corresponds to the current price; {@code MEMBERSHIP_CLOSED} if the offer has no paid price.
      */
     private static PayPalPlan existingPlan(MembershipOfferStore.Offer o) {
         if (o.priceCents() <= 0) throw new DomainException(ErrorCode.MEMBERSHIP_CLOSED);

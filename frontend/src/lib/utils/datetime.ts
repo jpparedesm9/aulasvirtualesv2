@@ -1,11 +1,11 @@
 /**
  * Function: toIsoOrNull
  *
- * `<input type="datetime-local">` (hora local, sin zona) ⇄ instante ISO del backend. Esta dirección convierte la hora local a ISO UTC.
+ * `<input type="datetime-local">` (local time, no zone) ⇄ backend ISO instant. This direction converts local time to ISO UTC.
  *
  * Returns:
  *
- *    El ISO, o `null` si el valor está vacío o no es una fecha.
+ *    The ISO, or `null` if the value is empty or not a date.
  */
 export function toIsoOrNull(local: string): string | null {
   if (!local) return null;
@@ -16,7 +16,7 @@ export function toIsoOrNull(local: string): string | null {
 /**
  * Function: toLocalInput
  *
- * Instante ISO → valor `YYYY-MM-DDTHH:mm` en hora local para un `datetime-local`; `''` si es nulo o inválido.
+ * ISO instant → `YYYY-MM-DDTHH:mm` value in local time for a `datetime-local`; `''` if null or invalid.
  */
 export function toLocalInput(iso: string | null | undefined): string {
   if (!iso) return '';
@@ -29,7 +29,7 @@ export function toLocalInput(iso: string | null | undefined): string {
 /**
  * Function: formatBytes
  *
- * Tamaño legible en B, KB, MB o GB (base 1024); `—` si es nulo.
+ * Human-readable size in B, KB, MB or GB (base 1024); `—` if null.
  */
 export function formatBytes(n: number | null | undefined): string {
   if (n == null) return '—';
@@ -44,13 +44,13 @@ const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [['day', 86_400]
 /**
  * Function: relativeTime
  *
- * «hace 5 minutos» / «ahora» en el idioma activo, sin dependencias. Usa días, horas y minutos (`numeric: 'auto'`); por debajo de un
- * minuto, «ahora» (o su equivalente en el idioma).
+ * "5 minutes ago" / "now" in the active language, without dependencies. Uses days, hours and minutes (`numeric: 'auto'`); below one
+ * minute, "now" (or its equivalent in the language).
  *
  * Parameters:
  *
- *    iso    - Instante ISO.
- *    locale - Código de idioma para `Intl.RelativeTimeFormat`.
+ *    iso    - ISO instant.
+ *    locale - Language code for `Intl.RelativeTimeFormat`.
  */
 export function relativeTime(iso: string, locale: string): string {
   const seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);

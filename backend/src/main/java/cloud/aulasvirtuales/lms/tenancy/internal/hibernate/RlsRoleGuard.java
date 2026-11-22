@@ -15,8 +15,8 @@ import org.springframework.stereotype.Component;
 /**
  * Class: RlsRoleGuard
  *
- * Falla el arranque si el rol de runtime de la aplicación es superuser o tiene BYPASSRLS: en ese caso las
- * políticas RLS no se aplican y el aislamiento entre tenants queda desactivado en silencio.
+ * Fails startup if the application's runtime role is a superuser or has BYPASSRLS: in that case the RLS
+ * policies are not applied and isolation between tenants is silently disabled.
  */
 @Component
 public class RlsRoleGuard implements ApplicationRunner {
@@ -47,12 +47,12 @@ public class RlsRoleGuard implements ApplicationRunner {
      *
      * Parameters:
      *
-     *    ds - Origen de datos a comprobar.
+     *    ds - Data source to check.
      *
      * Throws:
      *
-     *    IllegalStateException si el rol con el que abre conexión {@code ds} se salta la RLS (superusuario o BYPASSRLS) o no se
-     *    pueden leer sus privilegios.
+     *    IllegalStateException if the role with which {@code ds} opens a connection bypasses RLS (superuser or BYPASSRLS) or its
+     *    privileges cannot be read.
      */
     static void check(DataSource ds) throws SQLException {
         try (Connection c = ds.getConnection(); Statement st = c.createStatement(); ResultSet rs = st.executeQuery(QUERY)) {

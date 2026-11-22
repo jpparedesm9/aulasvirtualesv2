@@ -9,32 +9,32 @@ import java.time.Instant;
 /**
  * Class: QuizRules
  *
- * Reglas puras del cuestionario (sin Spring ni base): la ventana, el cierre, el tiempo y los intentos efectivos de una persona, y la
- * hora límite de un intento (spec §6 y §8). Una excepción ({@link Override}) reemplaza solo sus campos no nulos; los nulos se heredan
- * del cuestionario. Las usan la configuración (Tarea 7), los intentos (Tarea 8) y la nota en el calificador (Tarea 9).
+ * Pure quiz rules (no Spring, no database): a person's effective window, close, time and attempts, and the deadline of an attempt
+ * (spec §6 and §8). An exception ({@link Override}) replaces only its non-null fields; the null ones are inherited from the quiz.
+ * They are used by the configuration (Task 7), the attempts (Task 8) and the grade in the gradebook (Task 9).
  *
- * Ojo: el registro anidado se llama {@code Override}; fuera de esta clase se nombra calificado ({@code QuizRules.Override}) para
- * no tapar la anotación {@code java.lang.Override}.
+ * Watch out: the nested record is called {@code Override}; outside this class it is referred to qualified ({@code QuizRules.Override})
+ * so it does not shadow the {@code java.lang.Override} annotation.
  */
 public final class QuizRules {
 
     private QuizRules() { }
 
-    /** La ventana de una persona: aún no abre, abierta, o cerrada (el cierre es duro: no hay entrega tardía). */
+    /** A person's window: not open yet, open, or closed (the close is hard: there is no late submission). */
     public enum Window { NOT_OPEN, OPEN, CLOSED }
 
-    /** Lo que decide la ventana del cuestionario. Fechas nulas = sin fecha; {@code maxAttempts} nulo = ilimitados; límite nulo = sin tiempo. */
+    /** What decides the quiz window. Null dates = no date; null {@code maxAttempts} = unlimited; null limit = untimed. */
     public record Settings(Instant openAt, Instant closeAt, Integer timeLimitMinutes, Integer maxAttempts) { }
 
-    /** Excepción de una persona: cada campo nulo se hereda del cuestionario. */
+    /** A person's exception: each null field is inherited from the quiz. */
     public record Override(Instant openAt, Instant closeAt, Integer timeLimitMinutes, Integer maxAttempts) { }
 
-    /** Qué ve el estudiante en un momento de la revisión. */
+    /** What the student sees at a review moment. */
     public record Moment(boolean marks, boolean correctness, boolean rightAnswer, boolean feedback) { }
 
-    /** Opciones de revisión (columna {@code quiz_activity.review}): al terminar el intento y después del cierre. */
+    /** Review options (column {@code quiz_activity.review}): when the attempt ends and after the close. */
     public record Review(Moment afterAttempt, Moment afterClose) {
-        /** Por defecto: al terminar, solo la nota; después del cierre, todo (el mismo DEFAULT de la columna). */
+        /** Default: when it ends, only the grade; after the close, everything (the same DEFAULT as the column). */
         public static final Review DEFAULT = new Review(new Moment(true, false, false, false), new Moment(true, true, true, true));
     }
 
@@ -50,7 +50,7 @@ public final class QuizRules {
         return o != null && o.timeLimitMinutes() != null ? o.timeLimitMinutes() : s.timeLimitMinutes();
     }
 
-    /** Intentos permitidos; nulo = ilimitados. */
+    /** Allowed attempts; null = unlimited. */
     public static Integer effectiveAttempts(Settings s, Override o) {
         return o != null && o.maxAttempts() != null ? o.maxAttempts() : s.maxAttempts();
     }
@@ -58,7 +58,7 @@ public final class QuizRules {
     /**
      * Function: window
      *
-     * NOT_OPEN antes de la apertura; CLOSED desde el cierre (inclusive); OPEN en el resto.
+     * NOT_OPEN before the opening; CLOSED from the close onwards (inclusive); OPEN otherwise.
      */
     public static Window window(Settings s, Override o, Instant now) {
         Instant open = effectiveOpen(s, o);
@@ -71,7 +71,7 @@ public final class QuizRules {
     /**
      * Function: deadline
      *
-     * Hora límite de un intento = mín(inicio + límite, cierre efectivo); nula si no hay ni límite ni cierre.
+     * Deadline of an attempt = min(start + limit, effective close); null if there is neither limit nor close.
      */
     public static Instant deadline(Instant startedAt, Settings s, Override o) {
         Integer limit = effectiveTimeLimit(s, o);
@@ -83,8 +83,8 @@ public final class QuizRules {
     }
 
     /**
-     * La contraseña de acceso escrita (sin espacios en los extremos) es la del cuestionario. En tiempo constante: se comparan los SHA-256
-     * de las dos con {@link MessageDigest#isEqual}, así el tiempo no dice cuántos caracteres acertó ni el largo de la buena.
+     * The typed access password (stripped of surrounding whitespace) is the quiz's. In constant time: the SHA-256 hashes of both are
+     * compared with {@link MessageDigest#isEqual}, so the timing reveals neither how many characters matched nor the length of the real one.
      */
     public static boolean passwordMatches(String expected, String given) {
         if (expected == null) return true;

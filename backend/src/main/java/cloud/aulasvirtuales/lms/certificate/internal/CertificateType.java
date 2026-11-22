@@ -6,7 +6,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 /**
  * Enum: CertificateType
  *
- * Tipo de certificado (spec frente C §4.1); el nombre es el valor de {@code certificate.type}.
+ * Certificate type (spec front C §4.1); the name is the value of {@code certificate.type}.
  */
 public enum CertificateType {
     PARTICIPATION, APPROVAL;
@@ -14,7 +14,7 @@ public enum CertificateType {
     /**
      * Function: parse
      *
-     * El tipo que envía un cliente; otro valor o nulo ⇒ 422 {@code VALIDATION}.
+     * The type a client sends; any other value or null ⇒ 422 {@code VALIDATION}.
      */
     public static CertificateType parse(String value) {
         if (value != null) {

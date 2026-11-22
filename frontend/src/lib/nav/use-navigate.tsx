@@ -6,7 +6,7 @@ import { beginNavigation } from './pending';
 /**
  * Interface: Navigate
  *
- * `push` y `replace` por código con el feedback de navegación.
+ * `push` and `replace` from code with navigation feedback.
  */
 interface Navigate { push: (href: string) => void; replace: (href: string) => void }
 const NavigateContext = createContext<Navigate | null>(null);
@@ -14,9 +14,9 @@ const NavigateContext = createContext<Navigate | null>(null);
 /**
  * Function: NavigateProvider
  *
- * Dueño de la transición de navegación por código (`router.push/replace`). Vive mientras viva el shell: los diálogos y la paleta de
- * comandos se desmontan al cerrarse justo después de navegar, y si la transición fuese suya el aviso de «cargando» se perdería.
- * La pantalla anterior se mantiene hasta que llega la nueva y mientras tanto cuenta como pendiente (barra a 400 ms, esqueleto a 1 s).
+ * Owner of the navigation transition from code (`router.push/replace`). It lives as long as the shell lives: dialogs and the command
+ * palette unmount when closed right after navigating, and if the transition were theirs the "loading" notice would be lost.
+ * The previous screen stays until the new one arrives and in the meantime counts as pending (bar at 400 ms, skeleton at 1 s).
  */
 export function NavigateProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -32,7 +32,7 @@ export function NavigateProvider({ children }: { children: ReactNode }) {
 /**
  * Function: useNavigate
  *
- * Navegación por código con feedback. Fuera de un NavigateProvider (login, registro) navega igual, sin barra ni esqueleto.
+ * Navigation from code with feedback. Outside a NavigateProvider (login, sign-up) it navigates the same way, without bar or skeleton.
  */
 export function useNavigate(): Navigate {
   const shared = useContext(NavigateContext);

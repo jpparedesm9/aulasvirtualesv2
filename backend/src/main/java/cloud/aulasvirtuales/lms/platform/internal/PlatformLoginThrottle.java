@@ -24,17 +24,17 @@ import org.springframework.stereotype.Component;
 /**
  * Class: PlatformLoginThrottle
  *
- * Freno del login de plataforma, en base de datos (compartido entre réplicas y persistente entre reinicios).
+ * Throttle for the platform login, in the database (shared across replicas and persistent across restarts).
  * <ul>
- *   <li>Los intentos desde direcciones no reconocidas para la cuenta comparten una ventana por sujeto: pasado el umbral se
- *       rechazan sin evaluar la contraseña hasta que la ventana termina. Los rechazados no escriben ni la alargan.</li>
- *   <li>Una dirección solo pasa a reconocida con un login correcto desde ella. Mientras lo es no depende de esa ventana (quien
- *       conoce el correo no puede dejar fuera al administrador), pero lleva su propio contador de fallos seguidos: al llegar
- *       al umbral deja de serlo.</li>
+ *   <li>Attempts from addresses not recognized for the account share one window per subject: past the threshold they are
+ *       rejected without evaluating the password until the window ends. Rejected ones neither write nor extend it.</li>
+ *   <li>An address becomes recognized only with a successful login from it. While it is, it does not depend on that window (whoever
+ *       knows the email cannot lock out the administrator), but it carries its own counter of consecutive failures: on reaching
+ *       the threshold it stops being recognized.</li>
  * </ul>
- * Cada intento se cuenta con una única sentencia atómica ANTES de calcular el hash, así las peticiones en paralelo no superan el
- * umbral. JDBC directo en autocommit: no queda conexión ni bloqueo de fila tomados mientras corre Argon2. La hora es la de la
- * base de datos. Un correo desconocido ejecuta las mismas sentencias que uno existente (con un id que no existe).
+ * Each attempt is counted with a single atomic statement BEFORE computing the hash, so parallel requests do not exceed the
+ * threshold. Direct JDBC in autocommit: no connection or row lock is held while Argon2 runs. The time is the
+ * database's. An unknown email executes the same statements as an existing one (with an id that does not exist).
  */
 @Component
 public class PlatformLoginThrottle {
@@ -44,13 +44,13 @@ public class PlatformLoginThrottle {
     /**
      * Class: Admission
      *
-     * Por dónde se admitió el intento y qué número hace en su contador (0 con el freno desactivado).
+     * Through which path the attempt was admitted and what number it makes in its counter (0 with the throttle disabled).
      */
     public record Admission(Path path, int count) { }
 
     private static final Logger log = LoggerFactory.getLogger(PlatformLoginThrottle.class);
     private static final UUID NO_ACCOUNT = new UUID(0L, 0L);
-    private static final String NO_ADDRESS = "-";   // nunca se guarda: una dirección ilegible no llega a ser reconocida
+    private static final String NO_ADDRESS = "-";   // never stored: an unreadable address never becomes recognized
     private static final int PRUNE_BATCH = 200;
     private static final Pattern IPV4 = Pattern.compile("(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})");
     private static final Pattern IPV6_CHARS = Pattern.compile("[0-9a-fA-F:][0-9a-fA-F:.]{1,44}");
@@ -66,7 +66,7 @@ public class PlatformLoginThrottle {
     /**
      * Function: subject
      *
-     * Clave del sujeto: SHA-256 (hex, 64 caracteres) del login normalizado; nunca se guarda ni se registra el texto enviado.
+     * Subject key: SHA-256 (hex, 64 characters) of the normalized login; the submitted text is never stored or logged.
      */
     public static String subject(String login) {
         try {
@@ -81,7 +81,7 @@ public class PlatformLoginThrottle {
     /**
      * Function: clientKey
      *
-     * Clave de la dirección: IPv4 completa, o el /64 de una IPv6. Nulo si no es una dirección literal (nunca resuelve nombres).
+     * Address key: the full IPv4, or the /64 of an IPv6. Null if it is not a literal address (it never resolves names).
      */
     public static String clientKey(String address) {
         if (address == null) return null;
@@ -102,7 +102,7 @@ public class PlatformLoginThrottle {
         }
         if (a.indexOf(':') < 0 || !IPV6_CHARS.matcher(a).matches()) return null;
         try {
-            InetAddress parsed = InetAddress.getByName(a);   // con ':' y solo caracteres de literal no hay consulta DNS
+            InetAddress parsed = InetAddress.getByName(a);   // with ':' and only literal characters there is no DNS lookup
             if (parsed instanceof Inet4Address) return "4:" + parsed.getHostAddress();   // ::ffff:a.b.c.d
             if (parsed instanceof Inet6Address) return "6:" + HexFormat.of().formatHex(parsed.getAddress(), 0, 8);
             return null;
@@ -114,12 +114,12 @@ public class PlatformLoginThrottle {
     /**
      * Function: admit
      *
-     * Cuenta el intento y decide si se evalúa la contraseña. Lanza {@code RATE_LIMITED} (con {@code retryAfterSeconds}) si la
-     * ventana compartida del sujeto está cerrada y la dirección no es reconocida.
+     * Counts the attempt and decides whether the password is evaluated. Throws {@code RATE_LIMITED} (with {@code retryAfterSeconds}) if the
+     * subject's shared window is closed and the address is not recognized.
      *
      * Parameters:
      *
-     *    userId - Cuenta activa a la que corresponde el login, o nulo si no existe.
+     *    userId - Active account the login corresponds to, or null if it does not exist.
      */
     public Admission admit(UUID userId, String subject, String clientKey) {
         if (!props.enabled()) return new Admission(Path.DISABLED, 0);
@@ -135,7 +135,7 @@ public class PlatformLoginThrottle {
                 .query(Integer.class).optional();
         if (pending.isPresent()) return new Admission(Path.RECOGNISED, pending.get());
 
-        // Ventana fija por sujeto: se reinicia si ya venció; si está llena no se actualiza nada (y RETURNING no devuelve fila).
+        // Fixed window per subject: it restarts if it already expired; if it is full nothing is updated (and RETURNING returns no row).
         Optional<Integer> attempts = jdbc.sql("""
                 INSERT INTO platform_login_attempt AS a (subject, window_start, attempts) VALUES (:subject, now(), 1)
                 ON CONFLICT (subject) DO UPDATE SET
@@ -157,8 +157,8 @@ public class PlatformLoginThrottle {
     /**
      * Function: failed
      *
-     * Contraseña incorrecta: el intento ya está contado. Solo deja un aviso por cierre (el fallo que agota el contador), con
-     * identificadores y nunca con el texto enviado; los intentos rechazados después no registran nada.
+     * Wrong password: the attempt is already counted. It leaves only one warning per lockout (the failure that exhausts the counter), with
+     * identifiers and never with the submitted text; attempts rejected afterwards log nothing.
      */
     public void failed(UUID userId, String subject, Admission admission) {
         if (admission.count() != props.threshold()) return;
@@ -173,7 +173,7 @@ public class PlatformLoginThrottle {
     /**
      * Function: succeeded
      *
-     * Login correcto: la dirección queda reconocida (y su contador a cero); si entró por la ventana compartida, se libera.
+     * Successful login: the address becomes recognized (and its counter goes to zero); if it came in through the shared window, it is released.
      */
     public void succeeded(UUID userId, String subject, String clientKey, Admission admission) {
         if (admission.path() == Path.DISABLED) return;
@@ -199,7 +199,7 @@ public class PlatformLoginThrottle {
         return Math.max(1L, Math.min(window, left));
     }
 
-    // Limpieza oportunista y acotada; si falla no impide el login (las filas vencidas no afectan al resultado).
+    // Opportunistic, bounded cleanup; if it fails it does not prevent the login (the expired rows do not affect the result).
     private void pruneAttempts() {
         try {
             jdbc.sql("""

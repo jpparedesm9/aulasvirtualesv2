@@ -13,9 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: LedgerAdjustmentService
  *
- * Ajuste manual del libro mayor: la institución, el asiento, su auditoría y la lectura del saldo van en UNA transacción. Si la auditoría
- * falla, el asiento se revierte (este endpoint es la única forma de enmendar el libro mayor, no puede quedar un ajuste sin rastro ni
- * reaplicarse al reintentar).
+ * Manual ledger adjustment: the institution, the entry, its audit and the balance read go in ONE transaction. If the audit fails, the entry
+ * is rolled back (this endpoint is the only way to amend the ledger, an adjustment cannot be left without a trace nor reapplied on retry).
  */
 @Service
 public class LedgerAdjustmentService {
@@ -23,7 +22,7 @@ public class LedgerAdjustmentService {
     /**
      * Class: Result
      *
-     * El asiento creado y el saldo de la institución tras el ajuste.
+     * The created entry and the institution's balance after the adjustment.
      */
     public record Result(UUID entryId, long availableCents, long pendingCents) { }
 
@@ -40,22 +39,22 @@ public class LedgerAdjustmentService {
     /**
      * Function: adjust
      *
-     * Ajusta el saldo de la institución con un asiento firmado y deja la auditoría {@code billing.ledger.adjust} en la misma transacción.
+     * Adjusts the institution's balance with a signed entry and leaves the {@code billing.ledger.adjust} audit in the same transaction.
      *
      * Parameters:
      *
-     *    actor       - Superadministrador que lo hace.
-     *    tenantId    - Institución cuyo saldo se corrige.
-     *    amountCents - Importe firmado en centavos.
-     *    note        - Motivo; obligatorio (lo exige el libro mayor).
+     *    actor       - Superadministrator who does it.
+     *    tenantId    - Institution whose balance is corrected.
+     *    amountCents - Signed amount in cents.
+     *    note        - Reason; required (the ledger demands it).
      *
      * Returns:
      *
-     *    El id del asiento y el saldo disponible y pendiente resultantes.
+     *    The entry id and the resulting available and pending balance.
      *
      * Throws:
      *
-     *    DomainException - 404 si la institución no existe.
+     *    DomainException - 404 if the institution does not exist.
      */
     @Transactional
     public Result adjust(UUID actor, UUID tenantId, long amountCents, String note) {

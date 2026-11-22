@@ -5,7 +5,7 @@ import java.util.UUID;
 /**
  * Class: UserCreated
  *
- * Evento: Un administrador de la institución creó la cuenta {@code userId}. Se publica tras confirmar el alta; con {@code sendWelcome}
- * el módulo de autenticación envía el correo de bienvenida con un enlace para que la persona elija su contraseña.
+ * Event: An institution administrator created the account {@code userId}. It is published after the sign-up is committed; with {@code sendWelcome}
+ * the authentication module sends the welcome email with a link for the person to choose their password.
  */
 public record UserCreated(UUID userId, boolean sendWelcome) { }

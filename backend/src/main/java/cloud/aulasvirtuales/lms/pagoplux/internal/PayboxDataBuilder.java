@@ -11,11 +11,11 @@ import java.util.Map;
 /**
  * Class: PayboxDataBuilder
  *
- * Los datos que el navegador pasa a {@code Data.init} del Paybox de PagoPlux (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4)
- * y los scripts que debe cargar: las claves son exactamente las de la guía del Paybox, con los importes en dólares y dos decimales.
- * Los datos personales del pagador viajan solo en esta respuesta: no se guardan. Los datos libres que no son una cifra fija (nombre,
- * dirección, teléfono y correo del pagador, y el nombre del establecimiento) salen saneados ({@link ParamSanitizer}): sin
- * {@code & = { } < >} ni caracteres de control, como la descripción.
+ * The data the browser passes to the PagoPlux Paybox's {@code Data.init} (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4)
+ * and the scripts it must load: the keys are exactly those of the Paybox guide, with amounts in dollars and two decimals. The payer's
+ * personal data travels only in this response: it is not stored. Free-form data that is not a fixed figure (the payer's name, address,
+ * phone and email, and the establishment name) goes out sanitized ({@link ParamSanitizer}): without {@code & = { } < >} or control
+ * characters, like the description.
  */
 final class PayboxDataBuilder {
 
@@ -23,12 +23,12 @@ final class PayboxDataBuilder {
     static final String PAYBOX_SANDBOX = "https://sandbox-paybox.pagoplux.com/paybox/index_angular.js";
     static final String PAYBOX_PRODUCTION = "https://paybox.pagoplux.com/paybox/index_angular.js";
 
-    /** Los topes de {@code PagoPluxDtos.PayerBody}, que viven en {@link PayerRules}: el saneador corta donde la validación del cuerpo ya rechaza. */
+    /** The caps of {@code PagoPluxDtos.PayerBody}, which live in {@link PayerRules}: the sanitizer cuts where the body validation already rejects. */
     static final int NAME_MAX = PayerRules.NAME_MAX;
     static final int PHONE_MAX = PayerRules.PHONE_MAX;
     static final int ADDRESS_MAX = PayerRules.ADDRESS_MAX;
     static final int EMAIL_MAX = PayerRules.EMAIL_MAX;
-    /** El tope del ajuste del nombre del establecimiento (el validador de {@code SettingRegistry}, que además le exige una letra o un dígito). */
+    /** The cap of the establishment name setting (the {@code SettingRegistry} validator, which also requires a letter or a digit). */
     static final int ESTABLISHMENT_NAME_MAX = 80;
 
     private PayboxDataBuilder() { }
@@ -36,17 +36,17 @@ final class PayboxDataBuilder {
     /**
      * Function: sanitize
      *
-     * El pagador con su nombre, dirección, teléfono y correo saneados a los topes de {@code PayerBody}: delega en
-     * {@link PayerRules#sanitized}, el mismo saneado con el que se validó el pedido, para que lo que se valida y lo que viaja al Paybox sea lo
-     * mismo. Es idempotente; no valida nada (un dato puede quedar vacío).
+     * The payer with their name, address, phone and email sanitized to the caps of {@code PayerBody}: it delegates to
+     * {@link PayerRules#sanitized}, the same sanitizing with which the order was validated, so that what is validated and what travels to
+     * the Paybox are the same. It is idempotent; it validates nothing (a datum can end up empty).
      *
      * Parameters:
      *
-     *    payer - Pagador tal como lo guardó o recibió el pedido.
+     *    payer - Payer as stored or received by the order.
      *
      * Returns:
      *
-     *    El pagador saneado.
+     *    The sanitized payer.
      */
     static Payer sanitize(Payer payer) {
         PayerData clean = PayerRules.sanitized(new PayerData(payer.identification(), payer.name(), payer.phone(), payer.address(), payer.email()));
@@ -56,21 +56,20 @@ final class PayboxDataBuilder {
     /**
      * Function: data
      *
-     * Arma el mapa para {@code Data.init} con las claves exactas de la guía del Paybox. El pagador se sanea aquí ({@link #sanitize}) y el
-     * nombre del establecimiento, a su tope; el correo del establecimiento no: su validador solo admite {@code [A-Za-z0-9._%+-]} y
-     * {@code @}.
+     * Builds the map for {@code Data.init} with the exact keys of the Paybox guide. The payer is sanitized here ({@link #sanitize}) and the
+     * establishment name, to its cap; the establishment email is not: its validator only admits {@code [A-Za-z0-9._%+-]} and {@code @}.
      *
      * Parameters:
      *
-     *    config         - Configuración de PagoPlux (establecimiento y entorno).
-     *    payer          - Pagador; se sanea aquí.
-     *    identification - Ya normalizada ({@link cloud.aulasvirtuales.lms.pagoplux.EcuadorId#normalize}).
-     *    split          - Desglose del importe por base ({@link AmountSplitter}).
-     *    description    - Ya saneada ({@link DescriptionSanitizer}).
+     *    config         - PagoPlux configuration (establishment and environment).
+     *    payer          - Payer; sanitized here.
+     *    identification - Already normalized ({@link cloud.aulasvirtuales.lms.pagoplux.EcuadorId#normalize}).
+     *    split          - Breakdown of the amount by base ({@link AmountSplitter}).
+     *    description    - Already sanitized ({@link DescriptionSanitizer}).
      *
      * Returns:
      *
-     *    Los datos en orden de inserción, con los importes en dólares y dos decimales.
+     *    The data in insertion order, with amounts in dollars and two decimals.
      */
     static Map<String, Object> data(PagoPluxConfig config, Payer payer, String identification, AmountSplitter.Split split, String description) {
         Payer clean = sanitize(payer);
@@ -100,15 +99,15 @@ final class PayboxDataBuilder {
     /**
      * Function: dollars
      *
-     * Dólares con dos decimales y punto a partir de centavos, sin pasar por coma flotante ni por la configuración regional.
+     * Dollars with two decimals and a period from cents, without going through floating point or the locale.
      *
      * Parameters:
      *
-     *    cents - Importe en centavos.
+     *    cents - Amount in cents.
      *
      * Returns:
      *
-     *    Texto como {@code 12.05}.
+     *    Text like {@code 12.05}.
      */
     static String dollars(int cents) { return String.format(Locale.ROOT, "%d.%02d", cents / 100, cents % 100); }
 }

@@ -14,9 +14,9 @@ import org.springframework.stereotype.Component;
 /**
  * Class: QuizScheduler
  *
- * Lanza los trabajos de los cuestionarios institución por institución (apagado con app.scheduling.enabled=false): cada
- * {@code app.quiz.tick} el envío automático, el recordatorio y las limpiezas cortas, y cada {@code app.quiz.cleanup-delay} el barrido
- * de imágenes huérfanas. Varias réplicas pueden coincidir: el envío bloquea cada intento y el recordatorio reclama su marca.
+ * Launches the quiz jobs institution by institution (switched off with app.scheduling.enabled=false): every
+ * {@code app.quiz.tick} the automatic submission, the reminder and the short cleanups, and every {@code app.quiz.cleanup-delay} the sweep
+ * of orphaned images. Several replicas may coincide: the submission locks each attempt and the reminder claims its mark.
  */
 @Component
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)

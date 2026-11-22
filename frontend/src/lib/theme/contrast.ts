@@ -3,7 +3,7 @@ import type { ThemeTokens } from './schema';
 /**
  * File: contrast.ts
  *
- * Comprobación de contraste WCAG de los tokens de tema (spec §5.1), usada por el editor de tema.
+ * WCAG contrast check of the theme tokens (spec §5.1), used by the theme editor.
  */
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -27,7 +27,7 @@ const luminance = (hex: string): number => {
 /**
  * Function: rawRatio
  *
- * Razón de contraste WCAG sin redondear: WCAG no redondea, así que el umbral se decide con ella (el redondeo es solo para mostrar).
+ * Unrounded WCAG contrast ratio: WCAG does not round, so the threshold is decided with it (rounding is only for display).
  */
 function rawRatio(a: string, b: string): number {
   const la = luminance(a);
@@ -38,7 +38,7 @@ function rawRatio(a: string, b: string): number {
 /**
  * Function: contrastRatio
  *
- * Razón de contraste WCAG entre dos colores `#RRGGBB`, redondeada a 2 decimales (para mostrar y comparar con lo guardado).
+ * WCAG contrast ratio between two `#RRGGBB` colors, rounded to 2 decimals (to display and to compare with what is stored).
  */
 export function contrastRatio(a: string, b: string): number {
   return Math.round(rawRatio(a, b) * 100) / 100;
@@ -47,20 +47,20 @@ export function contrastRatio(a: string, b: string): number {
 /**
  * Function: meetsMinimum
  *
- * ¿Cumple el mínimo? Se decide con la razón sin redondear.
+ * Does it meet the minimum? It is decided with the unrounded ratio.
  */
 export const meetsMinimum = (a: string, b: string, min: number): boolean => rawRatio(a, b) >= min;
 
 /**
  * Function: mixSrgb
  *
- * Mezcla lineal por canal en sRGB, como `color-mix(in srgb, a weightA%, b)`.
+ * Linear per-channel mix in sRGB, like `color-mix(in srgb, a weightA%, b)`.
  *
  * Parameters:
  *
- *    a       - Primer color `#RRGGBB`.
- *    b       - Segundo color.
- *    weightA - Porcentaje (0–100) del primero.
+ *    a       - First `#RRGGBB` color.
+ *    b       - Second color.
+ *    weightA - Percentage (0–100) of the first.
  */
 export function mixSrgb(a: string, b: string, weightA: number): string {
   const w = weightA / 100;
@@ -74,7 +74,7 @@ export function mixSrgb(a: string, b: string, weightA: number): string {
 /**
  * Interface: ContrastViolation
  *
- * Par bajo su mínimo: ruta del texto (`path`), ruta del fondo (`against`), razón obtenida y mínimo exigido.
+ * Pair below its minimum: text path (`path`), background path (`against`), ratio obtained and required minimum.
  */
 export interface ContrastViolation {
   path: string;
@@ -88,13 +88,13 @@ export const violationKey = (v: ContrastViolation): string => `${v.path}|${v.aga
 /**
  * Interface: ContrastPair
  *
- * Par texto/fondo a evaluar. Con `mixWithPrimary` el color de estado se mide mezclado al 55 % con `color.fg.primary`.
+ * Text/background pair to evaluate. With `mixWithPrimary` the state color is measured mixed at 55 % with `color.fg.primary`.
  */
 export interface ContrastPair {
   path: string;
   against: string;
   min: number;
-  /** Texto de estado: se mide mezclado al 55 % con `color.fg.primary`. */
+  /** State text: measured mixed at 55 % with `color.fg.primary`. */
   mixWithPrimary?: boolean;
 }
 
@@ -108,9 +108,9 @@ const pares = (paths: string[], against: string[], min: number): ContrastPair[] 
 /**
  * Constant: CONTRAST_PAIRS
  *
- * Pares evaluados por <checkContrast> (spec §5.1): texto de primer plano sobre sus fondos (4.5), enlaces, texto sobre marca y sobre
- * relleno fuerte (4.5), estados sobre superficie y su variante suave (4.5, mezclados con el primario), y `fg.subtle`, borde de foco
- * y acento sobre los fondos base (3).
+ * Pairs evaluated by <checkContrast> (spec §5.1): foreground text over its backgrounds (4.5), links, text over brand and over
+ * strong fill (4.5), states over the surface and its soft variant (4.5, mixed with the primary), and `fg.subtle`, focus border
+ * and accent over the base backgrounds (3).
  */
 export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   ...pares(['color.fg.primary', 'color.fg.default', 'color.fg.muted'], BG_TEXTO.map((k) => `color.bg.${k}`), 4.5),
@@ -141,16 +141,16 @@ const leer = (tokens: ThemeTokens, path: string): string | undefined => {
 /**
  * Function: checkContrast
  *
- * Pares bajo su mínimo (como mucho uno por par), ordenados por `path` y luego `against`. Los pares con algún color ausente o que no
- * sea `#RRGGBB` se omiten.
+ * Pairs below their minimum (at most one per pair), sorted by `path` and then `against`. Pairs with any color absent or that is not
+ * `#RRGGBB` are skipped.
  *
  * Parameters:
  *
- *    tokens - Tokens a evaluar.
+ *    tokens - Tokens to evaluate.
  *
  * Returns:
  *
- *    Lista de <ContrastViolation>; vacía si todo cumple.
+ *    List of <ContrastViolation>; empty if everything complies.
  */
 export function checkContrast(tokens: ThemeTokens): ContrastViolation[] {
   const primary = leer(tokens, 'color.fg.primary');

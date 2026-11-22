@@ -1,8 +1,8 @@
 /**
- * Group: Módulo Retiros
+ * Group: Withdrawals Module
  *
- * Retiros: solicitudes de la institución, comisión, aprobación manual del superadmin y panel de pagos del portal (spec cobros C). Este
- * módulo no expone API en su raíz: todo vive en {@code internal} y solo conoce el libro mayor de {@code membership} por su API pública.
+ * Withdrawals: institution requests, commission, superadmin manual approval and the portal's payments panel (billing spec C). This module
+ * exposes no API in its root: everything lives in {@code internal} and it only knows the {@code membership} ledger through its public API.
  */
 @org.springframework.modulith.ApplicationModule(displayName = "Retiros")
 package cloud.aulasvirtuales.lms.withdrawal;

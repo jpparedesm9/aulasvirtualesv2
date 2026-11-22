@@ -6,9 +6,9 @@ import org.springframework.http.HttpStatus;
 /**
  * Enum: ErrorCode
  *
- * Catálogo de errores de negocio de toda la plataforma. Cada código fija el estado HTTP, la clave del mensaje localizado
- * (messages*.properties) y el slug del {@code type} del problema (el nombre en minúsculas con guiones). El nombre del código viaja al
- * cliente en la propiedad {@code code}, así que renombrarlo cambia el contrato con el frontend. Se lanza con {@link DomainException}.
+ * Catalog of business errors for the whole platform. Each code sets the HTTP status, the key of the localized message
+ * (messages*.properties) and the slug of the problem's {@code type} (the lowercase name with hyphens). The code's name travels to the
+ * client in the {@code code} property, so renaming it changes the contract with the frontend. It is thrown with {@link DomainException}.
  */
 public enum ErrorCode {
     TENANT_NOT_FOUND(HttpStatus.NOT_FOUND, "error.tenant.not-found"),
@@ -71,20 +71,20 @@ public enum ErrorCode {
     COUPON_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.billing.coupon-invalid"),
     COUPON_NOT_APPLICABLE(HttpStatus.CONFLICT, "error.billing.coupon-not-applicable"),
     BILLING_STATE(HttpStatus.CONFLICT, "error.billing.state"),
-    /** Activar PagoPlux sin la configuración completa (o sin la pimienta del hash); los ajustes que faltan van en la propiedad {@code missing}. */
+    /** Enabling PagoPlux without the complete configuration (or without the hash pepper); the missing settings go in the {@code missing} property. */
     PAGOPLUX_INCOMPLETE(HttpStatus.UNPROCESSABLE_CONTENT, "error.pagoplux.incomplete"),
-    /** Crear un pedido de pago con PagoPlux apagado, sin la configuración completa o sin la pimienta del hash. */
+    /** Creating a payment order with PagoPlux turned off, without the complete configuration or without the hash pepper. */
     PAGOPLUX_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "error.pagoplux.not-configured"),
     /**
-     * Crear un pedido de pago cuando ya hay uno reclamado o liquidándose de la misma institución, propósito y referencia (últimas 24 h): el
-     * id de ese pedido va en la propiedad {@code intentId} para que la página de pago lo reanude en lugar de cobrar otra vez.
+     * Creating a payment order when there is already one claimed or settling for the same institution, purpose and reference (last 24 h): the
+     * id of that order goes in the {@code intentId} property so that the payment page resumes it instead of charging again.
      */
     PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "error.pagoplux.payment-in-progress"),
-    /** Guardar un perfil de facturación más allá del tope por ámbito (spec checkout único §5.3); el tope va en el argumento. */
+    /** Saving a billing profile beyond the per-scope cap (single checkout spec §5.3); the cap goes in the argument. */
     BILLING_PROFILE_LIMIT(HttpStatus.CONFLICT, "error.billing.profile-limit"),
-    /** Guardar o editar un perfil de facturación sin {@code SETTINGS_MASTER_KEY}: no hay con qué cifrarlo. */
+    /** Saving or editing a billing profile without {@code SETTINGS_MASTER_KEY}: there is nothing to encrypt it with. */
     BILLING_PROFILE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "error.billing.profile-unavailable"),
-    /** Reembolso del último pago de un miembro no permitido; el motivo va en la propiedad {@code reason} (spec cancelación §4.4). */
+    /** Refund of a member's last payment not allowed; the reason goes in the {@code reason} property (cancellation spec §4.4). */
     MEMBERSHIP_REFUND_NOT_ALLOWED(HttpStatus.CONFLICT, "error.membership.refund-not-allowed"),
     MAIL_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "error.mail.failed"),
     AI_QUOTA_EXCEEDED(HttpStatus.CONFLICT, "error.billing.ai-quota"),
@@ -163,7 +163,7 @@ public enum ErrorCode {
     IMPORT_BUSY(HttpStatus.CONFLICT, "error.import.busy"),
     IMPORT_EXCEEDS_PLAN(HttpStatus.CONFLICT, "error.import.exceeds-plan"),
     IMPORT_FILE_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.import.file-invalid"),
-    /** La base no dio una conexión a tiempo (pool agotado) o no responde: reintentar en unos segundos (ADR-0129). */
+    /** The database did not give a connection in time (pool exhausted) or does not respond: retry in a few seconds (ADR-0129). */
     SERVICE_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "error.service.busy"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
@@ -182,7 +182,7 @@ public enum ErrorCode {
      *
      * Returns:
      *
-     *    El nombre del código en minúsculas y con guiones (p. ej. {@code slug-taken}); cierra el {@code type} del problema.
+     *    The code's name in lowercase with hyphens (e.g. {@code slug-taken}); it closes the problem's {@code type}.
      */
     public String slug() { return name().toLowerCase(Locale.ROOT).replace('_', '-'); }
 }

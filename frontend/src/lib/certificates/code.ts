@@ -1,13 +1,13 @@
 /**
  * File: certificates/code.ts
  *
- * Códigos de verificación de certificados y sus rutas públicas.
+ * Certificate verification codes and their public routes.
  */
 
 /**
  * Constant: ALPHABET
  *
- * Alfabeto de los códigos de verificación (sin I, L, O ni U), como el del servidor.
+ * Alphabet of the verification codes (without I, L, O or U), like the server's.
  */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const LENGTH = 12;
@@ -15,12 +15,12 @@ const LENGTH = 12;
 /**
  * Function: normalizeCode
  *
- * Lo escrito llevado al formato `XXXX-XXXX-XXXX`, con el mismo criterio que el servidor: mayúsculas, sin espacios ni guiones y con las
- * letras que se confunden ya cambiadas (O→0, I y L→1). `null` si no puede ser un código (el servidor lo daría por inexistente).
+ * What was typed, brought to the `XXXX-XXXX-XXXX` format, with the same criterion as the server: uppercase, without spaces or hyphens and with
+ * the easily confused letters already swapped (O→0, I and L→1). `null` if it cannot be a code (the server would treat it as nonexistent).
  *
  * Parameters:
  *
- *    typed - Lo que escribió la persona.
+ *    typed - What the person typed.
  */
 export function normalizeCode(typed: string): string | null {
   const n = typed.toUpperCase().replace(/[\s-]+/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
@@ -31,21 +31,21 @@ export function normalizeCode(typed: string): string | null {
 /**
  * Function: verifyHref
  *
- * Página pública de verificación de un código.
+ * Public verification page of a code.
  */
 export const verifyHref = (code: string) => `/verificar/${encodeURIComponent(code)}`;
 /**
  * Function: publicPdfHref
  *
- * PDF de un certificado vigente por código: sin sesión, en la institución del host.
+ * PDF of a current certificate by code: without a session, in the host's institution.
  */
 export const publicPdfHref = (code: string) => `/api/public/certificates/${encodeURIComponent(code)}/pdf`;
 
 /**
  * Function: isVerificationPath
  *
- * ¿Es la verificación pública (`/verificar` o `/verificar/<código>`, con o sin consulta)? Ruta tal como la pide el navegador
- * (`x-pathname`). Esas páginas funcionan aunque la institución esté suspendida (spec frente C §10): no pasan por la puerta del tenant.
+ * Is it the public verification (`/verificar` or `/verificar/<code>`, with or without a query)? Path as the browser requests it
+ * (`x-pathname`). Those pages work even if the institution is suspended (spec frente C §10): they do not go through the tenant gate.
  */
 export function isVerificationPath(pathname: string): boolean {
   const path = pathname.split(/[?#]/, 1)[0] ?? '';

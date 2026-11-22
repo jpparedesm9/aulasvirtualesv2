@@ -10,12 +10,12 @@ import java.util.UUID;
 /**
  * Interface: Assets
  *
- * API del módulo storage para archivos de la institución actual: ciclo de subida directa del navegador a S3/R2 (solicitar,
- * completar), URLs de acceso, cuotas por propósito y los tres caminos de alta de un objeto que no pasa por el navegador
- * ({@code importFromBucket}, {@code importFromUrl} y {@code store}). Cada asset tiene un {@link AssetPurpose} que decide tipos
- * admitidos, tope y cuota.
+ * API of the storage module for files of the current institution: direct upload cycle from the browser to S3/R2 (request,
+ * complete), access URLs, quotas per purpose and the three ways of registering an object that does not go through the browser
+ * ({@code importFromBucket}, {@code importFromUrl} and {@code store}). Each asset has an {@link AssetPurpose} that decides accepted
+ * types, cap and quota.
  *
- * Los objetos se escriben fuera de transacción; la fila del asset se inserta en una transacción propia al final.
+ * Objects are written outside a transaction; the asset's row is inserted in its own transaction at the end.
  */
 public interface Assets {
     UploadTicket requestUpload(UploadRequest request, UUID ownerUserId);
@@ -24,108 +24,108 @@ public interface Assets {
     /**
      * Function: findAll
      *
-     * Assets de la institución actual por id (los que no existen se omiten).
+     * Assets of the current institution by id (those that do not exist are omitted).
      */
     Map<UUID, AssetView> findAll(Collection<UUID> assetIds);
     /**
      * Function: accessUrl
      *
-     * URL pública (asset PUBLIC) o GET prefirmado de 10 min (PRIVATE).
+     * Public URL (PUBLIC asset) or 10 min presigned GET (PRIVATE).
      *
      * Throws:
      *
-     *    409 si el asset no está READY.
+     *    409 if the asset is not READY.
      */
     String accessUrl(UUID assetId);
     /**
      * Function: downloadUrl
      *
-     * GET prefirmado de 10 min con Content-Disposition: {@code inline} solo si se pide y el tipo es seguro; si no, {@code attachment}.
+     * 10 min presigned GET with Content-Disposition: {@code inline} only if requested and the type is safe; otherwise, {@code attachment}.
      *
      * Throws:
      *
-     *    409 si el asset no está READY.
+     *    409 if the asset is not READY.
      */
     String downloadUrl(UUID assetId, boolean inline);
     /**
      * Function: downloadUrl
      *
-     * Como {@link #downloadUrl(UUID, boolean)} pero con la vigencia dada (vídeo S3: 1 h, para no cortar una clase a los 10 min).
+     * Like {@link #downloadUrl(UUID, boolean)} but with the given validity (S3 video: 1 h, so as not to cut a class off at 10 min).
      */
     String downloadUrl(UUID assetId, boolean inline, java.time.Duration ttl);
     Optional<String> publicUrl(UUID assetId);
     /**
      * Class: StreamUrl
      *
-     * URL de reproducción y su caducidad: la misma {@code expiresAt} que lleva el token (un solo reloj).
+     * Playback URL and its expiry: the same {@code expiresAt} the token carries (a single clock).
      */
     record StreamUrl(String url, java.time.Instant expiresAt) { }
     /**
      * Function: streamUrl
      *
-     * URL de reproducción de un vídeo S3: la del Worker de entrega por el borde (token HMAC) si está configurado, o el GET prefirmado
-     * {@code inline} de siempre. Vigencia {@code app.storage.edge.ttl} (1 h por omisión) en ambos casos.
+     * Playback URL of an S3 video: the edge delivery Worker's (HMAC token) if configured, or the usual {@code inline} presigned
+     * GET. Validity {@code app.storage.edge.ttl} (1 h by default) in both cases.
      *
      * Throws:
      *
-     *    404 si el asset no es {@code COURSE_VIDEO}; 409 si no está READY.
+     *    404 if the asset is not {@code COURSE_VIDEO}; 409 if it is not READY.
      */
     StreamUrl streamUrl(UUID assetId);
     /**
      * Function: edgeDeliveryActive
      *
-     * ¿La entrega por el borde está configurada (base y clave)? Etiqueta de las métricas de reproducción.
+     * Is edge delivery configured (base and key)? Label of the playback metrics.
      */
     boolean edgeDeliveryActive();
     /**
      * Function: readyBytes
      *
-     * Bytes de los assets READY del propósito dado en la institución actual (cuotas).
+     * Bytes of the READY assets of the given purpose in the current institution (quotas).
      */
     long readyBytes(AssetPurpose purpose);
     /**
      * Function: pendingBytes
      *
-     * Bytes DECLARADOS de los assets PENDING del propósito dado, creados desde {@code since} (los más viejos se consideran
-     * abandonados).
+     * DECLARED bytes of the PENDING assets of the given purpose, created since {@code since} (the older ones are considered
+     * abandoned).
      */
     long pendingBytes(AssetPurpose purpose, java.time.Instant since);
     /**
      * Function: delete
      *
-     * Borra la fila en la transacción en curso y el objeto de S3 después del commit; un fallo de S3 solo se registra.
+     * Deletes the row in the current transaction and the S3 object after the commit; an S3 failure is only logged.
      */
     void delete(UUID assetId);
     /**
      * Function: deleteStalePending
      *
-     * Borra los assets PENDING creados antes de {@code before} (subidas abandonadas), salvo COURSE_VIDEO: la fila ya, el objeto tras
-     * el commit.
+     * Deletes the PENDING assets created before {@code before} (abandoned uploads), except COURSE_VIDEO: the row right away, the object after
+     * the commit.
      */
     int deleteStalePending(Instant before);
     /**
      * Function: readyIdsCompletedBefore
      *
-     * Ids de los assets READY de ese propósito completados antes de {@code before} (para buscar huérfanos).
+     * Ids of the READY assets of that purpose completed before {@code before} (to look for orphans).
      */
     List<UUID> readyIdsCompletedBefore(AssetPurpose purpose, Instant before);
     /**
      * Function: maxUploadBytes
      *
-     * Tope técnico de un PUT para el propósito dado (el máximo efectivo de un archivo nunca lo supera).
+     * Technical cap of a PUT for the given purpose (a file's effective maximum never exceeds it).
      */
     long maxUploadBytes(AssetPurpose purpose);
     /**
      * Function: importFromBucket
      *
-     * Convierte un objeto de OTRO bucket de la misma cuenta (la bandeja de RealtimeKit) en un asset {@code READY} del bucket
-     * principal, con la clave canónica {@code t/<tenant>/<pub|prv>/<año>/<assetId>}: copia servidor-a-servidor (o por streaming si el
-     * almacenamiento no copia entre buckets), comprueba el destino y solo entonces inserta la fila; por último borra el origen (un
-     * fallo allí solo se registra). No aplica cuotas ni tope de tamaño: eso es de quien publica el asset.
+     * Turns an object from ANOTHER bucket of the same account (RealtimeKit's tray) into a {@code READY} asset of the main
+     * bucket, with the canonical key {@code t/<tenant>/<pub|prv>/<year>/<assetId>}: server-to-server copy (or by streaming if the
+     * storage does not copy between buckets), checks the destination and only then inserts the row; finally it deletes the source (a
+     * failure there is only logged). It applies no quotas or size cap: that is up to whoever publishes the asset.
      *
      * Throws:
      *
-     *    404 si el origen no existe, sin crear nada.
+     *    404 if the source does not exist, without creating anything.
      */
     default AssetView importFromBucket(String sourceBucket, String sourceKey, ImportRequest request) {
         return importFromBucket(sourceBucket, sourceKey, null, null, request);
@@ -133,60 +133,60 @@ public interface Assets {
     /**
      * Function: importFromBucket
      *
-     * Como {@link #importFromBucket(String, String, ImportRequest)} pero leyendo el origen con las credenciales dadas (la clave R2 de
-     * la bandeja, que puede no tener acceso al bucket principal). Sin credenciales (nulas o en blanco) usa las del backend. Con
-     * credenciales propias no hay copia servidor-a-servidor: se pasa por streaming.
+     * Like {@link #importFromBucket(String, String, ImportRequest)} but reading the source with the given credentials (the tray's R2 key, which may
+     * not have access to the main bucket). Without credentials (null or blank) it uses the backend's. With
+     * its own credentials there is no server-to-server copy: it goes through streaming.
      */
     AssetView importFromBucket(String sourceBucket, String sourceKey, String accessKey, String secretKey, ImportRequest request);
     /**
      * Function: importFromUrl
      *
-     * Descarga {@code url} por streaming (sin cargarla en memoria) al bucket principal y crea el asset {@code READY}. Solo https (http
-     * solo hacia el propio equipo en desarrollo), sin redirecciones, respuesta 200, máximo 5 GiB y 30 min; sin lista blanca de
-     * servidores: el llamante solo pasa URLs que su proveedor autenticó. Un fallo no deja objeto ni fila.
+     * Downloads {@code url} by streaming (without loading it into memory) to the main bucket and creates the {@code READY} asset. https only (http
+     * only towards the machine itself in development), no redirects, 200 response, 5 GiB and 30 min maximum; no allowlist of
+     * servers: the caller only passes URLs that its provider authenticated. A failure leaves neither object nor row.
      */
     AssetView importFromUrl(java.net.URI url, ImportRequest request);
     /**
      * Function: store
      *
-     * Guarda bytes que genera el propio servidor (el PDF de un certificado) como asset {@code READY} con la clave canónica
-     * {@code t/<tenant>/<pub|prv>/<año>/<assetId>}. Mismas reglas que una importación (tipo admitido por el propósito, privado salvo
-     * marca/portadas) y además el tope del propósito y que el contenido sea del tipo declarado (un PDF empieza por {@code %PDF-}).
+     * Stores bytes generated by the server itself (a certificate's PDF) as a {@code READY} asset with the canonical key
+     * {@code t/<tenant>/<pub|prv>/<year>/<assetId>}. Same rules as an import (type accepted by the purpose, private except
+     * branding/covers) and also the purpose's cap and that the content is of the declared type (a PDF starts with {@code %PDF-}).
      *
-     * Como las importaciones, el objeto se escribe fuera de transacción y la fila se inserta en una transacción propia al final: si
-     * quien llama revierte la suya, el asset queda (lo borra él o la búsqueda de huérfanos de su propósito).
+     * Like imports, the object is written outside a transaction and the row is inserted in its own transaction at the end: if
+     * the caller rolls theirs back, the asset stays (they delete it or the orphan search of its purpose does).
      *
      * Throws:
      *
-     *    422 si el tipo o el contenido no son válidos, sin crear nada.
+     *    422 if the type or content are not valid, without creating anything.
      */
     AssetView store(byte[] content, ImportRequest request);
     /**
      * Function: open
      *
-     * Bytes de un asset {@code READY} de la institución actual (el llamante cierra el flujo).
+     * Bytes of a {@code READY} asset of the current institution (the caller closes the stream).
      *
      * Throws:
      *
-     *    404 si no existe o no está {@code READY}.
+     *    404 if it does not exist or is not {@code READY}.
      */
     java.io.InputStream open(UUID assetId);
     /**
      * Function: bucketReachable
      *
-     * ¿Existe el bucket y hay acceso a él? Falso ante cualquier error (probador de conexión).
+     * Does the bucket exist and is it accessible? False on any error (connection tester).
      */
     default boolean bucketReachable(String bucket) { return bucketReachable(bucket, null, null); }
     /**
      * Function: bucketReachable
      *
-     * Como {@link #bucketReachable(String)} con las credenciales dadas (en blanco = las del backend).
+     * Like {@link #bucketReachable(String)} with the given credentials (blank = the backend's).
      */
     boolean bucketReachable(String bucket, String accessKey, String secretKey);
     /**
      * Function: endpoints
      *
-     * Orígenes de storage que el frontend necesita para su CSP.
+     * Storage origins that the frontend needs for its CSP.
      */
     StorageEndpoints endpoints();
 }

@@ -8,27 +8,27 @@ import type { CancelBody, IncomeView, JoinProvider, MemberCancelBody, MyMembersh
 /**
  * File: membership/hooks.ts
  *
- * Hooks de la membresía: la del miembro (alta, renovación, baja, mantener) y la administración (oferta, ingresos, miembros y pagos).
+ * Membership hooks: the member's (sign-up, renewal, cancellation, keep) and the administration's (offer, income, members and payments).
  */
 
 /**
  * Function: useMyMembership
  *
- * Oferta pública y suscripción del miembro con sesión; fresca durante 10 s.
+ * Public offer and subscription of the signed-in member; fresh for 10 s.
  */
 export function useMyMembership(initialData?: MyMembership) {
   return useQuery<MyMembership>({ queryKey: myMembershipKey, queryFn: membershipApi.me, initialData, staleTime: 10_000 });
 }
 export function useJoinSignedIn() { return useApiMutation((provider: JoinProvider | void) => membershipApi.joinSignedIn(provider ?? undefined), [myMembershipKey]); }
-/** «Renovar» una membresía de PagoPlux: crea (o retoma) el cobro y devuelve la ruta de `/pagar`; la vista se relee al volver de pagar. */
+/** «Renovar» a PagoPlux membership: creates (or resumes) the charge and returns the `/pagar` route; the view is re-read when coming back from paying. */
 export function useRenewMembership() { return useApiMutation(() => membershipApi.renew()); }
 export function useCancelMembership() { return useApiMutation((body: CancelBody | void) => membershipApi.cancel(body ?? {}), [membershipKey]); }
-/** «Mantener mi suscripción»: devuelve el enlace de aprobación en PayPal (no cambia nada hasta que se apruebe). */
+/** «Mantener mi suscripción»: returns the approval link in PayPal (nothing changes until it is approved). */
 export function useKeepMembership() { return useApiMutation(() => membershipApi.keep()); }
 /**
  * Function: useCancelPreview
  *
- * Vista previa de cancelar a un miembro (administración). Sin reintentos: un 404 es «no tiene suscripción abierta».
+ * Preview of cancelling a member (administration). No retries: a 404 means «no tiene suscripción abierta».
  */
 export function useCancelPreview(userId: string, enabled = true) {
   return useQuery({ queryKey: cancelPreviewKey(userId), queryFn: () => membershipApi.cancelPreview(userId), enabled, retry: false, staleTime: 0, gcTime: 0 });

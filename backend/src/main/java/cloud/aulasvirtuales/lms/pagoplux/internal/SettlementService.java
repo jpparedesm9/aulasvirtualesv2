@@ -25,43 +25,44 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: SettlementService
  *
- * Casa los avisos de PagoPlux con los pedidos y los liquida (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4 y §4.5). El
- * reclamo del navegador ({@link #claim}) y el aviso del procesador ({@link #onEvent}) llegan en cualquier orden y liquida el segundo: cada
- * uno deja su parte firme (la transacción asignada al pedido, el aviso guardado) antes de buscar la del otro, así que al menos uno de los
- * dos ve al otro; si los dos se ven, {@link PaymentIntentStore#startSettling} deja pasar a uno solo. El navegador nunca concede acceso:
- * solo un aviso {@code PAGADO} con el monto del pedido (y su identificación, si {@code app.pagoplux.require-identification-match}) liquida.
+ * Matches PagoPlux notices with orders and settles them (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4 and §4.5). The
+ * browser's claim ({@link #claim}) and the processor's notice ({@link #onEvent}) arrive in any order and the second one settles: each one
+ * leaves its part firm (the transaction assigned to the order, the stored notice) before looking for the other's, so at least one of the
+ * two sees the other; if both see each other, {@link PaymentIntentStore#startSettling} lets only one through. The browser never grants
+ * access: only a {@code PAGADO} notice with the order's amount (and its identification, if
+ * {@code app.pagoplux.require-identification-match}) settles.
  *
- * *Sin transacción exterior* ({@code NEVER}): los consumidores ({@code membership}) abren la suya con el contexto de RLS de la
- * institución, y cada paso del almacén es una transacción corta propia. Liquidar: (1) {@code startSettling}; (2) {@code fulfill} del
- * consumidor, fuera de toda transacción; (3) {@code markPaid} y cierre del aviso. Si {@code fulfill} lanza un {@code DomainException}
- * 4xx (conflicto de negocio permanente, Ruling 9), el pedido pasa a {@code REVIEW} con el código como nota, el aviso se cierra y el
- * llamador sigue por el camino normal (webhook 200), sin reintentos. Cualquier otro fallo es transitorio: el pedido queda
- * {@code SETTLING} con la clase de la excepción como nota y la excepción sube (el webhook responde 500 y PagoPlux reintenta);
- * {@link #retryStuck} lo completa después. Todo es idempotente y se puede repetir: el aviso cerrado no se reprocesa y {@code fulfill} lo
- * es por {@code (provider, external_ref)}.
+ * *No outer transaction* ({@code NEVER}): the consumers ({@code membership}) open their own with the institution's RLS context, and each
+ * store step is a short transaction of its own. Settling: (1) {@code startSettling}; (2) the consumer's {@code fulfill}, outside any
+ * transaction; (3) {@code markPaid} and closing the notice. If {@code fulfill} throws a 4xx {@code DomainException} (permanent business
+ * conflict, Ruling 9), the order moves to {@code REVIEW} with the code as the note, the notice is closed and the caller continues along the
+ * normal path (webhook 200), without retries. Any other failure is transient: the order stays {@code SETTLING} with the exception's class
+ * as the note and the exception propagates (the webhook answers 500 and PagoPlux retries); {@link #retryStuck} completes it later.
+ * Everything is idempotent and can be repeated: a closed notice is not reprocessed and {@code fulfill} is so by
+ * {@code (provider, external_ref)}.
  */
 @Service
 @Transactional(propagation = Propagation.NEVER)
 public class SettlementService {
     private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
 
-    /** Único estado del aviso que liquida (spec §4.5); se compara sin espacios alrededor y sin distinguir mayúsculas ({@link #isPaid}). */
+    /** The only notice state that settles (spec §4.5); it is compared without surrounding spaces and case-insensitively ({@link #isPaid}). */
     static final String PAID_STATE = "PAGADO";
-    /** Del estado de un aviso que no liquida, el log lleva a lo sumo esto y solo {@code [A-Za-z0-9_ -]} (lo envía el procesador). */
+    /** Of the state of a notice that does not settle, the log carries at most this much and only {@code [A-Za-z0-9_ -]} (it is sent by the processor). */
     private static final int MAX_STATE_IN_LOG = 32;
-    /** Candidatos que la bandeja ofrece para vincular cada aviso sin casar. */
+    /** Candidates that the inbox offers for linking each unmatched notice. */
     static final int INBOX_CANDIDATES = 20;
-    /** Hasta cuándo se reintenta un aviso sin cerrar (la misma ventana que el casado sin reclamo). */
+    /** Until when an unclosed notice is retried (the same window as the match without a claim). */
     private static final Duration RETRY_WINDOW = Duration.ofHours(24);
-    /** Avisos sin cerrar que reintenta cada pasada. */
+    /** Unclosed notices that each pass retries. */
     private static final int RETRY_BATCH = 100;
-    /** Del estado de un aviso que no liquida se anota a lo sumo esto (lo envía el procesador). */
+    /** Of the state of a notice that does not settle, at most this much is noted (it is sent by the processor). */
     private static final int MAX_STATE_IN_NOTE = 40;
 
     /**
      * Class: Settlement
      *
-     * Resultado de vincular un aviso a un pedido desde la bandeja del portal: el estado en que quedó el pedido.
+     * Result of linking a notice to an order from the portal's inbox: the state in which the order ended up.
      */
     public record Settlement(UUID intentId, UUID eventId, String status) { }
 
@@ -80,26 +81,27 @@ public class SettlementService {
     /**
      * Function: claim
      *
-     * Reclamo del navegador tras pagar ({@code onAuthorize}): asigna el {@code id_transaccion} al pedido y, si el aviso ya llegó, liquida.
-     * 422 sin transacción; 404 si el pedido no existe o es de otra institución (no se distinguen); 409 si la transacción ya es de otro
-     * pedido (este queda en {@code REVIEW}; el dueño no se toca) o si el pedido no admite el reclamo (ya tiene otra transacción, o se
-     * está liquidando o está pagado con otra). Un reclamo repetido es inocuo. Si la liquidación falla aquí, el pedido queda {@code SETTLING}
-     * para el reintento y se responde su estado: el navegador solo consulta.
+     * Browser claim after paying ({@code onAuthorize}): assigns the {@code id_transaccion} to the order and, if the notice already arrived,
+     * settles. 422 without a transaction; 404 if the order does not exist or belongs to another institution (they are not distinguished);
+     * 409 if the transaction already belongs to another order (this one stays in {@code REVIEW}; the owner is not touched) or if the order
+     * does not admit the claim (it already has another transaction, or is being settled or is paid with another). A repeated claim is
+     * harmless. If the settlement fails here, the order stays {@code SETTLING} for the retry and its state is answered: the browser only
+     * queries.
      *
      * Parameters:
      *
-     *    tenantId      - Institución del solicitante; el pedido debe pertenecerle.
-     *    intentId      - Pedido de pago que reclama.
-     *    transactionId - {@code id_transaccion} de PagoPlux, normalizado con {@link TransactionIds#normalize}.
+     *    tenantId      - Requester's institution; the order must belong to it.
+     *    intentId      - Payment order that claims.
+     *    transactionId - PagoPlux {@code id_transaccion}, normalized with {@link TransactionIds#normalize}.
      *
      * Returns:
      *
-     *    La vista del pedido con su estado actual.
+     *    The order's view with its current state.
      *
      * Throws:
      *
-     *    DomainException - 422 si falta la transacción; 404 si el pedido no existe o es de otra institución; 409 si la transacción es de
-     *    otro pedido o el pedido no admite el reclamo.
+     *    DomainException - 422 if the transaction is missing; 404 if the order does not exist or belongs to another institution; 409 if the
+     *    transaction belongs to another order or the order does not admit the claim.
      */
     public IntentView claim(UUID tenantId, UUID intentId, String transactionId) {
         String tx = TransactionIds.normalize(transactionId);
@@ -120,18 +122,17 @@ public class SettlementService {
     /**
      * Function: onEvent
      *
-     * Un aviso guardado ({@code pagoplux_event.id}), nuevo o repetido sin cerrar: lo casa con el pedido dueño de su transacción o, sin
-     * dueño, con el único candidato (spec §4.5), y liquida. Un aviso ya cerrado o inexistente no hace nada. Un conflicto permanente del consumidor lo deja en revisión sin error; si
-     * {@code fulfill} falla de otro modo, la
-     * excepción sube.
+     * A stored notice ({@code pagoplux_event.id}), new or a repeated unclosed one: it matches it with the order that owns its transaction
+     * or, without an owner, with the single candidate (spec §4.5), and settles. An already closed or nonexistent notice does nothing. A
+     * permanent consumer conflict leaves it in review without an error; if {@code fulfill} fails otherwise, the exception propagates.
      *
      * Parameters:
      *
-     *    eventId - Id del aviso guardado.
+     *    eventId - Id of the stored notice.
      *
      * Throws:
      *
-     *    RuntimeException - Si {@code fulfill} falla de forma transitoria: el pedido queda {@code SETTLING} y el webhook responde 500.
+     *    RuntimeException - If {@code fulfill} fails transiently: the order stays {@code SETTLING} and the webhook answers 500.
      */
     public void onEvent(UUID eventId) {
         Optional<Event> e = events.byId(eventId);
@@ -145,16 +146,16 @@ public class SettlementService {
     /**
      * Function: retryStuck
      *
-     * Reintento de la tarea programada: completa los pedidos {@code SETTLING} sin movimiento desde hace {@code settling-retry-after} (su
-     * {@code fulfill} falló o la réplica cayó a medias) y reprocesa los avisos guardados y sin cerrar de esa antigüedad (de las últimas
-     * 24 h), incluidos los que quedaron sin casar. El fallo de uno se registra (solo la clase) y no detiene el resto.
+     * Scheduled task retry: completes the {@code SETTLING} orders with no movement for {@code settling-retry-after} (their {@code fulfill}
+     * failed or the replica went down halfway) and reprocesses the stored, unclosed notices of that age (from the last 24 h), including
+     * those left unmatched. The failure of one is logged (class only) and does not stop the rest.
      */
     public void retryStuck() {
         Instant now = Instant.now();
         Instant older = now.minus(props.settlingRetryAfter());
         for (Intent i : intents.stuckSettling(older)) {
             try {
-                if (!intents.retakeSettling(i.id(), older)) continue;   // otro reintento lo acaba de tomar
+                if (!intents.retakeSettling(i.id(), older)) continue;   // another retry has just taken it
                 Optional<Event> e = i.transactionId() == null ? Optional.empty() : events.byTransaction(i.transactionId(), PAID_STATE);
                 if (e.isEmpty()) {
                     intents.noteSettling(i.id(), "Sin aviso " + PAID_STATE + " para su transacción");
@@ -178,31 +179,31 @@ public class SettlementService {
     /**
      * Function: linkFromInbox
      *
-     * Vincular a pedido desde la bandeja del portal (spec §8): un aviso {@code PAGADO} sin casar (o ya casado con este mismo pedido) se
-     * asigna al pedido y se liquida. Revalida el monto; 404 si falta el aviso o el pedido; 409 si el aviso no es {@code PAGADO}, el monto
-     * difiere, el aviso ya es de otro pedido o la transacción no se puede asignar. La identificación no se vuelve a exigir: la decide el
-     * superadministrador ({@code actor}, que el controlador audita). Si {@code fulfill} falla, la excepción sube y el pedido queda
-     * {@code SETTLING} para el reintento.
+     * Link to order from the portal's inbox (spec §8): an unmatched {@code PAGADO} notice (or one already matched with this same order) is
+     * assigned to the order and settled. It revalidates the amount; 404 if the notice or the order is missing; 409 if the notice is not
+     * {@code PAGADO}, the amount differs, the notice already belongs to another order or the transaction cannot be assigned. The
+     * identification is not required again: it is decided by the superadministrator ({@code actor}, which the controller audits). If
+     * {@code fulfill} fails, the exception propagates and the order stays {@code SETTLING} for the retry.
      *
-     * Contra «Anular registro» (ola 3, R6): el casado ({@link PagoPluxEventStore#link}) devuelve {@code false} si el aviso ya no existe
-     * porque otra persona lo anuló entre su lectura y este punto, y entonces es 409 *antes de liquidar nada*: jamás se liquida
-     * desde un aviso borrado. Residual aceptado: el pedido ya tiene la transacción asignada y queda {@code CLAIMED} (aparece en «Pedidos
-     * atascados»; «Enviar a revisión» y «Liberar» lo resuelven).
+     * Against «Annul registration» (wave 3, R6): the match ({@link PagoPluxEventStore#link}) returns {@code false} if the notice no longer
+     * exists because another person annulled it between its read and this point, and then it is 409 *before settling anything*: it never
+     * settles from a deleted notice. Accepted residual: the order already has the transaction assigned and stays {@code CLAIMED} (it
+     * appears in «Stuck orders»; «Send to review» and «Release» resolve it).
      *
      * Parameters:
      *
-     *    eventId  - Aviso {@code PAGADO} de la bandeja.
-     *    intentId - Pedido con el que se vincula.
-     *    actor    - Superadministrador que decide; solo se registra su id.
+     *    eventId  - {@code PAGADO} notice from the inbox.
+     *    intentId - Order it is linked with.
+     *    actor    - Superadministrator who decides; only their id is logged.
      *
      * Returns:
      *
-     *    El pedido, el aviso y el estado en que quedó el pedido.
+     *    The order, the notice and the state in which the order ended up.
      *
      * Throws:
      *
-     *    DomainException - 404 si falta el aviso o el pedido; 409 si el aviso no es {@code PAGADO}, el monto difiere, el aviso ya es de
-     *    otro pedido o la transacción no se puede asignar.
+     *    DomainException - 404 if the notice or the order is missing; 409 if the notice is not {@code PAGADO}, the amount differs, the
+     *    notice already belongs to another order or the transaction cannot be assigned.
      */
     public Settlement linkFromInbox(UUID eventId, UUID intentId, UUID actor) {
         Event e = events.byId(eventId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -213,7 +214,7 @@ public class SettlementService {
             case TRANSACTION_TAKEN, NOT_CLAIMABLE -> throw new DomainException(ErrorCode.CONFLICT);
             case CLAIMED, SAME_CLAIM -> { }
         }
-        if (!events.link(e.id(), intentId)) throw new DomainException(ErrorCode.CONFLICT);   // anulado mientras tanto (ola 3, R6): no se liquida
+        if (!events.link(e.id(), intentId)) throw new DomainException(ErrorCode.CONFLICT);   // annulled in the meantime (wave 3, R6): it is not settled
         log.info("Aviso PagoPlux {} vinculado al pedido {} desde la bandeja por {}", eventId, intentId, actor);
         settle(intents.byId(intentId).orElseThrow(), e, false);
         return new Settlement(intentId, eventId, intents.byId(intentId).orElseThrow().status());
@@ -222,21 +223,22 @@ public class SettlementService {
     /**
      * Function: discardFromInbox
      *
-     * Descartar con nota desde la bandeja (spec §8): cierra el aviso sin liquidar nada. 404 si no existe; 409 si no se puede descartar,
-     * sin tocarlo: no está en la bandeja (ya casado con un pedido o ya cerrado) o es un aviso registrado a mano y aún abierto (ola 3, R3:
-     * cerrarlo dejaba su clave {@code (id_transaccion, PAGADO)} ocupada y sin cobro aplicado; ese se deshace con
-     * {@link #annulRegisteredFromInbox}). El 404 sale de la lectura previa ({@code byId}); el 409 de que {@code discard} no actualizó nada,
-     * sea cual sea la causa. La nota la valida el controlador; aquí no se registra (puede llevar texto libre).
+     * Discard with a note from the inbox (spec §8): closes the notice without settling anything. 404 if it does not exist; 409 if it cannot
+     * be discarded, without touching it: it is not in the inbox (already matched with an order or already closed) or it is a
+     * hand-registered notice that is still open (wave 3, R3: closing it left its key {@code (id_transaccion, PAGADO)} occupied and with no
+     * charge applied; that one is undone with {@link #annulRegisteredFromInbox}). The 404 comes from the prior read ({@code byId}); the 409
+     * from {@code discard} having updated nothing, whatever the cause. The note is validated by the controller; it is not logged here (it
+     * may carry free text).
      *
      * Parameters:
      *
-     *    eventId - Aviso a descartar.
-     *    note    - Nota ya validada por el controlador.
-     *    actor   - Superadministrador que lo descarta.
+     *    eventId - Notice to discard.
+     *    note    - Note already validated by the controller.
+     *    actor   - Superadministrator who discards it.
      *
      * Throws:
      *
-     *    DomainException - 404 si el aviso no existe; 409 si no se puede descartar.
+     *    DomainException - 404 if the notice does not exist; 409 if it cannot be discarded.
      */
     public void discardFromInbox(UUID eventId, String note, UUID actor) {
         events.byId(eventId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -247,18 +249,18 @@ public class SettlementService {
     /**
      * Function: releaseFromInbox
      *
-     * Liberar la transacción de un pedido en revisión (reclamo ajeno, ver {@link PaymentIntentStore#releaseTransaction}): el aviso vuelve
-     * a la bandeja sin casar y se puede vincular al pedido correcto con {@link #linkFromInbox}. 404 si el pedido no existe; 409 si no
-     * está en {@code REVIEW} o no tiene transacción (nunca libera uno en liquidación o pagado).
+     * Release the transaction of an order in review (foreign claim, see {@link PaymentIntentStore#releaseTransaction}): the notice goes
+     * back to the inbox unmatched and can be linked to the correct order with {@link #linkFromInbox}. 404 if the order does not exist; 409
+     * if it is not in {@code REVIEW} or has no transaction (it never releases one that is settling or paid).
      *
      * Parameters:
      *
-     *    intentId - Pedido en {@code REVIEW} cuya transacción se libera.
-     *    actor    - Superadministrador que lo libera.
+     *    intentId - Order in {@code REVIEW} whose transaction is released.
+     *    actor    - Superadministrator who releases it.
      *
      * Throws:
      *
-     *    DomainException - 404 si el pedido no existe; 409 si no está en {@code REVIEW} o no tiene transacción.
+     *    DomainException - 404 if the order does not exist; 409 if it is not in {@code REVIEW} or has no transaction.
      */
     public void releaseFromInbox(UUID intentId, UUID actor) {
         intents.byId(intentId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -269,23 +271,23 @@ public class SettlementService {
     /**
      * Function: sendToReviewFromInbox
      *
-     * «Enviar a revisión» desde la bandeja (ola 2, R6): un pedido {@code CLAIMED} atascado (reclamado hace más de
-     * {@code app.pagoplux.stuck-claimed-after}, la misma condición con que la bandeja lo lista) pasa a {@code REVIEW} con la nota de la
-     * persona ({@link PaymentIntentStore#sendClaimedToReview}); así deja de bloquear nuevos pagos de su referencia y ya se puede liberar su
-     * transacción ({@link #releaseFromInbox}). 404 si el pedido no existe; 409 si no es un {@code CLAIMED} atascado: un {@code SETTLING}
-     * o un {@code PAID} (el aviso llegó justo antes) nunca retroceden, y tampoco uno aún dentro del plazo o ya en revisión. Conserva la
-     * transacción: un aviso {@code PAGADO} posterior aún lo liquida. La nota la valida el controlador; aquí no se registra (puede llevar
-     * texto libre).
+     * «Send to review» from the inbox (wave 2, R6): a stuck {@code CLAIMED} order (claimed more than
+     * {@code app.pagoplux.stuck-claimed-after} ago, the same condition with which the inbox lists it) moves to {@code REVIEW} with the
+     * person's note ({@link PaymentIntentStore#sendClaimedToReview}); this way it stops blocking new payments for its reference and its
+     * transaction can now be released ({@link #releaseFromInbox}). 404 if the order does not exist; 409 if it is not a stuck
+     * {@code CLAIMED}: a {@code SETTLING} or a {@code PAID} (the notice arrived just before) never go back, nor does one still within the
+     * deadline or already in review. It keeps the transaction: a later {@code PAGADO} notice still settles it. The note is validated by the
+     * controller; it is not logged here (it may carry free text).
      *
      * Parameters:
      *
-     *    intentId - Pedido {@code CLAIMED} atascado.
-     *    note     - Nota de la persona, ya validada por el controlador.
-     *    actor    - Superadministrador que decide.
+     *    intentId - Stuck {@code CLAIMED} order.
+     *    note     - Person's note, already validated by the controller.
+     *    actor    - Superadministrator who decides.
      *
      * Throws:
      *
-     *    DomainException - 404 si el pedido no existe; 409 si no es un {@code CLAIMED} atascado.
+     *    DomainException - 404 if the order does not exist; 409 if it is not a stuck {@code CLAIMED}.
      */
     public void sendToReviewFromInbox(UUID intentId, String note, UUID actor) {
         intents.byId(intentId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -296,26 +298,27 @@ public class SettlementService {
     /**
      * Function: registerFromQuarantine
      *
-     * «Registrar aviso» desde la bandeja (ola 2): una fila de cuarentena {@code PAGADO} sin resolver se convierte en un aviso abierto y
-     * sin casar ({@link PagoPluxEventStore#registerFromQuarantine}); liquidar sigue exigiendo {@link #linkFromInbox}. 404 si la fila no
-     * existe; 409 si ya está resuelta o su estado no es {@code PAGADO}. Si ya había un aviso de esa transacción, no se duplica
-     * ({@code ALREADY_RECORDED}). Los tres datos los valida el controlador; el log lleva solo ids (la nota y el importe son de la persona).
+     * «Register notice» from the inbox (wave 2): an unresolved {@code PAGADO} quarantine row becomes an open, unmatched notice
+     * ({@link PagoPluxEventStore#registerFromQuarantine}); settling still requires {@link #linkFromInbox}. 404 if the row does not exist;
+     * 409 if it is already resolved or its state is not {@code PAGADO}. If a notice for that transaction already existed, it is not
+     * duplicated ({@code ALREADY_RECORDED}). The three data are validated by the controller; the log carries only ids (the note and the
+     * amount are the person's).
      *
      * Parameters:
      *
-     *    quarantineId  - Fila de cuarentena {@code PAGADO} sin resolver.
-     *    transactionId - Transacción del aviso que se crea.
-     *    amountCents   - Importe en centavos.
-     *    note          - Nota de la persona.
-     *    actor         - Superadministrador que registra.
+     *    quarantineId  - Unresolved {@code PAGADO} quarantine row.
+     *    transactionId - Transaction of the notice being created.
+     *    amountCents   - Amount in cents.
+     *    note          - Person's note.
+     *    actor         - Superadministrator who registers.
      *
      * Returns:
      *
-     *    El resultado del registro ({@code REGISTERED} o {@code ALREADY_RECORDED}) y el id del aviso.
+     *    The registration result ({@code REGISTERED} or {@code ALREADY_RECORDED}) and the notice id.
      *
      * Throws:
      *
-     *    DomainException - 404 si la fila no existe; 409 si ya está resuelta o su estado no es {@code PAGADO}.
+     *    DomainException - 404 if the row does not exist; 409 if it is already resolved or its state is not {@code PAGADO}.
      */
     public Registration registerFromQuarantine(UUID quarantineId, String transactionId, int amountCents, String note, UUID actor) {
         Registration r = events.registerFromQuarantine(quarantineId, transactionId, amountCents, note);
@@ -331,24 +334,25 @@ public class SettlementService {
     /**
      * Function: annulRegisteredFromInbox
      *
-     * «Anular registro» desde la bandeja (ola 3, R1, R2 y R7): deshace un aviso que «Registrar aviso» creó, borrándolo y reabriendo la fila
-     * de cuarentena de la que salió ({@link PagoPluxEventStore#annulRegistered}), para registrarlo de nuevo con los datos correctos. 404
-     * si el aviso no existe (también el que pierde la carrera contra otra anulación: ya no está); 409 si no se puede anular y sigue intacto:
-     * lo tiene casado un pedido, está cerrado, es un aviso real del webhook, o no se encuentra su fila de origen (se registró con la imagen
-     * anterior a V63; ahí vale la receta SQL de {@code docs/deploy.md} §54.9). Nunca liquida ni toca un pedido. El log lleva solo ids.
+     * «Annul registration» from the inbox (wave 3, R1, R2 and R7): undoes a notice that «Register notice» created, deleting it and
+     * reopening the quarantine row it came from ({@link PagoPluxEventStore#annulRegistered}), to register it again with the correct data.
+     * 404 if the notice does not exist (also the one that loses the race against another annulment: it is no longer there); 409 if it
+     * cannot be annulled and stays intact: an order has it matched, it is closed, it is a real webhook notice, or its origin row is not
+     * found (it was registered with the image prior to V63; there the SQL recipe in {@code docs/deploy.md} §54.9 applies). It never settles
+     * or touches an order. The log carries only ids.
      *
      * Parameters:
      *
-     *    eventId - Aviso registrado a mano que se anula.
-     *    actor   - Superadministrador que anula.
+     *    eventId - Hand-registered notice being annulled.
+     *    actor   - Superadministrator who annuls.
      *
      * Returns:
      *
-     *    El resultado de la anulación con la fila de cuarentena reabierta.
+     *    The annulment result with the reopened quarantine row.
      *
      * Throws:
      *
-     *    DomainException - 404 si el aviso no existe; 409 si no se puede anular.
+     *    DomainException - 404 if the notice does not exist; 409 if it cannot be annulled.
      */
     public Annulment annulRegisteredFromInbox(UUID eventId, UUID actor) {
         Annulment a = events.annulRegistered(eventId);
@@ -364,21 +368,21 @@ public class SettlementService {
     /**
      * Function: discardQuarantineFromInbox
      *
-     * «Descartar fila de cuarentena» desde la bandeja (ola 3, R4): cierra con una nota una fila sin resolver que no corresponde a un cobro
-     * real ({@link PagoPluxEventStore#discardQuarantine}); nunca crea un aviso ni toca pedidos. 404 si la fila no existe; 409 si ya estaba
-     * resuelta (registrada, descartada o cerrada a mano: el segundo de dos operadores, o un doble clic), sin pisar su nota. La nota
-     * (1 a 500 caracteres, sin control) la valida el controlador ANTES de llamar aquí, también antes de buscar la fila; aquí no se registra
-     * (es texto libre de una persona): el log lleva solo ids.
+     * «Discard quarantine row» from the inbox (wave 3, R4): closes with a note an unresolved row that does not correspond to a real charge
+     * ({@link PagoPluxEventStore#discardQuarantine}); it never creates a notice or touches orders. 404 if the row does not exist; 409 if it
+     * was already resolved (registered, discarded or closed by hand: the second of two operators, or a double click), without overwriting
+     * its note. The note (1 to 500 characters, no control characters) is validated by the controller BEFORE calling here, also before
+     * looking up the row; it is not logged here (it is a person's free text): the log carries only ids.
      *
      * Parameters:
      *
-     *    quarantineId - Fila de cuarentena sin resolver.
-     *    note         - Nota de 1 a 500 caracteres, ya validada.
-     *    actor        - Superadministrador que descarta.
+     *    quarantineId - Unresolved quarantine row.
+     *    note         - Note of 1 to 500 characters, already validated.
+     *    actor        - Superadministrator who discards.
      *
      * Throws:
      *
-     *    DomainException - 404 si la fila no existe; 409 si ya estaba resuelta.
+     *    DomainException - 404 if the row does not exist; 409 if it was already resolved.
      */
     public void discardQuarantineFromInbox(UUID quarantineId, String note, UUID actor) {
         switch (events.discardQuarantine(quarantineId, note)) {
@@ -391,17 +395,18 @@ public class SettlementService {
     /**
      * Function: inboxCandidates
      *
-     * Pedidos que la bandeja ofrece para vincular un aviso sin casar (spec §8): los del casado automático ({@link
-     * PaymentIntentStore#inboxCandidates}: mismo monto, abiertos, sin otra transacción, creados antes del pago y dentro de su ventana) sin
-     * exigir la identificación, que decide el superadministrador; a lo sumo {@value #INBOX_CANDIDATES}, el más reciente primero.
+     * Orders that the inbox offers for linking an unmatched notice (spec §8): those of the automatic match
+     * ({@link PaymentIntentStore#inboxCandidates}: same amount, open, without another transaction, created before the payment and within
+     * its window) without requiring the identification, which the superadministrator decides; at most {@value #INBOX_CANDIDATES}, most
+     * recent first.
      *
      * Parameters:
      *
-     *    e - Aviso sin casar.
+     *    e - Unmatched notice.
      *
      * Returns:
      *
-     *    Los pedidos candidatos.
+     *    The candidate orders.
      */
     public List<Intent> inboxCandidates(Event e) {
         return intents.inboxCandidates(e.amountCents(), paidAt(e), e.transactionId(), INBOX_CANDIDATES);
@@ -410,30 +415,30 @@ public class SettlementService {
     /**
      * Function: isPaid
      *
-     * ¿Es el estado de éxito? Sin espacios alrededor y sin distinguir mayúsculas.
+     * Is it the success state? Without surrounding spaces and case-insensitively.
      *
      * Parameters:
      *
-     *    state - Estado del aviso tal como lo envió el procesador.
+     *    state - Notice state as the processor sent it.
      *
      * Returns:
      *
-     *    Verdadero si es {@value #PAID_STATE}.
+     *    True if it is {@value #PAID_STATE}.
      */
     static boolean isPaid(String state) { return state != null && PAID_STATE.equalsIgnoreCase(state.strip()); }
 
     /**
      * Function: forLog
      *
-     * El estado para el log: solo {@code [A-Za-z0-9_ -]} y a lo sumo {@value #MAX_STATE_IN_LOG} caracteres.
+     * The state for the log: only {@code [A-Za-z0-9_ -]} and at most {@value #MAX_STATE_IN_LOG} characters.
      *
      * Parameters:
      *
-     *    state - Estado del aviso.
+     *    state - Notice state.
      *
      * Returns:
      *
-     *    El estado saneado, o cadena vacía.
+     *    The sanitized state, or an empty string.
      */
     static String forLog(String state) {
         String clean = sanitized(state, MAX_STATE_IN_LOG);
@@ -443,17 +448,18 @@ public class SettlementService {
     /**
      * Function: sanitized
      *
-     * Un valor del procesador apto para el log o la cuarentena: solo {@code [A-Za-z0-9_ -]}, sin espacios alrededor y a lo sumo {@code max}
-     * caracteres (recorre solo lo necesario: un valor de 10 000 caracteres no se copia entero); {@code null} si es nulo o no queda nada.
+     * A processor value fit for the log or quarantine: only {@code [A-Za-z0-9_ -]}, without surrounding spaces and at most {@code max}
+     * characters (it walks only what is needed: a 10,000-character value is not copied whole); {@code null} if it is null or nothing
+     * remains.
      *
      * Parameters:
      *
-     *    raw - Valor enviado por el procesador.
-     *    max - Máximo de caracteres a conservar.
+     *    raw - Value sent by the processor.
+     *    max - Maximum characters to keep.
      *
      * Returns:
      *
-     *    El valor saneado, o {@code null}.
+     *    The sanitized value, or {@code null}.
      */
     static String sanitized(String raw, int max) {
         if (raw == null) return null;
@@ -469,33 +475,35 @@ public class SettlementService {
     /**
      * Function: settleWithStoredNotice
      *
-     * Tras un reclamo: si el aviso {@code PAGADO} de esa transacción ya está guardado y sin cerrar, lo procesa (el reclamo llegó segundo).
+     * After a claim: if the {@code PAGADO} notice of that transaction is already stored and unclosed, it processes it (the claim arrived
+     * second).
      */
     private void settleWithStoredNotice(String tx) {
         try {
             events.byTransaction(tx, PAID_STATE).filter(e -> e.processedAt() == null).ifPresent(this::process);
         } catch (RuntimeException ex) {
-            // el pedido queda SETTLING (o como estaba) para el reintento; el navegador solo consulta su estado
+            // the order stays SETTLING (or as it was) for the retry; the browser only queries its state
             log.warn("Liquidación tras el reclamo de la transacción PagoPlux fallida ({})", ex.getClass().getSimpleName());
         }
     }
 
     private void process(Event e) {
-        // «Registrar aviso» (ola 2, R1): el aviso que una persona creó desde la cuarentena no trae clientID, así que no hay con qué comprobar la
-        // identificación, y el reintento o un reclamo posterior lo liquidarían (o lo mandarían a REVIEW) sin que nadie lo vea. Solo «Vincular a
-        // pedido» lo liquida, y esa vía no pasa por aquí (la identificación la decide el superadministrador).
+        // «Register notice» (wave 2, R1): the notice a person created from quarantine carries no clientID, so there is nothing to check the
+        // identification against, and the retry or a later claim would settle it (or send it to REVIEW) without anyone seeing it. Only
+        // «Link to order» settles it, and that path does not go through here (the identification is decided by the superadministrator).
         if (e.registeredManually()) return;
         if (e.processedAt() != null) return;
         if (!isPaid(e.state())) {
-            // el vocabulario real de estados se confirma con el sandbox (Task 17): un estado de éxito con otro texto no debe quedar solo en la nota
+            // the real vocabulary of states is confirmed with the sandbox (Task 17): a success state with other text must not be left only
+            // in the note
             log.warn("Aviso PagoPlux {} con estado «{}»: no liquida", e.id(), forLog(e.state()));
-            intents.byTransactionId(e.transactionId()).ifPresent(i -> events.link(e.id(), i.id()));   // constancia, sin liquidar
+            intents.byTransactionId(e.transactionId()).ifPresent(i -> events.link(e.id(), i.id()));   // a record, without settling
             events.markProcessed(e.id(), "Estado " + abbreviate(e.state()) + ": no liquida");
             return;
         }
         Optional<Intent> owner = intents.byTransactionId(e.transactionId());
         if (owner.isEmpty()) owner = autoMatch(e);
-        if (owner.isEmpty()) return;   // sin casar: queda en la bandeja (intent_id y processed_at nulos)
+        if (owner.isEmpty()) return;   // unmatched: it stays in the inbox (intent_id and processed_at null)
         Intent i = owner.get();
         if (!i.id().equals(e.intentId())) events.link(e.id(), i.id());
         settle(i, e, true);
@@ -504,10 +512,11 @@ public class SettlementService {
     /**
      * Function: autoMatch
      *
-     * Casado sin reclamo (pestaña cerrada tras pagar): solo con exactamente un candidato ({@link PaymentIntentStore#candidates}: mismo
-     * monto e identificación, creado antes del pago y no más de 24 h antes, sin otra transacción). El conjunto no se reduce porque un
-     * candidato caduque o pase a revisión, así que reevaluarlo en el reintento o en una repetición nunca vuelve casable un aviso ambiguo.
-     * Un único candidato caducado sí se casa: el dinero recibido siempre se asienta. Sin {@code fecha} legible rige la hora de recepción.
+     * Match without a claim (tab closed after paying): only with exactly one candidate ({@link PaymentIntentStore#candidates}: same amount
+     * and identification, created before the payment and no more than 24 h before, without another transaction). The set does not shrink
+     * because a candidate expires or moves to review, so re-evaluating it on the retry or on a repetition never makes an ambiguous notice
+     * matchable. A single expired candidate is matched: money received is always recorded. Without a readable {@code fecha} the reception
+     * time applies.
      */
     private Optional<Intent> autoMatch(Event e) {
         if (e.clientIdHash() == null) return Optional.empty();
@@ -519,9 +528,9 @@ public class SettlementService {
         UUID candidate = candidates.get(0).id();
         return switch (intents.assignTransaction(candidate, e.transactionId())) {
             case CLAIMED, SAME_CLAIM -> intents.byId(candidate);
-            // un reclamo se adelantó con esta transacción para otro pedido: ese es el dueño
+            // a claim got there first with this transaction for another order: that one is the owner
             case TRANSACTION_TAKEN -> intents.byTransactionId(e.transactionId());
-            // el candidato ya tiene otra transacción o empezó a liquidarse: no se fuerza
+            // the candidate already has another transaction or started settling: it is not forced
             case NOT_CLAIMABLE -> Optional.empty();
         };
     }
@@ -529,7 +538,7 @@ public class SettlementService {
     /**
      * Function: settle
      *
-     * Las condiciones del spec §4.5 y, si se cumplen, la liquidación; quien no obtiene {@code startSettling} no hace nada más.
+     * The conditions of spec §4.5 and, if they are met, the settlement; whoever does not obtain {@code startSettling} does nothing more.
      */
     private void settle(Intent i, Event e, boolean checkIdentification) {
         if (e.amountCents() != i.amountCents()) {
@@ -541,7 +550,7 @@ public class SettlementService {
             return;
         }
         if (!intents.startSettling(i.id())) {
-            // ya pagado: el aviso se cierra; si otro lo está liquidando, ese lo cerrará (o el reintento)
+            // already paid: the notice is closed; if another is settling it, that one will close it (or the retry)
             if (intents.byId(i.id()).map(x -> "PAID".equals(x.status())).orElse(false)) events.markProcessed(e.id(), null);
             return;
         }
@@ -551,7 +560,8 @@ public class SettlementService {
     /**
      * Function: review
      *
-     * Desajuste: el pedido pasa a revisión (nunca deshace uno en liquidación o pagado) y el aviso se cierra con el motivo. Sin acceso.
+     * Mismatch: the order moves to review (it never undoes one that is settling or paid) and the notice is closed with the reason. No
+     * access.
      */
     private void review(Intent i, Event e, String note) {
         intents.markReview(i.id(), note);
@@ -562,7 +572,7 @@ public class SettlementService {
     /**
      * Function: fulfill
      *
-     * Pasos (2) y (3) con el pedido ya en {@code SETTLING}.
+     * Steps (2) and (3) with the order already in {@code SETTLING}.
      */
     private void fulfill(Intent i, Event e) {
         Instant paidAt = paidAt(e);
@@ -579,7 +589,7 @@ public class SettlementService {
                 return;
             }
             try {
-                intents.noteSettling(i.id(), ex.getClass().getName());   // solo la clase: el mensaje podría llevar datos
+                intents.noteSettling(i.id(), ex.getClass().getName());   // class only: the message could carry data
             } catch (RuntimeException noteFailure) {
                 ex.addSuppressed(noteFailure);
             }
@@ -594,15 +604,15 @@ public class SettlementService {
     /**
      * Function: conflict
      *
-     * Conflicto de negocio permanente del consumidor (un {@link DomainException} 4xx, Ruling 9; p. ej. 409 {@code BILLING_STATE}): el
-     * dinero está recibido pero el efecto no se puede aplicar sin una persona. El pedido pasa de {@code SETTLING} a {@code REVIEW} con
-     * solo el código (nunca el mensaje ni sus argumentos), el aviso se cierra y no hay más reintentos; quien llamó sigue por el camino
-     * normal (el webhook responde 200: el aviso quedó registrado y PagoPlux no debe repetirlo). El pedido aparece en la bandeja de revisión.
+     * Permanent business conflict from the consumer (a 4xx {@link DomainException}, Ruling 9; e.g. 409 {@code BILLING_STATE}): the money is
+     * received but the effect cannot be applied without a person. The order moves from {@code SETTLING} to {@code REVIEW} with only the
+     * code (never the message or its arguments), the notice is closed and there are no more retries; the caller continues along the normal
+     * path (the webhook answers 200: the notice was recorded and PagoPlux must not repeat it). The order appears in the review inbox.
      */
     private void conflict(Intent i, Event e, DomainException ex) {
         String code = ex.code().name();
         if (!intents.reviewSettling(i.id(), code)) {
-            // ya no estaba en liquidación (un reintento simultáneo lo cerró): no se toca el aviso, el reintento decide
+            // it was no longer in settlement (a simultaneous retry closed it): the notice is not touched, the retry decides
             log.warn("Pedido PagoPlux {}: conflicto {} del consumidor, pero ya no estaba en liquidación", i.id(), code);
             return;
         }
@@ -613,7 +623,7 @@ public class SettlementService {
     /**
      * Function: paidAt
      *
-     * {@code paid_at} del aviso, o su hora de recepción si la {@code fecha} no se pudo leer.
+     * The notice's {@code paid_at}, or its reception time if the {@code fecha} could not be read.
      */
     private static Instant paidAt(Event e) { return e.paidAt() != null ? e.paidAt() : e.receivedAt(); }
 

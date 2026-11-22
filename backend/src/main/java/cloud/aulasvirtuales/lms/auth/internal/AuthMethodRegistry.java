@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 /**
  * Class: AuthMethodRegistry
  *
- * Reúne todos los {@link cloud.aulasvirtuales.lms.auth.AuthMethod} registrados y autentica con el primero que reconozca la cuenta.
+ * Gathers all the registered {@link cloud.aulasvirtuales.lms.auth.AuthMethod} and authenticates with the first one that recognizes the account.
  */
 @Component
 public class AuthMethodRegistry {
@@ -28,7 +28,7 @@ public class AuthMethodRegistry {
      *
      * Returns:
      *
-     *    Los códigos de los métodos de autenticación registrados.
+     *    The codes of the registered authentication methods.
      */
     public List<String> codes() {
         return methods.stream().map(AuthMethod::code).toList();
@@ -39,22 +39,22 @@ public class AuthMethodRegistry {
      *
      * Parameters:
      *
-     *    req - Credenciales presentadas.
+     *    req - Credentials presented.
      *
      * Returns:
      *
-     *    El resultado del primer método que reconoce la cuenta.
+     *    The result of the first method that recognizes the account.
      *
      * Throws:
      *
-     *    DomainException con {@code INVALID_CREDENTIALS} si ningún método reconoce la cuenta (mismo código que una contraseña errónea,
-     *    para no revelar si el usuario existe), o la que lance el método que la reconoce.
+     *    DomainException with {@code INVALID_CREDENTIALS} if no method recognizes the account (same code as a wrong password,
+     *    so as not to reveal whether the user exists), or the one thrown by the method that recognizes it.
      */
     public AuthOutcome authenticate(AuthRequest req) {
         for (AuthMethod m : methods) {
             Optional<AuthOutcome> outcome = m.authenticate(req);
             if (outcome.isPresent()) return outcome.get();
         }
-        throw new DomainException(ErrorCode.INVALID_CREDENTIALS);   // mismo código que contraseña errónea: no revela existencia
+        throw new DomainException(ErrorCode.INVALID_CREDENTIALS);   // same code as a wrong password: does not reveal existence
     }
 }

@@ -3,56 +3,56 @@ import type { PaymentPurpose } from '@/lib/pagoplux/types';
 /**
  * File: platform-pagoplux/types.ts
  *
- * Tipos y límites de la bandeja de PagoPlux del portal de plataforma (`/api/platform/pagoplux/inbox`).
+ * Types and limits of the PagoPlux inbox of the platform portal (`/api/platform/pagoplux/inbox`).
  */
 
 /**
  * Constant: NOTE_MAX
  *
- * Largo máximo de la nota de «Descartar» (un aviso o una fila de cuarentena), «Registrar aviso» y «Enviar a revisión» (backend `PlatformPagoPluxInboxController.NOTE_MAX`).
+ * Maximum length of the note of «Descartar» (a notice or a quarantine row), «Registrar aviso» and «Enviar a revisión» (backend `PlatformPagoPluxInboxController.NOTE_MAX`).
  */
 export const NOTE_MAX = 500;
 
 /**
  * Constant: TRANSACTION_ID_MAX
  *
- * Largo máximo del `id_transaccion` que se teclea en «Registrar aviso» (backend `TransactionIds.MAX`).
+ * Maximum length of the `id_transaccion` typed in «Registrar aviso» (backend `TransactionIds.MAX`).
  */
 export const TRANSACTION_ID_MAX = 128;
 
 /**
  * Constant: AMOUNT_CENTS_MAX
  *
- * Mayor importe que acepta «Registrar aviso», en centavos (`Integer.MAX_VALUE`: el backend lo recibe como un entero de 32 bits).
+ * Largest amount «Registrar aviso» accepts, in cents (`Integer.MAX_VALUE`: the backend receives it as a 32-bit integer).
  */
 export const AMOUNT_CENTS_MAX = 2_147_483_647;
 
 /**
  * Constant: PAGOPLUX_PAID_STATE
  *
- * Estado de un aviso de pago hecho (backend `SettlementService.PAID_STATE`): solo un aviso en este estado se puede vincular a un pedido.
+ * State of a payment-made notice (backend `SettlementService.PAID_STATE`): only a notice in this state can be linked to an order.
  */
 export const PAGOPLUX_PAID_STATE = 'PAGADO';
 
 /**
  * Interface: InboxEvent
  *
- * Aviso sin casar. Contrato de `/api/platform/pagoplux/inbox` (backend `PagoPluxInboxDtos`): solo campos seguros, nunca el nombre ni la identificación del
- * pagador ni sus hashes. `note` es el desenlace anotado por el sistema (un código) o, en un aviso creado con «Registrar aviso», la nota de la
- * persona con el prefijo `REGISTRADO: `. `registered`: el aviso lo creó una persona con «Registrar aviso» y sigue abierto; se puede «Anular
- * registro» (y volver a registrarlo con los datos correctos) y ya no se puede «Descartar» (el backend responde 409).
+ * Unmatched notice. Contract of `/api/platform/pagoplux/inbox` (backend `PagoPluxInboxDtos`): safe fields only, never the payer's name or identification
+ * nor their hashes. `note` is the outcome annotated by the system (a code) or, on a notice created with «Registrar aviso», the person's
+ * note with the prefix `REGISTRADO: `. `registered`: the notice was created by a person with «Registrar aviso» and is still open; it can be «Anular
+ * registro» (and registered again with the right data) and can no longer be «Descartar» (the backend answers 409).
  */
 export interface InboxEvent {
   id: string; transactionId: string; state: string; amountCents: number; cardIssuer: string | null; cardType: string | null; tipoPago: string | null;
   voucher: string | null; paidAt: string | null; receivedAt: string; note: string | null; registered: boolean;
-  /** Pedidos con que se puede vincular (backend `PaymentIntentStore.inboxCandidates`): mismo importe, abiertos, sin otra transacción, hasta 20. */
+  /** Orders it can be linked with (backend `PaymentIntentStore.inboxCandidates`): same amount, open, without another transaction, up to 20. */
   candidates: InboxCandidate[];
 }
 
 /**
  * Interface: InboxCandidate
  *
- * Pedido candidato de un aviso sin casar (`PENDING`, `CLAIMED`, `EXPIRED` o `REVIEW`), sin datos del pagador.
+ * Candidate order for an unmatched notice (`PENDING`, `CLAIMED`, `EXPIRED` or `REVIEW`), without payer data.
  */
 export interface InboxCandidate {
   id: string; tenantId: string; tenantSlug: string | null; purpose: PaymentPurpose; purposeRef: string | null; amountCents: number; status: string;
@@ -62,9 +62,9 @@ export interface InboxCandidate {
 /**
  * Interface: InboxIntent
  *
- * Pedido en `REVIEW`. `tenantSlug` es nulo si la institución ya no existe; `transactionId` es nulo si no tiene transacción que liberar. `note` es
- * el desenlace anotado por el sistema (un código) o, si una persona lo mandó a revisión desde «atascados», su nota con el prefijo `REVISIÓN MANUAL: `
- * (texto libre: no llega al navegador del pagador, solo a esta bandeja).
+ * Order in `REVIEW`. `tenantSlug` is null if the institution no longer exists; `transactionId` is null if it has no transaction to release. `note` is
+ * the outcome annotated by the system (a code) or, if a person sent it to review from «atascados», their note with the prefix `REVISIÓN MANUAL: `
+ * (free text: it does not reach the payer's browser, only this inbox).
  */
 export interface InboxIntent {
   id: string; tenantId: string; tenantSlug: string | null; purpose: PaymentPurpose; purposeRef: string | null; amountCents: number; status: string;
@@ -74,8 +74,8 @@ export interface InboxIntent {
 /**
  * Interface: StuckIntent
  *
- * Pedido atascado: `CLAIMED` sin aviso o `SETTLING` sin terminar desde `since` (su reclamo o su creación). `note` es el último error anotado
- * (la clase de la excepción), si lo hay. Solo uno `CLAIMED` admite acción («Enviar a revisión»); uno `SETTLING` nunca retrocede.
+ * Stuck order: `CLAIMED` without a notice or `SETTLING` unfinished since `since` (its claim or its creation). `note` is the last annotated error
+ * (the exception class), if any. Only a `CLAIMED` one admits an action («Enviar a revisión»); a `SETTLING` one never goes backwards.
  */
 export interface StuckIntent {
   id: string; tenantId: string; tenantSlug: string | null; purpose: PaymentPurpose; purposeRef: string | null; amountCents: number; status: string;
@@ -85,22 +85,22 @@ export interface StuckIntent {
 /**
  * Type: QuarantineReason
  *
- * Motivo (código fijo) por el que un aviso autenticado pero ilegible fue a cuarentena (backend `PagoPluxEventStore.Reason`). `UNKNOWN` es solo de
- * lectura: el backend lo devuelve cuando la tabla guarda un motivo que ya no reconoce, para que la fila siga viéndose en vez de romper la lista.
+ * Reason (fixed code) why an authenticated but unreadable notice went to quarantine (backend `PagoPluxEventStore.Reason`). `UNKNOWN` is
+ * read-only: the backend returns it when the table stores a reason it no longer recognizes, so the row stays visible instead of breaking the list.
  */
 export type QuarantineReason = 'EMPTY_BODY' | 'BODY_TOO_LARGE' | 'NOT_JSON' | 'NOT_AN_OBJECT' | 'INVALID_FIELDS' | 'UNKNOWN';
 
 /**
  * Interface: OtherStateNotice
  *
- * Fila de «Avisos con otro estado»: un aviso guardado con estado distinto de `PAGADO` (`EVENT`, solo de los últimos 14 días) o un aviso
- * autenticado e ilegible en cuarentena (`QUARANTINE`, de cualquier fecha: es el único rastro de un aviso que no se aplicó). El backend recorta
- * el conjunto a las 100 más recientes y fija arriba las `PAGADO` de cuarentena. Una fila de cuarentena puede llegar sin `transactionId`,
- * `state` ni `amountCents` (no se pudieron leer) y lleva `reason` y `failingFields` (nombres de campo); un aviso guardado lleva
- * `intentStatus`, el estado del pedido con que se casó (nulo si no se casó). `intentPaid`: ese pedido ya está `PAID` o `SETTLING`, hay dinero
- * recibido y el procesador avisó otro estado después. Nunca datos del pagador. Acciones: toda fila `QUARANTINE`, sea cual sea su estado o su
- * motivo, se puede «Descartar» con una nota (cierra la fila sin crear un aviso); solo la que tiene `state = PAGADO` admite además «Registrar
- * aviso». Un aviso guardado (`EVENT`) no tiene acción aquí.
+ * Row of «Avisos con otro estado»: a stored notice with a state other than `PAGADO` (`EVENT`, only from the last 14 days) or an authenticated
+ * unreadable notice in quarantine (`QUARANTINE`, of any date: it is the only trace of a notice that was not applied). The backend trims
+ * the set to the 100 most recent and pins the quarantined `PAGADO` ones on top. A quarantine row may arrive without `transactionId`,
+ * `state` or `amountCents` (they could not be read) and carries `reason` and `failingFields` (field names); a stored notice carries
+ * `intentStatus`, the status of the order it matched (null if it did not match). `intentPaid`: that order is already `PAID` or `SETTLING`, money was
+ * received and the processor then reported another state. Never payer data. Actions: every `QUARANTINE` row, whatever its state or
+ * reason, can be «Descartar» with a note (it closes the row without creating a notice); only one with `state = PAGADO` also admits «Registrar
+ * aviso». A stored notice (`EVENT`) has no action here.
  */
 export interface OtherStateNotice {
   kind: 'EVENT' | 'QUARANTINE'; id: string; receivedAt: string; transactionId: string | null; state: string | null; amountCents: number | null;
@@ -110,30 +110,30 @@ export interface OtherStateNotice {
 /**
  * Interface: PagoPluxInbox
  *
- * Cada lista llega acotada a 100 filas: es una cola de trabajo, no un historial. Las acciones por lista: vincular un aviso sin casar y
- * descartarlo (o anular su registro si lo creó «Registrar aviso»), liberar un pedido en revisión, enviar a revisión un pedido `CLAIMED`
- * atascado, y descartar o registrar (si es `PAGADO`) una fila de cuarentena.
+ * Each list arrives bounded to 100 rows: it is a work queue, not a history. The actions per list: link an unmatched notice and
+ * discard it (or cancel its registration if «Registrar aviso» created it), release an order under review, send a stuck `CLAIMED` order
+ * to review, and discard or register (if `PAGADO`) a quarantine row.
  */
 export interface PagoPluxInbox { events: InboxEvent[]; intents: InboxIntent[]; stuck: StuckIntent[]; otherStates: OtherStateNotice[] }
 
 /**
  * Interface: LinkResult
  *
- * Estado en que quedó el pedido tras vincular el aviso (`PAID` si se liquidó).
+ * Status the order ended up in after linking the notice (`PAID` if it was settled).
  */
 export interface LinkResult { intentId: string; eventId: string; status: string }
 
 /**
  * Interface: RegisterResult
  *
- * Resultado de «Registrar aviso»: `eventId` es el aviso abierto en «Avisos sin casar». `created = false` si esa transacción ya tenía un aviso
- * `PAGADO`: no se duplica, y la fila de cuarentena se resuelve igualmente (el `eventId` es el del aviso que ya existía).
+ * Result of «Registrar aviso»: `eventId` is the notice opened in «Avisos sin casar». `created = false` if that transaction already had a
+ * `PAGADO` notice: it is not duplicated, and the quarantine row is resolved anyway (the `eventId` is that of the notice that already existed).
  */
 export interface RegisterResult { eventId: string; created: boolean }
 
 /**
  * Interface: RegisterNoticeBody
  *
- * Lo que teclea la persona en «Registrar aviso» (backend `RegisterBody`): el importe va en centavos enteros, nunca en dólares.
+ * What the person types in «Registrar aviso» (backend `RegisterBody`): the amount goes in whole cents, never in dollars.
  */
 export interface RegisterNoticeBody { transactionId: string; amountCents: number; note: string }

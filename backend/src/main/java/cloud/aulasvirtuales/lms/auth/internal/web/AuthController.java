@@ -30,9 +30,9 @@ import org.springframework.web.bind.annotation.*;
 /**
  * Class: AuthController
  *
- * Endpoints de sesión bajo {@code /api/auth}: login, refresh, logout y {@code /me}. Según el contexto, el mismo {@code /login} autentica a
- * un administrador de plataforma (contexto de plataforma; devuelve solo access token) o a un usuario de la institución (con refresh
- * token). El resto de endpoints de la institución rechazan el contexto de plataforma.
+ * Session endpoints under {@code /api/auth}: login, refresh, logout and {@code /me}. Depending on the context, the same {@code /login} authenticates
+ * a platform administrator (platform context; returns only an access token) or an institution user (with a refresh
+ * token). The other institution endpoints reject the platform context.
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -70,17 +70,17 @@ public class AuthController {
      *
      * Parameters:
      *
-     *    body - Login y contraseña.
-     *    req  - Petición, de la que se toman el agente de usuario y la IP del cliente.
+     *    body - Login and password.
+     *    req  - Request, from which the user agent and the client IP are taken.
      *
      * Returns:
      *
-     *    Los tokens; en plataforma, sin refresh token.
+     *    The tokens; on the platform, without a refresh token.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si es plataforma y la API de administración está apagada, o {@code INVALID_CREDENTIALS}
-     *    (y los demás códigos de {@code LocalPasswordAuthMethod}) si falla la autenticación.
+     *    DomainException with {@code NOT_FOUND} if it is the platform and the administration API is off, or {@code INVALID_CREDENTIALS}
+     *    (and the other {@code LocalPasswordAuthMethod} codes) if authentication fails.
      */
     @PostMapping("/login")
     public AuthDtos.TokenResponse login(@Valid @RequestBody AuthDtos.LoginRequest body, HttpServletRequest req) {
@@ -99,20 +99,20 @@ public class AuthController {
     /**
      * Function: refresh
      *
-     * Rota el refresh token (ver {@link cloud.aulasvirtuales.lms.auth.internal.TokenService#refresh(String, String, String)}).
+     * Rotates the refresh token (see {@link cloud.aulasvirtuales.lms.auth.internal.TokenService#refresh(String, String, String)}).
      *
      * Parameters:
      *
      *    body - Refresh token.
-     *    req  - Petición.
+     *    req  - Request.
      *
      * Returns:
      *
-     *    El par de tokens nuevo.
+     *    The new token pair.
      *
      * Throws:
      *
-     *    DomainException con {@code TOKEN_INVALID} si el contexto es de plataforma o el token no sirve.
+     *    DomainException with {@code TOKEN_INVALID} if the context is the platform one or the token is not usable.
      */
     @PostMapping("/refresh")
     public AuthDtos.TokenResponse refresh(@Valid @RequestBody AuthDtos.RefreshRequest body, HttpServletRequest req) {
@@ -124,11 +124,11 @@ public class AuthController {
     /**
      * Function: logout
      *
-     * Revoca el refresh token recibido; sin cuerpo, sin token o en plataforma no hace nada. Siempre responde 204.
+     * Revokes the received refresh token; with no body, no token or on the platform it does nothing. Always answers 204.
      *
      * Parameters:
      *
-     *    body - Refresh token, opcional.
+     *    body - Refresh token, optional.
      */
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -139,16 +139,16 @@ public class AuthController {
     /**
      * Function: me
      *
-     * Perfil de quien llama con sus roles y capacidades efectivas en la raíz de la institución, y el derecho del plan. Para un
-     * administrador de plataforma devuelve la autoridad {@code PLATFORM_ADMIN}.
+     * Profile of the caller with their roles and effective capabilities at the institution root, and the plan's entitlement. For a
+     * platform administrator it returns the {@code PLATFORM_ADMIN} authority.
      *
      * Returns:
      *
-     *    El perfil.
+     *    The profile.
      *
      * Throws:
      *
-     *    DomainException con {@code UNAUTHORIZED} si la cuenta del token ya no existe.
+     *    DomainException with {@code UNAUTHORIZED} if the token's account no longer exists.
      */
     @GetMapping("/me")
     public AuthDtos.MeResponse me() {
@@ -164,7 +164,7 @@ public class AuthController {
     /**
      * Function: zoneOrUtc
      *
-     * La zona del perfil si es una zona IANA; si no (nula, en blanco o p. ej. {@code GMT+5} de datos antiguos), UTC: el frontend formatea con ella.
+     * The profile's zone if it is an IANA zone; otherwise (null, blank or e.g. {@code GMT+5} from old data), UTC: the frontend formats with it.
      */
     private static String zoneOrUtc(String tz) {
         return tz != null && ZoneId.getAvailableZoneIds().contains(tz) ? tz : "UTC";
@@ -173,7 +173,7 @@ public class AuthController {
     /**
      * Function: entitlementOrNull
      *
-     * {@code /me} se carga en todas las páginas: si el cálculo del plan falla, se responde sin él (el frontend ya trata el nulo) y se registra.
+     * {@code /me} is loaded on every page: if the plan calculation fails, it responds without it (the frontend already handles null) and logs it.
      */
     private Entitlement entitlementOrNull() {
         try {

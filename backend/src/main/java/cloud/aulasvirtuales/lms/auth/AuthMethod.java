@@ -5,8 +5,8 @@ import java.util.Optional;
 /**
  * Interface: AuthMethod
  *
- * Método de autenticación enchufable (contraseña local, etc.). {@code AuthMethodRegistry} los prueba en orden y se queda con el primero
- * que reconozca la cuenta, de modo que un método nuevo se añade registrando otro bean.
+ * Pluggable authentication method (local password, etc.). {@code AuthMethodRegistry} tries them in order and keeps the first one
+ * that recognizes the account, so a new method is added by registering another bean.
  */
 public interface AuthMethod {
 
@@ -15,26 +15,26 @@ public interface AuthMethod {
      *
      * Returns:
      *
-     *    Código estable del método (el de la contraseña local es {@code local}).
+     *    Stable code of the method (the local password one is {@code local}).
      */
     String code();
 
     /**
      * Function: authenticate
      *
-     * Vacío si este método no aplica al usuario (p.ej. cuenta OIDC). Lanza DomainException si aplica y falla.
+     * Empty if this method does not apply to the user (e.g. an OIDC account). Throws DomainException if it applies and fails.
      *
      * Parameters:
      *
-     *    request - Credenciales presentadas.
+     *    request - Credentials presented.
      *
      * Returns:
      *
-     *    El resultado de la autenticación, o vacío si el método no corresponde a la cuenta.
+     *    The authentication result, or empty if the method does not correspond to the account.
      *
      * Throws:
      *
-     *    DomainException si el método aplica a la cuenta pero la autenticación falla.
+     *    DomainException if the method applies to the account but authentication fails.
      */
     Optional<AuthOutcome> authenticate(AuthRequest request);
 }

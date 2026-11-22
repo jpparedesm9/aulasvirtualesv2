@@ -5,23 +5,23 @@ import java.util.Optional;
 /**
  * Class: EcuadorId
  *
- * Cédula y RUC ecuatorianos (spec docs/superpowers/specs/2026-11-21-checkout-unico-y-perfiles-de-facturacion-diseno.md §5.4). Solo valida
- * la forma y el dígito verificador: no consulta ningún registro civil ni el SRI.
+ * Ecuadorian cédula and RUC (spec docs/superpowers/specs/2026-11-21-checkout-unico-y-perfiles-de-facturacion-diseno.md §5.4). It only
+ * validates the form and the check digit: it consults no civil registry or the SRI.
  *
- * - Cédula: 10 dígitos, provincia 01–24 o 30, tercer dígito menor que 6 y módulo 10 con los coeficientes 2,1,2,1,2,1,2,1,2 (un producto
- *   mayor que 9 resta 9).
- * - RUC de persona natural: la cédula más un establecimiento distinto de {@code 000} (13 dígitos).
- * - RUC de sociedad privada: 13 dígitos, provincia válida, tercer dígito 9, módulo 11 con los coeficientes 4,3,2,7,6,5,4,3,2 sobre los
- *   nueve primeros y el verificador en el décimo dígito; establecimiento distinto de {@code 000}.
- * - RUC de entidad pública: 13 dígitos, provincia válida, tercer dígito 6, módulo 11 con los coeficientes 3,2,7,6,5,4,3,2 sobre los ocho
- *   primeros y el verificador en el noveno dígito; los cuatro últimos distintos de {@code 0000}.
+ * - Cédula: 10 digits, province 01–24 or 30, third digit less than 6 and modulus 10 with the coefficients 2,1,2,1,2,1,2,1,2 (a product
+ *   greater than 9 subtracts 9).
+ * - Natural-person RUC: the cédula plus an establishment other than {@code 000} (13 digits).
+ * - Private-company RUC: 13 digits, valid province, third digit 9, modulus 11 with the coefficients 4,3,2,7,6,5,4,3,2 over the first nine
+ *   and the check digit in the tenth digit; establishment other than {@code 000}.
+ * - Public-entity RUC: 13 digits, valid province, third digit 6, modulus 11 with the coefficients 3,2,7,6,5,4,3,2 over the first eight and
+ *   the check digit in the ninth digit; the last four other than {@code 0000}.
  */
 public final class EcuadorId {
 
     /**
      * Enum: Kind
      *
-     * El tipo de identificación reconocido.
+     * The recognized identification type.
      */
     public enum Kind { CEDULA, RUC_NATURAL, RUC_COMPANY, RUC_PUBLIC }
 
@@ -34,15 +34,15 @@ public final class EcuadorId {
     /**
      * Function: normalize
      *
-     * Quita espacios y guiones: la forma en la que se compara y se aplica el HMAC. {@code null} es la cadena vacía.
+     * Removes spaces and hyphens: the form in which it is compared and the HMAC is applied. {@code null} is the empty string.
      *
      * Parameters:
      *
-     *    raw - Identificación tal como la escribió el usuario.
+     *    raw - Identification as the user typed it.
      *
      * Returns:
      *
-     *    La identificación sin espacios ni guiones.
+     *    The identification without spaces or hyphens.
      */
     public static String normalize(String raw) {
         return raw == null ? "" : raw.replaceAll("[\\s-]", "");
@@ -51,15 +51,15 @@ public final class EcuadorId {
     /**
      * Function: kind
      *
-     * El tipo de la identificación (normalizada primero); vacío si no es una identificación válida.
+     * The identification's type (normalized first); empty if it is not a valid identification.
      *
      * Parameters:
      *
-     *    raw - Identificación sin normalizar.
+     *    raw - Unnormalized identification.
      *
      * Returns:
      *
-     *    El tipo reconocido, o vacío.
+     *    The recognized type, or empty.
      */
     public static Optional<Kind> kind(String raw) {
         String id = normalize(raw);
@@ -74,32 +74,32 @@ public final class EcuadorId {
     /**
      * Function: isValid
      *
-     * Si la identificación es una cédula o un RUC válidos (ver {@link #kind}).
+     * Whether the identification is a valid cédula or RUC (see {@link #kind}).
      *
      * Parameters:
      *
-     *    raw - Identificación sin normalizar.
+     *    raw - Unnormalized identification.
      *
      * Returns:
      *
-     *    Verdadero si {@link #kind} devuelve un tipo.
+     *    True if {@link #kind} returns a type.
      */
     public static boolean isValid(String raw) { return kind(raw).isPresent(); }
 
     /**
      * Function: matches
      *
-     * Si la identificación es válida y del tipo elegido: {@code CEDULA} exige una cédula; {@code RUC}, cualquiera de los tres RUC. Un tipo
-     * desconocido o nulo no coincide con nada.
+     * Whether the identification is valid and of the chosen type: {@code CEDULA} requires a cédula; {@code RUC}, any of the three RUCs. An
+     * unknown or null type matches nothing.
      *
      * Parameters:
      *
-     *    idType - {@code CEDULA} o {@code RUC}.
-     *    raw    - Identificación sin normalizar.
+     *    idType - {@code CEDULA} or {@code RUC}.
+     *    raw    - Unnormalized identification.
      *
      * Returns:
      *
-     *    Verdadero si la identificación es válida y corresponde al tipo.
+     *    True if the identification is valid and matches the type.
      */
     public static boolean matches(String idType, String raw) {
         Optional<Kind> kind = kind(raw);
@@ -128,7 +128,7 @@ public final class EcuadorId {
         return !id.endsWith("0000") && modulo11(id, PUBLIC_COEFFICIENTS) == id.charAt(8) - '0';
     }
 
-    /** El verificador de módulo 11 de los primeros dígitos; 10 (que no cabe en un dígito) no coincide con ninguno. */
+    /** The modulus 11 check digit of the first digits; 10 (which does not fit in one digit) matches none. */
     private static int modulo11(String id, int[] coefficients) {
         int sum = 0;
         for (int i = 0; i < coefficients.length; i++) sum += (id.charAt(i) - '0') * coefficients[i];

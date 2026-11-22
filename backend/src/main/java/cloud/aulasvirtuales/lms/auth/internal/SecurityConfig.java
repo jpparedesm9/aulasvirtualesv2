@@ -25,20 +25,20 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 /**
  * Class: SecurityConfig
  *
- * Cadena de seguridad HTTP de la API. Es sin estado (sin sesión ni cookies) y sin CSRF, porque la autenticación es un Bearer JWT
- * ({@code Authorization}), no una cookie. Públicas: {@code /api/public/**}, {@code /.well-known/**}, {@code /internal/**}, la salud y la
- * documentación de la API, el login, refresh y recuperación de contraseña, el inicio y canje de SSO y los webhooks (que se autentican
- * ellos mismos por firma o credencial). {@code /api/platform/**} exige la autoridad {@code PLATFORM_ADMIN}, o se deniega por completo si
- * {@code app.platform.admin-api-enabled} es false. Todo lo demás exige JWT válido; la autorización fina va en {@code @PreAuthorize}
- * (ver {@code PermissionGuard}). Los errores salen como problem+json ({@code ProblemAuthHandlers}).
+ * The API's HTTP security chain. It is stateless (no session or cookies) and has no CSRF, because authentication is a Bearer JWT
+ * ({@code Authorization}), not a cookie. Public: {@code /api/public/**}, {@code /.well-known/**}, {@code /internal/**}, health and the
+ * API documentation, login, refresh and password recovery, SSO start and redemption, and the webhooks (which authenticate
+ * themselves by signature or credential). {@code /api/platform/**} requires the {@code PLATFORM_ADMIN} authority, or is denied entirely
+ * if {@code app.platform.admin-api-enabled} is false. Everything else requires a valid JWT; fine-grained authorization goes in
+ * {@code @PreAuthorize} (see {@code PermissionGuard}). Errors come out as problem+json ({@code ProblemAuthHandlers}).
  */
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
 
     /**
-     * El espejo de desarrollo del Worker de contenido SCORM ({@code DevContentController}, perfiles {@code dev} y {@code test}): la
-     * contenedora y los archivos del paquete se piden desde un {@code iframe}, sin sesión (el token firmado va en la ruta).
+     * The development mirror of the SCORM content Worker ({@code DevContentController}, {@code dev} and {@code test} profiles): the
+     * container and the package files are requested from an {@code iframe}, with no session (the signed token is in the path).
      */
     static final String DEV_SCORM = "/api/dev/scorm/**";
 
@@ -48,8 +48,8 @@ public class SecurityConfig {
                               @Value("${app.platform.admin-api-enabled:true}") boolean adminApi) throws Exception {
         boolean devScorm = env.matchesProfiles("dev", "test");
         if (devScorm) {
-            // R10: solo ahí se quita X-Frame-Options (el aula incrusta la contenedora y esta el módulo; el controlador pone el
-            // frame-ancestors del origen firmado). En el resto de la aplicación sigue DENY.
+            // R10: only there X-Frame-Options is removed (the classroom embeds the container and this one the module; the controller sets
+            // the signed origin's frame-ancestors). In the rest of the application it stays DENY.
             RequestMatcher devScormPaths = PathPatternRequestMatcher.withDefaults().matcher(DEV_SCORM);
             http.headers(h -> h
                     .frameOptions(f -> f.disable())
@@ -64,20 +64,20 @@ public class SecurityConfig {
                             "/actuator/health/**", "/actuator/info", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     a.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh",
                             "/api/auth/password-reset/request", "/api/auth/password-reset/confirm").permitAll();
-                    // Ingreso con Google y Microsoft (inicio y canje en la institución; el regreso central cae en /api/public/**).
+                    // Sign-in with Google and Microsoft (start and redemption at the institution; the central return lands on /api/public/**).
                     a.requestMatchers(HttpMethod.POST, "/api/auth/sso/start", "/api/auth/sso/exchange").permitAll();
-                    // Webhook de Bunny: público; se autentica por HMAC del cuerpo (BunnyWebhookController).
+                    // Bunny webhook: public; authenticates by HMAC of the body (BunnyWebhookController).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/bunny-stream").permitAll();
-                    // Webhook del servicio de vídeo: público; se autentica por HMAC de los bytes crudos (VideoServiceWebhookController).
+                    // Video service webhook: public; authenticates by HMAC of the raw bytes (VideoServiceWebhookController).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/video-service").permitAll();
-                    // Webhook de RealtimeKit: público; se autentica por la firma RSA de los bytes crudos (RealtimeKitWebhookController).
+                    // RealtimeKit webhook: public; authenticates by the RSA signature of the raw bytes (RealtimeKitWebhookController).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/realtimekit").permitAll();
-                    // Webhook de PayPal: público; se autentica verificando la firma con PayPal (PayPalWebhookService).
+                    // PayPal webhook: public; authenticates by verifying the signature with PayPal (PayPalWebhookService).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/paypal").permitAll();
-                    // Webhook de PagoPlux: público; se autentica con Basic Auth contra los ajustes del portal (WebhookService).
+                    // PagoPlux webhook: public; authenticates with Basic Auth against the portal settings (WebhookService).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/pagoplux").permitAll();
-                    // Contenido SCORM en desarrollo: sin sesión; se autentica por el token HMAC de la ruta (DevContentController).
-                    // GET y HEAD, como el Worker (los navegadores no mandan HEAD, pero curl y las comprobaciones sí).
+                    // SCORM content in development: no session; authenticates by the path's HMAC token (DevContentController).
+                    // GET and HEAD, like the Worker (browsers do not send HEAD, but curl and health checks do).
                     if (devScorm) {
                         a.requestMatchers(HttpMethod.GET, DEV_SCORM).permitAll();
                         a.requestMatchers(HttpMethod.HEAD, DEV_SCORM).permitAll();
@@ -98,14 +98,14 @@ public class SecurityConfig {
     /**
      * Function: bearerTokenResolver
      *
-     * Un Authorization caducado/basura no debe romper endpoints públicos (p.ej. refresh con access token vencido):
-     * en ellos el Bearer se ignora. El resto de rutas lo valida como siempre.
+     * An expired/garbage Authorization must not break public endpoints (e.g. refresh with an expired access token):
+     * on them the Bearer is ignored. The rest of the routes validate it as usual.
      */
     @Bean
     BearerTokenResolver bearerTokenResolver(Environment env) {
         DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
         PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
-        // La ruta de contenido SCORM de desarrollo solo existe (y solo se ignora el Bearer) con los perfiles dev y test.
+        // The development SCORM content route only exists (and the Bearer is only ignored) with the dev and test profiles.
         RequestMatcher devScorm = env.matchesProfiles("dev", "test")
                 ? new OrRequestMatcher(paths.matcher(HttpMethod.GET, DEV_SCORM), paths.matcher(HttpMethod.HEAD, DEV_SCORM))
                 : request -> false;

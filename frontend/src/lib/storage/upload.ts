@@ -4,20 +4,20 @@ import type { AssetView, UploadTicket } from '@/lib/api/types';
 /**
  * Function: uploadAsset
  *
- * Ticket prefirmado → PUT directo a S3 con TODAS las cabeceras firmadas → complete. Progreso por fases (archivos ≤ 1 MB).
+ * Presigned ticket → direct PUT to S3 with ALL signed headers → complete. Progress by phases (files ≤ 1 MB).
  *
- * El progreso se informa en tres saltos: 10 % tras pedir el ticket (`tenant/assets/uploads`), 90 % tras el PUT y 100 % tras
+ * Progress is reported in three jumps: 10 % after requesting the ticket (`tenant/assets/uploads`), 90 % after the PUT and 100 % after
  * `tenant/assets/{id}/complete`.
  *
  * Parameters:
  *
- *    file       - Archivo a subir.
- *    visibility - `PUBLIC` o `PRIVATE`.
- *    onProgress - Opcional; recibe el porcentaje.
+ *    file       - File to upload.
+ *    visibility - `PUBLIC` or `PRIVATE`.
+ *    onProgress - Optional; receives the percentage.
  *
  * Returns:
  *
- *    El <AssetView> confirmado. Lanza si el PUT no es ok o si fallan las llamadas al BFF.
+ *    The confirmed <AssetView>. Throws if the PUT is not ok or if the BFF calls fail.
  */
 export async function uploadAsset(file: File, visibility: 'PUBLIC' | 'PRIVATE', onProgress?: (percent: number) => void): Promise<AssetView> {
   const ticket = await api.post<UploadTicket>('tenant/assets/uploads', { filename: file.name, contentType: file.type, sizeBytes: file.size, visibility });

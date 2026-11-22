@@ -5,7 +5,7 @@ import java.util.Map;
 /**
  * Class: AiStatus
  *
- * Qué secciones tienen algún modelo activo con proveedor con credenciales, y qué proveedores tienen credenciales.
+ * Which slots have an active model whose provider has credentials, and which providers have credentials.
  */
 public record AiStatus(boolean teacher, boolean student, boolean embedding, Map<AiProvider, Boolean> configured) {
 

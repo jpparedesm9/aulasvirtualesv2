@@ -3,14 +3,14 @@ package cloud.aulasvirtuales.lms.identity;
 /**
  * Class: NewUser
  *
- * Datos de una cuenta nueva con contraseña. El usuario se guarda en minúsculas y recortado, y el correo recortado.
+ * Data of a new account with a password. The username is stored lowercased and trimmed, and the email trimmed.
  *
  * Parameters:
  *
- *    username    - Nombre de usuario.
- *    email       - Correo.
- *    displayName - Nombre visible.
- *    rawPassword - Contraseña en claro; no se mira si se entrega una {@link PreparedPassword}.
- *    locale      - Idioma de la cuenta.
+ *    username    - Username.
+ *    email       - Email.
+ *    displayName - Display name.
+ *    rawPassword - Password in the clear; it is not looked at if a {@link PreparedPassword} is supplied.
+ *    locale      - Account language.
  */
 public record NewUser(String username, String email, String displayName, String rawPassword, String locale) { }

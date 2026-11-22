@@ -24,14 +24,14 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: AssignmentService
  *
- * Configuración de las tareas: crear, leer y editar. Crear es UNA transacción (ítem {@code ASSIGNMENT} en borrador del material y
- * su fila de configuración); cualquier fallo no deja nada. Leer y editar pasan por {@link AssignmentAccess} (si el ítem no es
- * visible, 404 sin revelar la consigna); crear y editar exigen {@code course:update} (403).
+ * Assignment configuration: create, read and edit. Creating is ONE transaction (a draft {@code ASSIGNMENT} item of the material and
+ * its configuration row); any failure leaves nothing behind. Reading and editing go through {@link AssignmentAccess} (if the item is not
+ * visible, 404 without revealing the brief); creating and editing require {@code course:update} (403).
  */
 @Service
 public class AssignmentService {
 
-    /** Valores por defecto y topes de la configuración (los mismos CHECK de {@code assignment_activity}). */
+    /** Default values and caps of the configuration (the same CHECKs as {@code assignment_activity}). */
     static final int DEFAULT_MAX_FILES = 3;
     static final int MAX_FILES = 10;
     static final int MAX_WORDS = 100_000;
@@ -39,8 +39,8 @@ public class AssignmentService {
     static final BigDecimal MAX_POINTS = new BigDecimal("1000");
 
     /**
-     * Campos de creación o edición. En la edición, los nulos de los campos escalares no cambian; {@code maxWords} {@code 0} quita
-     * el límite de palabras; las fechas se reemplazan siempre (nula = sin fecha).
+     * Fields for creation or edition. On edition, nulls in scalar fields do not change anything; {@code maxWords} {@code 0} removes
+     * the word limit; dates are always replaced (null = no date).
      */
     public record Spec(String title, String instructions, Boolean acceptFiles, Boolean acceptText, Boolean acceptLink,
                        Integer maxFiles, Long maxFileBytes, Integer maxWords, Instant openAt, Instant dueAt, Instant cutoffAt,
@@ -65,10 +65,10 @@ public class AssignmentService {
         this.assets = assets;
     }
 
-    /** Topes que el servidor impone al configurar una tarea. {@code maxFileBytes}: el máximo efectivo por archivo de entrega. */
+    /** Caps the server imposes when configuring an assignment. {@code maxFileBytes}: the effective maximum per submission file. */
     public record Limits(long maxFileBytes) { }
 
-    /** El tope efectivo por archivo (el mismo que valida {@code requireMaxBytes}); solo quien edita el curso (403 si no). */
+    /** The effective cap per file (the same one {@code requireMaxBytes} validates); only whoever edits the course (403 otherwise). */
     @Transactional(readOnly = true)
     public Limits limits(UUID courseId) {
         courses.require(courseId);
@@ -79,8 +79,8 @@ public class AssignmentService {
     /**
      * Function: create
      *
-     * Crea la tarea. Curso inexistente ⇒ 404; sin {@code course:update} ⇒ 403; sección que no es del curso ⇒ 404; configuración
-     * inválida ⇒ 422. Todo se valida antes de escribir. El ítem va al apartado {@code block} de la unidad (nulo ⇒ ACTIVITIES).
+     * Creates the assignment. Nonexistent course ⇒ 404; without {@code course:update} ⇒ 403; section not in the course ⇒ 404; invalid
+     * configuration ⇒ 422. Everything is validated before writing. The item goes to the unit's {@code block} section (null ⇒ ACTIVITIES).
      */
     @Transactional
     public AssignmentView create(UUID courseId, UUID sectionId, Spec spec, ItemBlock block) {
@@ -106,7 +106,7 @@ public class AssignmentService {
         return view(courseId, itemId);
     }
 
-    /** La tarea del ítem en este curso; 404 si no existe, es de otro curso o quien pregunta no la ve. */
+    /** The item's assignment in this course; 404 if it does not exist, belongs to another course or the asker cannot see it. */
     @Transactional(readOnly = true)
     public AssignmentView get(UUID courseId, UUID itemId) {
         return view(courseId, itemId);
@@ -115,8 +115,8 @@ public class AssignmentService {
     /**
      * Function: update
      *
-     * Edita la tarea (ver {@link Spec}). Bajar {@code maxPoints} por debajo de una calificación ya guardada ⇒ 409. El título se
-     * aplica al ítem del material.
+     * Edits the assignment (see {@link Spec}). Lowering {@code maxPoints} below an already stored grade ⇒ 409. The title is
+     * applied to the material's item.
      */
     @Transactional
     public AssignmentView update(UUID courseId, UUID itemId, Spec spec) {
@@ -129,8 +129,8 @@ public class AssignmentService {
         BigDecimal points = spec.maxPoints() == null ? null : requirePoints(spec.maxPoints());
         Instant open = micros(spec.openAt()), due = micros(spec.dueAt()), cutoff = micros(spec.cutoffAt());
 
-        // Orden de bloqueos = el del borrado del ítem (material → configuración): renombrar toma el bloqueo del material ANTES de
-        // bloquear la fila de la tarea, así una edición y un borrado simultáneos no se interbloquean.
+        // Lock order = that of the item's deletion (material → configuration): renaming takes the material lock BEFORE locking the
+        // assignment row, so a simultaneous edit and deletion do not deadlock.
         if (spec.title() != null) materials.renameActivityItem(courseId, itemId, spec.title(), ItemKind.ASSIGNMENT);
         Config current = store.findByItemForUpdate(itemId).filter(c -> c.courseId().equals(courseId)).orElseThrow(AssignmentService::notFound);
         boolean files = spec.acceptFiles() == null ? current.acceptFiles() : spec.acceptFiles();
@@ -155,7 +155,7 @@ public class AssignmentService {
         return views.of(ctx, c);
     }
 
-    // ---- validación
+    // ---- validation
 
     private static String requireInstructions(String raw) {
         String s = raw == null ? "" : raw.strip();
@@ -171,8 +171,8 @@ public class AssignmentService {
     /**
      * Function: requireMaxBytes
      *
-     * Positivo y no mayor que el tope efectivo del propósito (el mismo que impone el ticket de subida). El 422 lleva el campo
-     * ({@code errors[].field = maxFileBytes}, como la validación de los cuerpos) para que el formulario lo marque.
+     * Positive and no greater than the purpose's effective cap (the same one the upload ticket imposes). The 422 carries the field
+     * ({@code errors[].field = maxFileBytes}, like body validation) so the form can flag it.
      */
     private long requireMaxBytes(long v) {
         long cap = assets.maxUploadBytes(AssetPurpose.ASSIGNMENT_SUBMISSION);
@@ -189,7 +189,7 @@ public class AssignmentService {
         return v;
     }
 
-    /** (0, 1000] con a lo más dos decimales (la columna es numeric(6,2): no se redondea en silencio). */
+    /** (0, 1000] with at most two decimals (the column is numeric(6,2): it is not silently rounded). */
     private static BigDecimal requirePoints(BigDecimal v) {
         if (v == null || v.signum() <= 0 || v.compareTo(MAX_POINTS) > 0 || v.stripTrailingZeros().scale() > 2) {
             throw new DomainException(ErrorCode.VALIDATION);
@@ -197,7 +197,7 @@ public class AssignmentService {
         return v;
     }
 
-    /** Postgres guarda microsegundos: se recorta aquí para que lo que se devuelve y se compara sea lo guardado. */
+    /** Postgres stores microseconds: it is truncated here so that what is returned and compared is what was stored. */
     static Instant micros(Instant i) { return i == null ? null : i.truncatedTo(ChronoUnit.MICROS); }
 
     private static DomainException notFound() { return new DomainException(ErrorCode.NOT_FOUND); }

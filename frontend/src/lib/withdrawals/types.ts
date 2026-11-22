@@ -1,7 +1,7 @@
 /**
  * File: withdrawals/types.ts
  *
- * Contrato de `/api/tenant/withdrawals` (backend: `withdrawal.internal.web.WithdrawalDtos`).
+ * Contract of `/api/tenant/withdrawals` (backend: `withdrawal.internal.web.WithdrawalDtos`).
  */
 export const WITHDRAWAL_STATUSES = ['REQUESTED', 'APPROVED', 'PAID', 'REJECTED', 'CANCELLED'] as const;
 export type WithdrawalStatus = (typeof WITHDRAWAL_STATUSES)[number];
@@ -15,7 +15,7 @@ export const WITHDRAWAL_STATUS_TONE: Record<WithdrawalStatus, 'warning' | 'info'
 /**
  * Interface: WithdrawalView
  *
- * Solicitud tal como la ve la institución: del destino solo la pista. `commissionPct` congelado al solicitar.
+ * Request as the institution sees it: of the destination, only the hint. `commissionPct` frozen when requested.
  */
 export interface WithdrawalView {
   id: string; status: WithdrawalStatus; grossCents: number; commissionPct: number; commissionCents: number; netCents: number;
@@ -26,7 +26,7 @@ export interface WithdrawalView {
 /**
  * Interface: WithdrawalSummary
  *
- * `availableCents` puede ser negativo (reembolsos posteriores a un retiro).
+ * `availableCents` may be negative (refunds after a withdrawal).
  */
 export interface WithdrawalSummary {
   availableCents: number; pendingCents: number; minCents: number; commissionPct: number; processingHours: number; open: WithdrawalView | null;
@@ -39,6 +39,6 @@ export interface DestinationInput {
 /**
  * Interface: WithdrawalRequestBody
  *
- * `expectedCommissionPct`: la comisión de la vista previa; si ya no es la vigente el backend responde 409 `WITHDRAWAL_TERMS_CHANGED`.
+ * `expectedCommissionPct`: the preview's commission; if it is no longer the current one the backend answers 409 `WITHDRAWAL_TERMS_CHANGED`.
  */
 export interface WithdrawalRequestBody { amountCents: number; expectedCommissionPct: number; method: WithdrawalMethod; destination: DestinationInput }

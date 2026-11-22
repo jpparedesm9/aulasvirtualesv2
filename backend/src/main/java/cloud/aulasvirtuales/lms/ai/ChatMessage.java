@@ -3,8 +3,8 @@ package cloud.aulasvirtuales.lms.ai;
 /**
  * Class: ChatMessage
  *
- * Un mensaje del chat. {@code stable} = parte fija del prompt (system, instrucciones) que el proveedor puede cachear como prefijo;
- * los estables deben ir primero.
+ * A chat message. {@code stable} = fixed part of the prompt (system, instructions) that the provider can cache as a prefix;
+ * stable ones must come first.
  */
 public record ChatMessage(Role role, String content, boolean stable) {
 

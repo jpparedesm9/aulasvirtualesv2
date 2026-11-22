@@ -5,7 +5,7 @@ type T = (key: string) => string;
 /**
  * Function: periodErrorMessage
  *
- * Traduce los errores de periodos (claves de `periods.errors.*`); el resto cae en el mensaje del servidor o en `fallback`.
+ * Translates the period errors (keys of `periods.errors.*`); the rest falls back to the server's message or to `fallback`.
  */
 export function periodErrorMessage(e: unknown, t: T, fallback: string): string {
   if (!isApiError(e)) return fallback;

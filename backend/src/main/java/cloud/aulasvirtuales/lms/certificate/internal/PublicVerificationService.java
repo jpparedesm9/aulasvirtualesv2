@@ -21,27 +21,27 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: PublicVerificationService
  *
- * Verificación pública de un certificado (spec frente C §7): sin sesión, en la institución del host (también suspendida, §10). Lo que
- * se muestra sale de la foto; la cédula, solo si la plantilla la imprimió y enmascarada; nunca el motivo de revocación. Un código que no
- * existe y uno de otra institución son lo mismo: vacío.
+ * Public verification of a certificate (spec front C §7): no session, in the host's institution (also when suspended, §10). What is
+ * shown comes from the snapshot; the national ID (cédula), only if the template printed it and masked; never the revocation reason. A
+ * code that does not exist and one from another institution are the same thing: empty.
  */
 @Service
 public class PublicVerificationService {
 
-    /** La institución que emitió, con su logo actual (nulo si no tiene). */
+    /** The institution that issued it, with its current logo (null if it has none). */
     public record Institution(String name, String logoUrl) { }
 
     /**
-     * Lo que ve quien verifica. {@code status}: {@code VALID} o {@code REVOKED}; {@code nationalIdMasked}: {@code "•••••• 5678"} o nulo;
-     * {@code hours}, {@code start} y {@code end}: nulos si la plantilla no los imprimió; {@code revokedAt}: nulo si está vigente.
-     * {@code issuedOn} y {@code revokedOn}: esos instantes como día en la zona de la plataforma ({@code app.certificate.zone}), el impreso en el PDF.
+     * What the verifier sees. {@code status}: {@code VALID} or {@code REVOKED}; {@code nationalIdMasked}: {@code "•••••• 5678"} or null;
+     * {@code hours}, {@code start} and {@code end}: null if the template did not print them; {@code revokedAt}: null if it is still valid.
+     * {@code issuedOn} and {@code revokedOn}: those instants as a day in the platform's zone ({@code app.certificate.zone}), the one printed on the PDF.
      */
     public record Verification(String status, CertificateType type, String participantName, String nationalIdMasked, String courseName,
                                BigDecimal hours, LocalDate start, LocalDate end, Instant issuedAt, LocalDate issuedOn, Instant revokedAt, LocalDate revokedOn, String code,
                                Institution institution) { }
 
     static final String MASK = "••••••";
-    /** Más de esto no puede ser un código (12 caracteres con separadores y espacios de sobra): ni se normaliza. */
+    /** Anything longer than this cannot be a code (12 characters, with plenty of room for separators and spaces): it is not even normalised. */
     private static final int MAX_TYPED = 64;
     private static final int CODE_LENGTH = 12;
 
@@ -59,7 +59,7 @@ public class PublicVerificationService {
         this.assets = assets;
     }
 
-    /** El certificado con ese código en la institución actual, como lo ve quien verifica; vacío si no existe en ella. */
+    /** The certificate with that code in the current institution, as the verifier sees it; empty if it does not exist there. */
     @Transactional(readOnly = true)
     public Optional<Verification> verify(String typed) {
         return find(typed).map(c -> {
@@ -72,14 +72,14 @@ public class PublicVerificationService {
 
     private LocalDate day(Instant at) { return at == null ? null : LocalDate.ofInstant(at, zone); }
 
-    /** El PDF de un certificado vigente con ese código en la institución actual; vacío si no existe, está revocado o no tiene PDF. */
+    /** The PDF of a valid certificate with that code in the current institution; empty if it does not exist, is revoked or has no PDF. */
     @Transactional(readOnly = true)
     public Optional<Pdf> validPdf(String typed) {
         return find(typed).filter(c -> "VALID".equals(c.status()) && c.pdfAssetId() != null)
                 .map(c -> new Pdf(c.code(), read(c.pdfAssetId())));
     }
 
-    /** Los bytes del PDF y el código con el que se nombra el archivo. */
+    /** The PDF bytes and the code the file is named with. */
     public record Pdf(String code, byte[] content) { }
 
     private Optional<Verified> find(String typed) {
@@ -89,8 +89,8 @@ public class PublicVerificationService {
     }
 
     /**
-     * Lo escrito llevado al formato guardado ({@code XXXX-XXXX-XXXX}), para buscar por el índice único: normalizado como en la lista de
-     * la institución ({@link CodeGenerator#normalize}); vacío si no puede ser un código (largo distinto o letras fuera del alfabeto).
+     * What was typed brought to the stored format ({@code XXXX-XXXX-XXXX}), to search by the unique index: normalised as in the
+     * institution's list ({@link CodeGenerator#normalize}); empty if it cannot be a code (different length or letters outside the alphabet).
      */
     static Optional<String> canonical(String typed) {
         if (typed == null || typed.length() > MAX_TYPED) return Optional.empty();
@@ -99,7 +99,7 @@ public class PublicVerificationService {
         return Optional.of(n.substring(0, 4) + "-" + n.substring(4, 8) + "-" + n.substring(8));
     }
 
-    /** Solo los 4 últimos caracteres; una cédula de 4 o menos no deja ver ninguno. Nula o en blanco ⇒ nulo. */
+    /** Only the last 4 characters; a national ID of 4 or fewer shows none. Null or blank ⇒ null. */
     static String mask(String nationalId) {
         if (nationalId == null || nationalId.isBlank()) return null;
         String id = nationalId.strip();

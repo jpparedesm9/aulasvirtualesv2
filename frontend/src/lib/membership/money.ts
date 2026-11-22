@@ -1,20 +1,20 @@
 /**
  * File: membership/money.ts
  *
- * Lectura y escritura del precio de la membresía en el campo de la oferta.
+ * Reading and writing the membership price in the offer field.
  */
 const USD = /^(\d{1,4})(?:[.,](\d{1,2}))?$/;
 /**
  * Constant: MAX_PRICE_CENTS
  *
- * Tope de la membresía: 100000 centavos (spec B §3).
+ * Membership cap: 100000 cents (spec B §3).
  */
 export const MAX_PRICE_CENTS = 100_000;
 
 /**
  * Function: parseUsdToCents
  *
- * «15», «15.5» o «15,50» → centavos; `null` si no es un importe válido entre 0 y 1000 USD. Sin coma flotante.
+ * «15», «15.5» or «15,50» → cents; `null` if it is not a valid amount between 0 and 1000 USD. No floating point.
  */
 export function parseUsdToCents(input: string): number | null {
   const m = USD.exec(input.trim());
@@ -26,7 +26,7 @@ export function parseUsdToCents(input: string): number | null {
 /**
  * Function: centsToInput
  *
- * Centavos → texto del campo de precio («15.00»).
+ * Cents → text of the price field («15.00»).
  */
 export function centsToInput(cents: number): string {
   return `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;

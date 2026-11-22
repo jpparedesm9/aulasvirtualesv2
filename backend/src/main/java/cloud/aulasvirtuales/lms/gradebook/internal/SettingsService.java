@@ -23,16 +23,16 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: SettingsService
  *
- * Escala y nota mínima de un curso sobre el esquema de la institución (spec frente E §4: «un curso puede cambiar escala y nota mínima
- * si la institución lo permite»). El ajuste vive en la raíz del libro; nulo = hereda. {@link #effectiveScheme} es lo que debe usar quien
- * muestre notas de un curso.
+ * Scale and minimum passing grade of a course on top of the institution's scheme (spec front E §4: "a course can change scale and
+ * minimum grade if the institution allows it"). The setting lives at the root of the gradebook; null = inherit.
+ * {@link #effectiveScheme} is what anyone showing the grades of a course must use.
  */
 @Service
 public class SettingsService {
 
     /**
-     * {@code scale} y {@code passing}: el ajuste del curso (nulo = hereda); {@code effective*}: lo que rige; {@code institution*}: lo que se
-     * hereda (para mostrarlo junto al ajuste, aunque el curso tenga uno propio); {@code version}: la de la raíz.
+     * {@code scale} and {@code passing}: the course setting (null = inherit); {@code effective*}: what applies; {@code institution*}: what
+     * is inherited (to show it next to the setting, even if the course has its own); {@code version}: the root's.
      */
     public record SettingsView(Integer scale, BigDecimal passing, int effectiveScale, BigDecimal effectivePassing, int institutionScale,
                                BigDecimal institutionPassing, boolean courseMayOverride, long version) { }
@@ -54,16 +54,17 @@ public class SettingsService {
     }
 
     /**
-     * Esquema que rige en el curso: el de la institución con la escala y la nota mínima del curso encima (si la institución sigue
-     * permitiéndolo). Con otra escala las equivalencias cualitativas de la institución no valen y se quitan; sin nota mínima propia, rige
-     * la de la institución en su escala o la de por defecto de la nueva escala. No escribe y no exige usuario.
+     * Scheme that applies in the course: the institution's with the course's scale and minimum passing grade on top (if the
+     * institution still allows it). With a different scale the institution's qualitative equivalences do not hold and are removed;
+     * without its own minimum grade, the institution's applies in its scale, or the default of the new scale. It does not write and does
+     * not require a user.
      */
     @Transactional(readOnly = true)
     public GradingScheme effectiveScheme(UUID courseId) {
         return combine(schemes.current(), store.rootSettings(courseId));
     }
 
-    /** {@link #effectiveScheme} de varios cursos: el esquema de la institución y las raíces se leen una vez. */
+    /** {@link #effectiveScheme} for several courses: the institution's scheme and the roots are read once. */
     @Transactional(readOnly = true)
     public Map<UUID, GradingScheme> effectiveSchemes(Collection<UUID> courseIds) {
         GradingScheme institution = schemes.current();
@@ -85,7 +86,7 @@ public class SettingsService {
         return view(schemes.current(), store.rootSettings(courseId));
     }
 
-    /** Permiso (403), periodo cerrado (409), institución que no deja cambiarlo (409), versión (409) y valores (422). */
+    /** Permission (403), closed term (409), institution that does not allow changing it (409), version (409) and values (422). */
     @Transactional
     public SettingsView update(UUID courseId, SettingsInput in) {
         StructureService.Model m = structure.begin(courseId);
@@ -105,10 +106,11 @@ public class SettingsService {
     }
 
     /**
-     * Una nota mínima propia por encima de la escala que rige no se aplica: se ignora y rige la que tocaría sin ella (la de la institución
-     * en su escala, o la de por defecto de la escala del curso). Pasa cuando el curso cambió solo la nota mínima y la institución bajó
-     * después su escala (de 100 a 10 con 60 guardado): nadie alcanzaría nunca la nota. No se recorta a la escala porque «10 sobre 10» no
-     * es lo que nadie eligió; el ajuste guardado se sigue mostrando ({@code SettingsView.passing}) para que el docente lo corrija.
+     * A course's own minimum grade above the scale in force does not apply: it is ignored and the one that would apply without it takes
+     * over (the institution's in its scale, or the default of the course's scale). It happens when the course changed only the minimum
+     * grade and the institution later lowered its scale (from 100 to 10 with 60 stored): nobody would ever reach the grade. It is not
+     * clamped to the scale because "10 out of 10" is not what anyone chose; the stored setting is still shown
+     * ({@code SettingsView.passing}) so the teacher can fix it.
      */
     private static GradingScheme combine(GradingScheme institution, RootSettings own) {
         if (own == null || !institution.courseMayOverride() || (own.scale() == null && own.passing() == null)) return institution;

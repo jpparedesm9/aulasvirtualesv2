@@ -7,14 +7,14 @@ import java.util.UUID;
 /**
  * Interface: DeadlineSource
  *
- * Lo implementan los módulos con fechas límite (tareas, actividades del foro) aplicando su visibilidad al usuario actual.
+ * Implemented by the modules with deadlines (assignments, forum activities), applying their visibility to the current user.
  */
 public interface DeadlineSource {
 
     /**
      * Function: upcoming
      *
-     * Fechas límite del curso entre {@code from} y {@code to} que el usuario actual puede ver.
+     * Course deadlines between {@code from} and {@code to} that the current user can see.
      */
     List<Deadline> upcoming(UUID courseId, Instant from, Instant to);
 }

@@ -5,27 +5,27 @@ import java.util.regex.Pattern;
 /**
  * Class: NotificationType
  *
- * Tipo de aviso que un módulo productor registra mediante {@link NotificationTypes}.
+ * Notice type that a producer module registers through {@link NotificationTypes}.
  *
  * Parameters:
  *
- *    code        - Identificador estable en minúsculas ({@code ^[a-z][a-z0-9_.-]{0,63}$}), p. ej. {@code forum.reply}; también
- *                  prefija las claves de texto.
- *    defaultMode - Modo cuando el destinatario no tiene preferencias.
- *    mandatory   - Si es obligatorio, las preferencias no lo pueden silenciar.
- *    deliverToSuspended - Si es verdadero, el aviso también llega a cuentas SUSPENDED (p. ej. «tu cuenta se suspendió»); nunca a las
- *                  PENDING. Por defecto es falso: solo las cuentas ACTIVE reciben avisos.
+ *    code        - Stable lowercase identifier ({@code ^[a-z][a-z0-9_.-]{0,63}$}), e.g. {@code forum.reply}; it also
+ *                  prefixes the text keys.
+ *    defaultMode - Mode when the recipient has no preferences.
+ *    mandatory   - If mandatory, preferences cannot silence it.
+ *    deliverToSuspended - If true, the notice also reaches SUSPENDED accounts (e.g. «your account was suspended»); never PENDING
+ *                  ones. Defaults to false: only ACTIVE accounts receive notices.
  *
  * Throws:
  *
- *    IllegalArgumentException si el código no cumple el patrón, falta el modo, o un tipo obligatorio tiene modo {@code NONE}.
+ *    IllegalArgumentException if the code does not match the pattern, the mode is missing, or a mandatory type has mode {@code NONE}.
  */
 public record NotificationType(String code, NotificationMode defaultMode, boolean mandatory, boolean deliverToSuspended) {
 
     /**
      * Function: NotificationType
      *
-     * Tipo normal: solo lo reciben las cuentas activas.
+     * Normal type: only active accounts receive it.
      */
     public NotificationType(String code, NotificationMode defaultMode, boolean mandatory) {
         this(code, defaultMode, mandatory, false);

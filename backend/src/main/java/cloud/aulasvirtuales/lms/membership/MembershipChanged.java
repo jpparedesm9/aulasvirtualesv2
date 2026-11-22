@@ -5,7 +5,7 @@ import java.util.UUID;
 /**
  * Class: MembershipChanged
  *
- * La membresía de {@code userId} en {@code tenantId} empezó o terminó. Se publica SIEMPRE después del commit (los oyentes leen
- * en una transacción nueva lo ya confirmado) y fuera de cualquier contexto de institución.
+ * The membership of {@code userId} in {@code tenantId} started or ended. It is ALWAYS published after the commit (listeners read what is
+ * already committed in a new transaction) and outside any institution context.
  */
 public record MembershipChanged(UUID tenantId, UUID userId) { }

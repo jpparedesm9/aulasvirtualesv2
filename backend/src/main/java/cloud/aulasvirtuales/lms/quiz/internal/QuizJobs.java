@@ -27,25 +27,25 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: QuizJobs
  *
- * Trabajos periódicos de los cuestionarios sobre la institución del contexto (spec §7 y §9). Cada intento, cuestionario o imagen va en
- * su propia transacción: el fallo de uno no impide los demás y reintentar es seguro.
+ * Periodic quiz jobs over the institution in the context (spec §7 and §9). Each attempt, quiz or image runs in its own transaction:
+ * the failure of one does not prevent the others and retrying is safe.
  *
- * Las tareas automáticas saltan los cursos de solo lectura, con una excepción (spec §7): el envío de intentos, que envía los vencidos
- * de todos los cursos y todos los que siguen en curso en un curso de solo lectura, con lo guardado. No cambia nada que el estudiante no
- * hubiera guardado ya y evita intentos abiertos para siempre.
+ * The automatic tasks skip read-only courses, with one exception (spec §7): attempt submission, which submits the overdue attempts
+ * of all courses and every attempt still in progress in a read-only course, with what was saved. It changes nothing the student had
+ * not already saved and avoids attempts left open forever.
  */
 @Component
 class QuizJobs {
 
     private static final Logger log = LoggerFactory.getLogger(QuizJobs.class);
 
-    /** Antelación del recordatorio de cierre. */
+    /** Lead time of the closing reminder. */
     static final Duration REMINDER_LEAD = Duration.ofHours(24);
-    /** Las vistas previas del personal se borran pasado este tiempo desde que empezaron. */
+    /** Staff previews are deleted once this time has passed since they started. */
     static final Duration PREVIEW_AGE = Duration.ofHours(24);
-    /** Intentos que el envío automático manda como mucho en una pasada. */
+    /** Maximum number of attempts the automatic submission sends in one pass. */
     static final int SUBMIT_BATCH = 500;
-    /** Una imagen completada que ninguna pregunta ni foto de intento usa pasado este tiempo se considera abandonada (como las tareas). */
+    /** A completed image that no question or attempt photo uses after this time is considered abandoned (like assignments). */
     static final Duration ORPHAN_IMAGE_AGE = Duration.ofHours(24);
 
     private final AttemptStore attempts;
@@ -79,8 +79,8 @@ class QuizJobs {
     }
 
     /**
-     * Una pasada a la hora {@code now} ({@code app.quiz.tick}): envíos automáticos, recordatorios y limpiezas cortas. Idempotente. Cada
-     * paso por separado: si la consulta de uno falla, los demás siguen en esta misma pasada.
+     * One pass at time {@code now} ({@code app.quiz.tick}): automatic submissions, reminders and short cleanups. Idempotent. Each
+     * step runs separately: if the query of one fails, the others continue in this same pass.
      */
     void tick(Instant now) {
         step("envío automático", () -> submitDue(now));
@@ -100,15 +100,15 @@ class QuizJobs {
         try {
             work.run();
         } catch (RuntimeException e) {
-            // solo la clase de la excepción: nunca el mensaje ni datos de personas
+            // only the exception class: never the message or personal data
             log.warn("Trabajo de cuestionarios fallido ({}): {}", what, e.getClass().getName());
         }
     }
 
     /**
-     * Los vencidos de todos los cursos y los en curso de los cursos de solo lectura, cada uno en su transacción: como mucho
-     * {@link #SUBMIT_BATCH} por pasada (los de hora límite más antigua primero); el resto, en la siguiente. Se envían con su hora límite,
-     * así que esperar una pasada no cambia nada para la persona.
+     * The overdue attempts of all courses and those in progress in read-only courses, each in its own transaction: at most
+     * {@link #SUBMIT_BATCH} per pass (oldest deadline first); the rest in the next one. They are submitted with their deadline time,
+     * so waiting a pass changes nothing for the person.
      */
     private void submitDue(Instant now) {
         Set<UUID> due = tx.execute(st -> {
@@ -121,13 +121,13 @@ class QuizJobs {
             try {
                 attemptService.submitBySystem(id, now);
             } catch (RuntimeException e) {
-                // solo la clase de la excepción: nunca el mensaje ni datos de personas
+                // only the exception class: never the message or personal data
                 log.warn("Envío automático de intento fallido (intento {}): {}", id, e.getClass().getName());
             }
         }
     }
 
-    /** El recordatorio de cierre; un curso de solo lectura se salta sin reclamar (sale si el periodo se reabre antes del cierre). */
+    /** The closing reminder; a read-only course is skipped without claiming (it goes out if the period reopens before the close). */
     private void remind(Instant now) {
         List<Config> candidates = tx.execute(st -> {
             List<Config> due = quizzes.reminderCandidates(now, REMINDER_LEAD);
@@ -144,16 +144,16 @@ class QuizJobs {
     }
 
     /**
-     * Dentro de la transacción del cuestionario: sin publicar (visible para los estudiantes en {@code now}) no se avisa ni se marca; si
-     * no, se reclama la marca y se avisa a los estudiantes matriculados vigentes sin intentos enviados cuyo cierre es el general o, con
-     * una excepción, cae también en la ventana del recordatorio: a quien su excepción le da más tiempo (o ya le cerró) no se le avisa de
-     * un cierre que no es el suyo. Si algo falla después, la transacción deshace también la marca.
+     * Inside the quiz transaction: if it is not published (visible to students at {@code now}) nobody is notified or marked; otherwise
+     * the mark is claimed and the notification goes to currently enrolled students with no submitted attempts whose close is the general
+     * one or, with an override, also falls in the reminder window: whoever's override gives more time (or has already closed) is not
+     * notified of a close that is not theirs. If something fails afterwards, the transaction also rolls back the mark.
      */
     private void remind(Config c, Instant now) {
         Optional<ActivityItemView> item = materials.liveActivityItem(c.courseId(), c.itemId(), now, ItemKind.QUIZ);
         if (item.isEmpty() || !quizzes.claimReminder(c.itemId(), now, REMINDER_LEAD)) return;
         Set<UUID> submitted = attempts.submitterIds(c.itemId());
-        Set<UUID> remindedByOverride = quizzes.overrideRemindedUsers(c.itemId());   // ya avisados al cierre de su excepción
+        Set<UUID> remindedByOverride = quizzes.overrideRemindedUsers(c.itemId());   // already notified at the close of their override
         Map<UUID, Instant> ownClose = new HashMap<>();
         for (QuizStore.OverrideRow o : quizzes.overrides(c.itemId())) if (o.closeAt() != null) ownClose.put(o.userId(), o.closeAt());
         Instant limit = now.plus(REMINDER_LEAD);
@@ -166,13 +166,13 @@ class QuizJobs {
                 })
                 .toList();
         notifier.reminder(c.courseId(), c.itemId(), item.get().title(), recipients);
-        // quien recibe este aviso por su cierre propio dentro de la ventana no recibe otro a la misma hora
+        // whoever receives this notice for their own close inside the window does not receive another at the same time
         quizzes.markOverrideRemindersSent(c.itemId(), recipients.stream().filter(ownClose::containsKey).toList(), now);
     }
 
     /**
-     * El recordatorio al cierre propio de cada excepción (cierre dentro de {@link #REMINDER_LEAD}, sin aviso): el mismo aviso, una vez,
-     * a esa persona si sigue matriculada y no tiene un intento enviado. Un curso de solo lectura se salta sin reclamar.
+     * The reminder at each override's own close (close within {@link #REMINDER_LEAD}, not yet notified): the same notice, once, to that
+     * person if still enrolled and without a submitted attempt. A read-only course is skipped without claiming.
      */
     private void remindOverrides(Instant now) {
         List<QuizStore.OverrideReminder> candidates = tx.execute(st -> {
@@ -189,7 +189,7 @@ class QuizJobs {
         }
     }
 
-    /** Sin publicar no se avisa ni se marca; si no, se reclama la marca de la excepción y se avisa, o se deja marcada si ya no corresponde. */
+    /** If not published, nobody is notified or marked; otherwise the override's mark is claimed and the notice sent, or it is left marked if it no longer applies. */
     private void remindOverride(QuizStore.OverrideReminder c, Instant now) {
         Optional<ActivityItemView> item = materials.liveActivityItem(c.courseId(), c.itemId(), now, ItemKind.QUIZ);
         if (item.isEmpty() || !quizzes.claimOverrideReminder(c.itemId(), c.userId(), now, REMINDER_LEAD)) return;
@@ -198,11 +198,11 @@ class QuizJobs {
     }
 
     /**
-     * El barrido diario ({@code app.quiz.cleanup-delay}): borra las imágenes {@code QUIZ_IMAGE} READY completadas hace más de
-     * {@link #ORPHAN_IMAGE_AGE} que no usa ninguna pregunta ni ninguna foto de intento (subidas que nunca llegaron a una pregunta, o que
-     * solo guardaban vistas previas ya borradas), y devuelve cuántas. Cada una se vuelve a comprobar y se borra en su transacción
-     * ({@link QuestionImages#deleteUnreferenced}). Una pregunta que la adjuntara justo entonces (más de 24 h después de subirla) se
-     * quedaría con una imagen que ya no existe, que la vista omite.
+     * The daily sweep ({@code app.quiz.cleanup-delay}): deletes the READY {@code QUIZ_IMAGE} images completed more than
+     * {@link #ORPHAN_IMAGE_AGE} ago that no question or attempt photo uses (uploads that never reached a question, or that
+     * only held previews already deleted), and returns how many. Each one is re-checked and deleted in its own transaction
+     * ({@link QuestionImages#deleteUnreferenced}). A question that attached it right then (more than 24 h after uploading it) would
+     * be left with an image that no longer exists, which the view omits.
      */
     int cleanupImages(Instant now) {
         List<UUID> candidates = tx.execute(st -> {

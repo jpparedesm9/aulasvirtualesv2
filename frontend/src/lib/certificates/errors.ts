@@ -5,7 +5,7 @@ type T = (key: string) => string;
 /**
  * Function: certificateErrorMessage
  *
- * Traduce los errores del certificado (claves de `certificates.errors.*`); el resto cae en el mensaje del servidor o en `fallback`.
+ * Translates the certificate errors (keys of `certificates.errors.*`); the rest falls back to the server's message or to `fallback`.
  */
 export function certificateErrorMessage(e: unknown, t: T, fallback: string): string {
   if (!isApiError(e)) return fallback;

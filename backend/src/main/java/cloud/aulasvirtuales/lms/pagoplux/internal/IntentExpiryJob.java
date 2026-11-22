@@ -10,12 +10,12 @@ import org.springframework.stereotype.Component;
 /**
  * Class: IntentExpiryJob
  *
- * Tarea programada de PagoPlux (spec §4.5): caduca los pedidos {@code PENDING} sin aviso pasado su plazo y reintenta las liquidaciones a
- * medias ({@link SettlementService#retryStuck}). Una sola réplica a la vez, con el candado de sesión {@code pagoplux:expire}; si otra lo
- * tiene, no hace nada. Como {@code BillingReconciler}, el bean existe siempre y el {@code @Scheduled} solo corre con
- * {@code app.scheduling.enabled} (que condiciona {@code SchedulingConfig}); las pruebas llaman a {@link #run()}. No es transaccional: cada
- * paso usa las transacciones cortas del almacén y la liquidación abre las suyas. El fallo de un paso se registra (solo la clase) y no
- * impide el otro.
+ * PagoPlux scheduled task (spec §4.5): expires {@code PENDING} orders without a notice past their deadline and retries half-done
+ * settlements ({@link SettlementService#retryStuck}). One replica at a time, with the session lock {@code pagoplux:expire}; if another
+ * holds it, it does nothing. Like {@code BillingReconciler}, the bean always exists and the {@code @Scheduled} only runs with
+ * {@code app.scheduling.enabled} (which conditions {@code SchedulingConfig}); tests call {@link #run()}. It is not transactional: each step
+ * uses the store's short transactions and the settlement opens its own. The failure of one step is logged (class only) and does not prevent
+ * the other.
  */
 @Component
 public class IntentExpiryJob {
@@ -36,8 +36,8 @@ public class IntentExpiryJob {
     /**
      * Function: run
      *
-     * Una pasada: caduca los pedidos vencidos y reintenta las liquidaciones a medias. Corre cada {@code app.pagoplux.expiry-delay}
-     * (por omisión 5 minutos) y no hace nada si otra réplica tiene el candado.
+     * One pass: expires the overdue orders and retries half-done settlements. It runs every {@code app.pagoplux.expiry-delay} (5 minutes by
+     * default) and does nothing if another replica holds the lock.
      */
     @Scheduled(fixedDelayString = "${app.pagoplux.expiry-delay:PT5M}")
     public void run() {

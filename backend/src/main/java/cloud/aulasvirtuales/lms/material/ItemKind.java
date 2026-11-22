@@ -3,8 +3,8 @@ package cloud.aulasvirtuales.lms.material;
 /**
  * Enum: ItemKind
  *
- * Tipo de ítem de sección. PAGE se crea a partir de la fase 3; VIDEO es YouTube en la fase 1 y también Bunny en la fase 2. FORUM,
- * ASSIGNMENT, QUIZ y SCORM son actividades de sus módulos.
+ * Section item type. PAGE is created from phase 3; VIDEO is YouTube in phase 1 and also Bunny in phase 2. FORUM,
+ * ASSIGNMENT, QUIZ and SCORM are activities of their own modules.
  */
 public enum ItemKind {
     PAGE, FILE, LINK, VIDEO, FORUM, ASSIGNMENT, QUIZ, SCORM;
@@ -12,14 +12,14 @@ public enum ItemKind {
     /**
      * Function: isActivity
      *
-     * Actividad: sin página, archivo, enlace ni vídeo; su contenido vive en otro módulo.
+     * Activity: no page, file, link or video; its content lives in another module.
      */
     public boolean isActivity() { return this == FORUM || this == ASSIGNMENT || this == QUIZ || this == SCORM; }
 
     /**
      * Function: isGradable
      *
-     * Actividad con nota en el calificador (su módulo implementa {@code grading.ActivityGradeSource}).
+     * Activity with a grade in the grader (its module implements {@code grading.ActivityGradeSource}).
      */
     public boolean isGradable() { return this == ASSIGNMENT || this == QUIZ || this == SCORM; }
 }

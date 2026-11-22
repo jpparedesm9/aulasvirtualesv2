@@ -3,21 +3,21 @@ import type { QuizResponse } from './types';
 /**
  * File: quiz/browser-storage.ts
  *
- * Lo que el autoguardado de los cuestionarios deja en el navegador (`quiz:<attemptId>:<position>`, ver `autosave.ts`) y cómo se borra.
- * Módulo aparte y sin dependencias: lo importan el cierre de sesión de los shells (todas las rutas) sin arrastrar el autoguardado.
+ * What the quiz autosave leaves in the browser (`quiz:<attemptId>:<position>`, see `autosave.ts`) and how it is deleted.
+ * Separate module with no dependencies: the shells' logout (all routes) imports it without dragging in the autosave.
  */
 
 /**
  * Type: EnumerableStorage
  *
- * Lo que hace falta para recorrer todas las claves (`localStorage`).
+ * What is needed to walk all the keys (`localStorage`).
  */
 export type EnumerableStorage = Pick<Storage, 'getItem' | 'removeItem' | 'key' | 'length'>;
 
 /**
  * Constant: QUIZ_STORAGE_MAX_AGE_MS
  *
- * Lo que una respuesta sin confirmar puede quedarse en el navegador (24 h).
+ * How long an unconfirmed answer may stay in the browser (24 h).
  */
 export const QUIZ_STORAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PREFIX = 'quiz:';
@@ -25,7 +25,7 @@ const PREFIX = 'quiz:';
 /**
  * Function: freshEntry
  *
- * Una entrada guardada: válida y escrita hace menos de `QUIZ_STORAGE_MAX_AGE_MS` (las sin hora, de antes de este cambio, cuentan como viejas; una hora más de 24 h en el futuro tampoco vale).
+ * A stored entry: valid and written less than `QUIZ_STORAGE_MAX_AGE_MS` ago (those without a time, from before this change, count as old; a time more than 24 h in the future is not valid either).
  */
 export function freshEntry(raw: string | null, now: number): { response: QuizResponse | null; seq?: number } | null {
   let saved: { response?: QuizResponse | null; seq?: number; at?: unknown } | null;
@@ -38,7 +38,7 @@ export function freshEntry(raw: string | null, now: number): { response: QuizRes
 /**
  * Function: keysWith
  *
- * Las claves que empiezan por `prefix` (se copian antes de borrar: borrar cambia los índices).
+ * The keys that start with `prefix` (they are copied before deleting: deleting changes the indexes).
  */
 function keysWith(storage: EnumerableStorage, prefix: string): string[] {
   const out: string[] = [];
@@ -59,7 +59,7 @@ function removeAll(storage: EnumerableStorage | null | undefined, prefix: string
 /**
  * Function: clearAttemptStorage
  *
- * Borra lo que quedó en el navegador de un intento (p. ej. al verlo ya enviado).
+ * Deletes what was left in the browser for an attempt (e.g. on seeing it already submitted).
  */
 export function clearAttemptStorage(storage: EnumerableStorage | null | undefined, attemptId: string) {
   removeAll(storage, `${PREFIX}${attemptId}:`);
@@ -68,7 +68,7 @@ export function clearAttemptStorage(storage: EnumerableStorage | null | undefine
 /**
  * Function: clearAllQuizStorage
  *
- * Borra las respuestas sin confirmar de todos los intentos (al cerrar sesión).
+ * Deletes the unconfirmed answers of all attempts (on logout).
  */
 export function clearAllQuizStorage(storage: EnumerableStorage | null | undefined) {
   removeAll(storage, PREFIX);
@@ -77,7 +77,7 @@ export function clearAllQuizStorage(storage: EnumerableStorage | null | undefine
 /**
  * Function: hasPendingQuizAnswers
  *
- * Si quedan respuestas sin confirmar recientes (de menos de 24 h) en el navegador: el cierre de sesión las borraría.
+ * Whether recent unconfirmed answers (less than 24 h old) remain in the browser: logging out would delete them.
  */
 export function hasPendingQuizAnswers(storage: EnumerableStorage | null | undefined, now: number = Date.now()): boolean {
   if (!storage) return false;
@@ -91,7 +91,7 @@ export function hasPendingQuizAnswers(storage: EnumerableStorage | null | undefi
 /**
  * Function: pruneQuizStorage
  *
- * Borra las entradas de más de 24 h (o ilegibles, o sin hora) de todos los intentos.
+ * Deletes the entries older than 24 h (or unreadable, or without a time) of all attempts.
  */
 export function pruneQuizStorage(storage: EnumerableStorage | null | undefined, now: number = Date.now()) {
   removeAll(storage, PREFIX, (k) => freshEntry(storage!.getItem(k), now) != null);
@@ -100,7 +100,7 @@ export function pruneQuizStorage(storage: EnumerableStorage | null | undefined, 
 /**
  * Function: browserStorage
  *
- * `localStorage` si existe y se puede usar (en navegación privada puede lanzar).
+ * `localStorage` if it exists and can be used (in private browsing it may throw).
  */
 export function browserStorage(): Storage | null {
   try {

@@ -6,24 +6,24 @@ import java.util.UUID;
 /**
  * Interface: Memberships
  *
- * Quién es miembro vigente de una institución (spec B §4). Vigencia con tope duro por fechas aunque el repaso se retrase.
+ * Who is a current member of an institution (spec B §4). Validity with a hard date cap even if the sweep is delayed.
  */
 public interface Memberships {
     /**
      * Function: isActiveMember
      *
-     * Si el usuario tiene una membresía vigente en la institución.
+     * Whether the user has a current membership in the institution.
      *
      * Parameters:
      *
-     *    tenantId - Institución.
-     *    userId   - Usuario consultado.
+     *    tenantId - Institution.
+     *    userId   - User queried.
      */
     boolean isActiveMember(UUID tenantId, UUID userId);
     /**
      * Function: activeMemberIds
      *
-     * Miembros vigentes de la institución (sin repetidos).
+     * Current members of the institution (no duplicates).
      */
     List<UUID> activeMemberIds(UUID tenantId);
 }

@@ -10,7 +10,7 @@ import type {
 /**
  * Function: gradebookKey
  *
- * De aquí cuelga todo lo del libro de un curso (invalidarla vuelve a leer la cuadrícula, la estructura y las vistas previas).
+ * Everything of a course's gradebook hangs from here (invalidating it re-reads the grid, the structure and the previews).
  */
 export const gradebookKey = (courseId: string) => ['gradebook', courseId] as const;
 export const gradebookGridKey = (courseId: string, f: GridFilter) => [...gradebookKey(courseId), 'grid', f.group, f.q.trim(), f.page] as const;
@@ -18,7 +18,7 @@ export const gradebookGridKey = (courseId: string, f: GridFilter) => [...gradebo
 /**
  * Function: useGradebookGrid
  *
- * Al cambiar de página o de filtro se sigue viendo la anterior hasta que llega la nueva (sin parpadeo de la cuadrícula).
+ * When changing page or filter, the previous one stays visible until the new one arrives (no grid flicker).
  */
 export function useGradebookGrid(courseId: string, filter: GridFilter) {
   return useQuery<GridView>({ queryKey: gradebookGridKey(courseId, filter), queryFn: () => gradebookApi.grid(courseId, filter), placeholderData: keepPreviousData });
@@ -27,7 +27,7 @@ export function useGradebookGrid(courseId: string, filter: GridFilter) {
 /**
  * Function: useInvalidateGradebook
  *
- * Tras escribir una celda se vuelve a leer: cambian los totales y la versión.
+ * After writing a cell it is read again: the totals and the version change.
  */
 export function useInvalidateGradebook(courseId: string) {
   const qc = useQueryClient();
@@ -39,9 +39,9 @@ const EMPTY: GridCell = { state: 'PENDING', points: null, label: null, exemptRea
 /**
  * Function: patchCachedCell
  *
- * Pone en la cuadrícula en caché lo que devolvió una escritura (sobre todo la versión nueva), antes de que llegue la relectura: así una
- * segunda edición rápida de la misma celda no manda la versión vieja y choca con la propia escritura. `grade`: el valor escrito (manual o
- * cualitativo); `exempt`: solo la exoneración (el valor de una tarea no viene en la respuesta y lo trae la relectura).
+ * Puts into the cached grid what a write returned (mainly the new version), before the re-read arrives: this way a quick
+ * second edit of the same cell does not send the old version and clash with its own write. `grade`: the written value (manual or
+ * qualitative); `exempt`: only the exemption (a task's value does not come in the response and the re-read brings it).
  */
 export function patchCachedCell(qc: QueryClient, courseId: string, v: CellValue, kind: 'grade' | 'exempt') {
   qc.setQueriesData<GridView>({ queryKey: [...gradebookKey(courseId), 'grid'] }, (old) => {
@@ -89,9 +89,9 @@ export function useGradebookStructure(courseId: string) {
 /**
  * Function: useStructureWrite
  *
- * Una escritura de la estructura (`write` llama a `structureApi`). La respuesta es la estructura nueva: se pone en caché tal cual (con las
- * versiones nuevas, para que la siguiente escritura no choque consigo misma) y se vuelve a leer el resto del libro (cuadrícula, ajustes del
- * curso: la versión de la raíz puede haber cambiado).
+ * A structure write (`write` calls `structureApi`). The response is the new structure: it is cached as-is (with the new
+ * versions, so the next write does not clash with itself) and the rest of the gradebook is read again (grid, course
+ * settings: the root's version may have changed).
  */
 export function useStructureWrite(courseId: string) {
   const qc = useQueryClient();
@@ -113,7 +113,7 @@ export function useCourseSettings(courseId: string) {
 /**
  * Function: useSaveCourseSettings
  *
- * Guardar la escala y la nota mínima cambia la versión de la raíz: se vuelve a leer todo el libro (también la estructura).
+ * Saving the scale and the minimum grade changes the root's version: the whole gradebook is read again (also the structure).
  */
 export function useSaveCourseSettings(courseId: string) {
   const qc = useQueryClient();
@@ -142,7 +142,7 @@ export function useImportGrades(courseId: string) {
   return useMutation<ImportResult, Error, { file: Blob; apply: boolean }>({ mutationFn: ({ file, apply }) => (apply ? gradebookApi.importApply(courseId, file) : gradebookApi.importPreview(courseId, file)) });
 }
 
-/** «Mis notas» de un curso; `initial`: lo que ya leyó la página en el servidor. */
+/** «Mis notas» of a course; `initial`: what the page already read on the server. */
 export function useMyGrades(courseId: string, initial?: MyGrades) {
   return useQuery<MyGrades>({ queryKey: [...gradebookKey(courseId), 'me'], queryFn: () => myGradesApi.course(courseId), initialData: initial });
 }
@@ -153,7 +153,7 @@ export function useMyCoursesGrades() {
 
 export const gradingTemplateKey = ['grading', 'template'] as const;
 
-/** El esquema se lee en el servidor con la página; guardar devuelve el normalizado. */
+/** The schema is read on the server with the page; saving returns the normalized one. */
 export function useSaveGradingScheme() {
   return useMutation<GradingScheme, Error, GradingSchemeInput>({ mutationFn: gradingApi.saveScheme });
 }
@@ -162,7 +162,7 @@ export function useGradingTemplate({ initial, enabled = true }: { initial?: Grad
   return useQuery<GradingTemplate>({ queryKey: gradingTemplateKey, queryFn: gradingApi.template, initialData: initial, enabled });
 }
 
-/** La respuesta trae los ids asignados a los nodos nuevos: se pone en caché tal cual. */
+/** The response carries the ids assigned to the new nodes: it is cached as-is. */
 export function useSaveGradingTemplate() {
   const qc = useQueryClient();
   return useMutation<GradingTemplate, Error, GradingTemplate>({ mutationFn: gradingApi.saveTemplate, onSuccess: (saved) => qc.setQueryData(gradingTemplateKey, saved) });

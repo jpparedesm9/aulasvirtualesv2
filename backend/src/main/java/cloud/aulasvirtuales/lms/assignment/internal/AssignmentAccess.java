@@ -17,15 +17,16 @@ import org.springframework.stereotype.Component;
 /**
  * Class: AssignmentAccess
  *
- * Autorización de las tareas por curso e ítem; única fuente de la regla. Ver = poder ver el curso y que el ítem {@code ASSIGNMENT}
- * (y su sección) sea visible para quien pregunta; si no, 404 sin revelar que existe. Editar (configurar la tarea) añade {@code course:update} y
- * calificar añade {@code assignment:grade} (403 en ambos casos); entregar exige estar matriculado sin poder editar ni calificar (403).
+ * Authorization of assignments per course and item; the single source of the rule. View = being able to see the course and the
+ * {@code ASSIGNMENT} item (and its section) being visible to whoever asks; otherwise 404 without revealing that it exists. Editing
+ * (configuring the assignment) adds {@code course:update} and grading adds {@code assignment:grade} (403 in both cases); submitting
+ * requires being enrolled without being able to edit or grade (403).
  */
 @Component
 class AssignmentAccess {
 
-    /** Quién pregunta, el curso y el ítem de la tarea; {@code canEdit}: edita el material del curso (configura);
-     *  {@code canGrade}: califica las entregas. */
+    /** Who is asking, the course and the assignment item; {@code canEdit}: edits the course material (configures);
+     *  {@code canGrade}: grades the submissions. */
     record Ctx(CourseView course, UUID userId, ActivityItemView item, boolean canEdit, boolean canGrade) { }
 
     private final Courses courses;
@@ -40,7 +41,7 @@ class AssignmentAccess {
         this.permissions = permissions;
     }
 
-    /** 404 si el curso no existe o no se ve, o si el ítem no es una tarea de ESTE curso visible para quien pregunta. */
+    /** 404 if the course does not exist or is not visible, or if the item is not an assignment of THIS course visible to whoever asks. */
     Ctx requireView(UUID courseId, UUID itemId) {
         CourseView course = courses.find(courseId).orElseThrow(AssignmentAccess::notFound);
         if (!materials.canView(courseId)) throw notFound();
@@ -63,7 +64,7 @@ class AssignmentAccess {
         return ctx;
     }
 
-    /** Quien entrega: matriculado y sin permiso de editar el curso ni de calificar (docentes y administración ⇒ 403). */
+    /** Whoever submits: enrolled and without permission to edit the course or to grade (teachers and administration ⇒ 403). */
     Ctx requireSubmitter(UUID courseId, UUID itemId) {
         Ctx ctx = requireView(courseId, itemId);
         if (ctx.canEdit() || ctx.canGrade() || !enrollments.isEnrolled(ctx.userId(), courseId)) throw new DomainException(ErrorCode.FORBIDDEN);

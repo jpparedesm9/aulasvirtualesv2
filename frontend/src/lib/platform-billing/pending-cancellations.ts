@@ -3,14 +3,14 @@ import type { CancelOrigin } from '@/lib/billing/types';
 /**
  * Type: PendingCancellationKind
  *
- * Qué está pendiente de confirmar: la baja de una membresía, la de un plan o un cobro tardío.
+ * What is pending confirmation: a membership cancellation, a plan cancellation or a late charge.
  */
 export type PendingCancellationKind = 'MEMBERSHIP' | 'PLAN' | 'LATE_CHARGE';
 
 /**
  * Interface: PendingCancellation
  *
- * Fila de `GET /api/platform/billing/pending-cancellations`. `origin` es nulo en los cobros tardíos.
+ * Row of `GET /api/platform/billing/pending-cancellations`. `origin` is null on late charges.
  */
 export interface PendingCancellation {
   kind: PendingCancellationKind; tenantId: string; tenantName: string; subscriptionId: string | null; requestedAt: string; origin: CancelOrigin | null; ageHours: number;
@@ -19,6 +19,6 @@ export interface PendingCancellation {
 /**
  * Constant: PENDING_CANCELLATION_OVERDUE_HOURS
  *
- * Desde cuántas horas una baja sin confirmar se destaca en la lista.
+ * After how many hours an unconfirmed cancellation is highlighted in the list.
  */
 export const PENDING_CANCELLATION_OVERDUE_HOURS = 24;

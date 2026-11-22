@@ -27,9 +27,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /**
  * Class: TenantAdminService
  *
- * Ajustes y estado de las instituciones. Los ajustes son un mapa por secciones: el formulario genérico solo admite {@code password} y
- * {@code lockout} (objetos planos de números o booleanos); la sección {@code grading} tiene su propio endpoint y aquí solo se valida su
- * forma. Toda modificación toma bloqueo de fila sobre la institución y descarta las cachés tras el commit.
+ * Institution settings and status. The settings are a map by sections: the generic form only admits {@code password} and
+ * {@code lockout} (flat objects of numbers or booleans); the {@code grading} section has its own endpoint and here only its
+ * shape is validated. Every modification takes a row lock on the institution and discards the caches after the commit.
  */
 @Service
 @Transactional
@@ -52,23 +52,23 @@ public class TenantAdminService implements TenantSettingsSections {
     /**
      * Function: updateSettings
      *
-     * Actualiza la institución en contexto. Los parámetros nulos no se modifican. La sección {@code grading} que llegue en
-     * {@code settings} se ignora y se conserva la guardada.
+     * Updates the institution in context. Null parameters are not modified. A {@code grading} section arriving in
+     * {@code settings} is ignored and the stored one is kept.
      *
      * Parameters:
      *
-     *    name             - Nuevo nombre, o null/blanco para conservar el actual.
-     *    defaultLocale    - Idioma por defecto, o null.
-     *    supportedLocales - Idiomas admitidos (solo {@code es} y {@code en}), o null.
-     *    settings         - Mapa completo de ajustes que reemplaza al anterior, o null.
+     *    name             - New name, or null/blank to keep the current one.
+     *    defaultLocale    - Default language, or null.
+     *    supportedLocales - Supported languages (only {@code es} and {@code en}), or null.
+     *    settings         - Complete settings map that replaces the previous one, or null.
      *
      * Returns:
      *
-     *    La institución con el estado aún sin confirmar.
+     *    The institution with the not-yet-committed state.
      *
      * Throws:
      *
-     *    DomainException con {@code VALIDATION} si los idiomas o los ajustes no son válidos, o si el idioma por defecto no está entre los admitidos.
+     *    DomainException with {@code VALIDATION} if the languages or settings are not valid, or if the default language is not among the supported ones.
      */
     public TenantInfo updateSettings(String name, String defaultLocale, List<String> supportedLocales, Map<String, Object> settings) {
         Tenant t = tenants.findForUpdate(TenantContext.require()).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
@@ -85,7 +85,7 @@ public class TenantAdminService implements TenantSettingsSections {
         }
         String effectiveDefault = defaultLocale != null ? defaultLocale : t.getDefaultLocale();
         if (!effectiveSupported.contains(effectiveDefault)) throw new DomainException(ErrorCode.VALIDATION);
-        // «grading» solo se escribe por su endpoint (con sus reglas): el formulario genérico puede traer una copia vieja, así que se ignora
+        // «grading» is only written through its endpoint (with its rules): the generic form may carry an old copy, so it is ignored
         Map<String, Object> effectiveSettings = null;
         if (settings != null) {
             effectiveSettings = new HashMap<>(settings);
@@ -100,22 +100,22 @@ public class TenantAdminService implements TenantSettingsSections {
         if (effectiveSettings != null) t.setSettings(effectiveSettings);
         tenants.flush();
         resolver.evictAfterCommit(t.getId());
-        return resolver.toInfo(t);   // estado aún sin confirmar: no pasa por la caché
+        return resolver.toInfo(t);   // not-yet-committed state: it does not go through the cache
     }
 
     /**
      * Function: put
      *
-     * Reemplaza una sola sección de los ajustes, conservando las demás, y valida el conjunto resultante.
+     * Replaces a single section of the settings, keeping the others, and validates the resulting set.
      *
      * Parameters:
      *
-     *    section - Nombre de la sección.
-     *    value   - Contenido de la sección.
+     *    section - Section name.
+     *    value   - Section content.
      *
      * Throws:
      *
-     *    DomainException con {@code VALIDATION} si la sección no está permitida o su forma es inválida.
+     *    DomainException with {@code VALIDATION} if the section is not allowed or its shape is invalid.
      */
     @Override
     public void put(String section, Map<String, Object> value) {
@@ -129,8 +129,8 @@ public class TenantAdminService implements TenantSettingsSections {
     }
 
     /**
-     * Cada sección permitida es un objeto plano cuyos valores son números o booleanos; {@code grading} es la excepción: su forma
-     * (escala, mínima, permiso a los cursos y bandas con etiqueta) se comprueba aquí y las reglas de negocio las aplica el calificador.
+     * Each allowed section is a flat object whose values are numbers or booleans; {@code grading} is the exception: its shape
+     * (scale, minimum, permission for courses and labeled bands) is checked here and the business rules are applied by the grader.
      */
     private static void validateSettings(Map<String, Object> settings) {
         for (Map.Entry<String, Object> section : settings.entrySet()) {
@@ -169,11 +169,11 @@ public class TenantAdminService implements TenantSettingsSections {
      *
      * Parameters:
      *
-     *    pageable - Página pedida.
+     *    pageable - Requested page.
      *
      * Returns:
      *
-     *    Las instituciones de todos los estados, para la administración de la plataforma.
+     *    The institutions of all states, for the platform administration.
      */
     @Transactional(readOnly = true)
     public Page<TenantInfo> listAll(Pageable pageable) {
@@ -183,21 +183,21 @@ public class TenantAdminService implements TenantSettingsSections {
     /**
      * Function: setStatus
      *
-     * Cambia el estado de la institución. Si cambia de verdad, publica {@link TenantStatusChanged} tras el commit (suspender corta sus
-     * cobros: los oyentes son de cobros y membresías, que tenancy no conoce).
+     * Changes the institution's status. If it really changes, it publishes {@link TenantStatusChanged} after the commit (suspending cuts its
+     * charges: the listeners belong to payments and memberships, which tenancy does not know).
      *
      * Parameters:
      *
-     *    tenantId - Institución.
-     *    status   - Estado nuevo.
+     *    tenantId - Institution.
+     *    status   - New status.
      *
      * Returns:
      *
-     *    La institución actualizada.
+     *    The updated institution.
      *
      * Throws:
      *
-     *    DomainException con {@code NOT_FOUND} si no existe.
+     *    DomainException with {@code NOT_FOUND} if it does not exist.
      */
     public TenantInfo setStatus(UUID tenantId, TenantStatus status) {
         Tenant t = tenants.findById(tenantId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -209,7 +209,7 @@ public class TenantAdminService implements TenantSettingsSections {
         return resolver.toInfo(t);
     }
 
-    /** Tras el commit de quien llama (los oyentes leen lo confirmado); sin transacción activa, al instante. */
+    /** After the caller's commit (listeners read what was committed); with no active transaction, immediately. */
     private void publishAfterCommit(TenantStatusChanged event) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             events.publishEvent(event);

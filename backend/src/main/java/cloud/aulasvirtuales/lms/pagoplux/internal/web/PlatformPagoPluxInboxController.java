@@ -53,20 +53,20 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Class: PlatformPagoPluxInboxController
  *
- * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos sin casar (con sus pedidos candidatos), pedidos en {@code REVIEW}, pedidos
- * atascados en {@code CLAIMED} o {@code SETTLING} y avisos con un estado distinto de {@code PAGADO} (más la cuarentena de avisos
- * ilegibles), con las acciones «Vincular a pedido» (revalida el monto y liquida), «Descartar con nota» (un aviso real sin casar),
- * «Liberar transacción» (un pedido que tomó la transacción de otro pagador la suelta y el aviso vuelve a la bandeja para vincularlo al
- * pedido correcto), «Registrar aviso» (una fila de cuarentena {@code PAGADO} se convierte, con el id y el importe que la persona lee en
- * el panel de PagoPlux, en un aviso sin casar que «Vincular a pedido» liquida; por sí sola no concede nada), «Anular registro» (ola 3:
- * deshace un aviso registrado a mano que aún no se vinculó y reabre su fila de cuarentena, para registrarlo de nuevo con los datos
- * correctos: corregir es anular y registrar otra vez; «Descartar con nota» no vale para él), «Descartar fila de cuarentena» (ola 3: cierra
- * con una nota una fila sin resolver que no es un cobro real) y «Enviar a revisión» (un pedido {@code CLAIMED} atascado pasa a
- * {@code REVIEW} con una nota y deja de bloquear su referencia; desde ahí se puede liberar). Las listas de atascados y de otro estado solo
- * tienen sus acciones propias: un {@code CLAIMED} atascado se envía a revisión; una fila de cuarentena se descarta con una nota y, si es
- * {@code PAGADO}, se registra; un {@code SETTLING} atascado y los avisos guardados con otro estado son de solo lectura. Solo PLATFORM_ADMIN,
- * con el mismo cableado condicional que los ajustes; cada acción queda en {@code platform_audit} con ids y desenlace, nunca la nota ni
- * importes ni datos del pagador (un 4xx sale antes de tocar nada y no se audita).
+ * The portal's «PagoPlux» inbox (spec 2026-11-18 §8): unmatched notices (with their candidate orders), orders in {@code REVIEW}, orders
+ * stuck in {@code CLAIMED} or {@code SETTLING} and notices with a state other than {@code PAGADO} (plus the quarantine of unreadable
+ * notices), with the actions «Link to order» (revalidates the amount and settles), «Discard with note» (a real unmatched notice), «Release
+ * transaction» (an order that took another payer's transaction releases it and the notice goes back to the inbox to be linked to the
+ * correct order), «Register notice» (a {@code PAGADO} quarantine row becomes, with the id and amount the person reads in the PagoPlux
+ * dashboard, an unmatched notice that «Link to order» settles; on its own it grants nothing), «Annul registration» (wave 3: undoes a
+ * hand-registered notice that has not been linked yet and reopens its quarantine row, to register it again with the correct data:
+ * correcting is annulling and registering again; «Discard with note» does not apply to it), «Discard quarantine row» (wave 3: closes with a
+ * note an unresolved row that is not a real charge) and «Send to review» (a stuck {@code CLAIMED} order moves to {@code REVIEW} with a note
+ * and stops blocking its reference; from there it can be released). The stuck and other-state lists only have their own actions: a stuck
+ * {@code CLAIMED} is sent to review; a quarantine row is discarded with a note and, if it is {@code PAGADO}, it is registered; a stuck
+ * {@code SETTLING} and notices stored with another state are read-only. PLATFORM_ADMIN only, with the same conditional wiring as the
+ * settings; each action is recorded in {@code platform_audit} with ids and outcome, never the note or amounts or payer data (a 4xx exits
+ * before touching anything and is not audited).
  */
 @RestController
 @RequestMapping("/api/platform/pagoplux/inbox")
@@ -74,14 +74,14 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(name = "app.platform.admin-api-enabled", havingValue = "true", matchIfMissing = true)
 public class PlatformPagoPluxInboxController {
 
-    /** Filas de cada lista de la bandeja: es una cola de trabajo, no un historial. */
+    /** Rows of each inbox list: it is a work queue, not a history. */
     static final int LIMIT = 100;
     static final int NOTE_MAX = 500;
     /**
-     * Antigüedad máxima, en días, de los AVISOS GUARDADOS que lista «Avisos con otro estado» (cola de trabajo, no historial). No rige para
-     * la cuarentena: PagoPlux recibió un 200 y no reintenta, así que esa fila es el único rastro de un aviso que no se aplicó y no caduca
-     * con la edad (no se corta a los 14 días). Desde la ola 3 una fila se puede descartar con una nota: entonces sale de la lista, pero
-     * solo por una decisión de una persona de la plataforma, auditada y con la nota guardada en la fila; nunca se pierde en silencio.
+     * Maximum age, in days, of the STORED NOTICES listed by «Notices with another state» (work queue, not history). It does not apply to
+     * quarantine: PagoPlux received a 200 and does not retry, so that row is the only trace of a notice that was not applied and it does
+     * not expire with age (it is not cut off at 14 days). Since wave 3 a row can be discarded with a note: then it leaves the list, but
+     * only by a decision of a platform person, audited and with the note stored on the row; it is never lost silently.
      */
     static final int OTHER_STATES_DAYS = 14;
 
@@ -116,19 +116,19 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * «Avisos con otro estado» (ola 1, R2; ola 2, R7): los avisos guardados con estado distinto de {@code PAGADO} de los últimos
-     * {@value #OTHER_STATES_DAYS} días (solo lectura) más las filas de cuarentena sin resolver de CUALQUIER fecha (acciones «Registrar
-     * aviso» si son {@code PAGADO} y «Descartar fila», ola 3: una descartada o registrada sale de la lista), juntos y a lo sumo
-     * {@value #LIMIT}. Van primero las filas de cuarentena con estado {@code PAGADO} (dinero recibido que nunca se aplicó; solo se descartan
-     * con una nota explícita y no deben perderse bajo una ráfaga de basura más nueva; una a la que se anuló su registro vuelve aquí, arriba,
-     * con su fecha de recepción original), la más reciente primero, y después todo lo demás, la más reciente primero.
+     * «Notices with another state» (wave 1, R2; wave 2, R7): the notices stored with a state other than {@code PAGADO} from the last
+     * {@value #OTHER_STATES_DAYS} days (read-only) plus the unresolved quarantine rows of ANY date («Register notice» actions if they are
+     * {@code PAGADO} and «Discard row», wave 3: a discarded or registered one leaves the list), together and at most {@value #LIMIT}. First
+     * go the quarantine rows with state {@code PAGADO} (money received that was never applied; they are only discarded with an explicit
+     * note and must not be lost under a newer burst of junk; one whose registration was annulled comes back here, at the top, with its
+     * original reception date), most recent first, and then everything else, most recent first.
      *
-     * Cada fuente se pide con su propio tope y en un orden que es el de esta lista restringido a ella (los avisos guardados, del más
-     * reciente al más antiguo; la cuarentena, con las {@code PAGADO} primero y después por fecha: {@link PagoPluxEventStore#quarantined}).
-     * Por eso el corte conjunto nunca pierde una fila que deba quedar por delante de otra que se queda: si una fuente deja fuera una fila, ya
-     * hay {@value #LIMIT} filas de esa misma fuente por delante de ella, y entonces tampoco cabría en el corte conjunto. En particular, las
-     * {@code PAGADO} sin resolver (hasta {@value #LIMIT}, las más recientes si hubiera más) abren siempre el resultado de la consulta de
-     * cuarentena y por tanto la lista, y una cuarentena antigua solo entra si hay sitio: nunca desplaza a una fila más nueva ni a una fijada.
+     * Each source is requested with its own cap and in an order that is this list's restricted to it (stored notices, from the most recent
+     * to the oldest; quarantine, with the {@code PAGADO} ones first and then by date: {@link PagoPluxEventStore#quarantined}). That is why
+     * the joint cut never loses a row that should stay ahead of another that is kept: if a source leaves a row out, there are already
+     * {@value #LIMIT} rows from that same source ahead of it, and then it would not fit in the joint cut either. In particular, the
+     * unresolved {@code PAGADO} ones (up to {@value #LIMIT}, the most recent if there were more) always open the quarantine query's result
+     * and therefore the list, and an old quarantine row only gets in if there is room: it never displaces a newer row or a pinned one.
      */
     private List<OtherStateNotice> otherStates(Instant now) {
         Instant since = now.minus(Duration.ofDays(OTHER_STATES_DAYS));
@@ -138,7 +138,7 @@ public class PlatformPagoPluxInboxController {
                 .limit(LIMIT).toList();
     }
 
-    /** ¿Va fijada arriba (R7)? Una fila de cuarentena cuyo estado es exactamente {@code PAGADO}; una sin estado (nulo) no. */
+    /** Is it pinned at the top (R7)? A quarantine row whose state is exactly {@code PAGADO}; one without a state (null) is not. */
     private static boolean pinned(OtherStateNotice n) { return n.kind() == NoticeKind.QUARANTINE && PagoPluxEventStore.PINNED_STATE.equals(n.state()); }
 
     @PostMapping("/events/{eventId}/link")
@@ -148,8 +148,8 @@ public class PlatformPagoPluxInboxController {
         try {
             s = settlement.linkFromInbox(eventId, body.intentId(), actor);
         } catch (RuntimeException e) {
-            // un 4xx sale antes de tocar nada (no hay desenlace que auditar); otro fallo llega con el aviso ya casado y el pedido en
-            // liquidación (el reintento la completa): queda constancia de quién lo vinculó
+            // a 4xx exits before touching anything (there is no outcome to audit); another failure arrives with the notice already matched
+            // and the order in settlement (the retry completes it): a record remains of who linked it
             if (!(e instanceof DomainException d && d.code().status().is4xxClientError())) {
                 settings.recordAudit(actor, "pagoplux.inbox.link", null, ids(eventId, body.intentId()) + " status=ERROR");
             }
@@ -160,8 +160,8 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * «Descartar con nota» un aviso real sin casar. 404 si no existe; 409 si no está en la bandeja o es un aviso registrado a mano y aún
-     * abierto (ese se anula: {@link #annul}).
+     * «Discard with note» a real unmatched notice. 404 if it does not exist; 409 if it is not in the inbox or it is a hand-registered
+     * notice that is still open (that one is annulled: {@link #annul}).
      */
     @PostMapping("/events/{eventId}/discard")
     @ResponseStatus(HttpStatus.OK)
@@ -173,10 +173,10 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * «Registrar aviso» (ola 2): una fila de cuarentena {@code PAGADO} sin resolver pasa a ser un aviso abierto y sin casar. 422 con la
-     * propiedad {@code field} ({@code transactionId}, {@code amountCents} o {@code note}), nunca el valor; 404 si la fila no existe;
-     * 409 si ya está resuelta o su estado no es {@code PAGADO}. Si ya había un aviso de esa transacción responde 200 con
-     * {@code created=false} y el id del existente. Auditoría: ids y desenlace.
+     * «Register notice» (wave 2): an unresolved {@code PAGADO} quarantine row becomes an open, unmatched notice. 422 with the {@code field}
+     * property ({@code transactionId}, {@code amountCents} or {@code note}), never the value; 404 if the row does not exist; 409 if it is
+     * already resolved or its state is not {@code PAGADO}. If a notice for that transaction already existed it answers 200 with
+     * {@code created=false} and the existing one's id. Audit: ids and outcome.
      */
     @PostMapping("/quarantine/{quarantineId}/register")
     public RegisterResult register(@PathVariable UUID quarantineId, @RequestBody RegisterBody body) {
@@ -192,11 +192,11 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * «Anular registro» (ola 3, R1, R2 y R8): deshace un aviso que «Registrar aviso» creó y que sigue abierto y sin casar: lo borra y reabre su
-     * fila de cuarentena (que vuelve fijada arriba, con su fecha original) para registrarla de nuevo con los datos correctos. Sin cuerpo y
-     * sin respuesta (200). 404 si el aviso no existe (también el segundo de dos anulaciones simultáneas: ya no está); 409 si no se puede
-     * anular y sigue intacto: casado con un pedido, cerrado, real del webhook o sin fila de origen. Auditoría solo si se anuló: los ids del
-     * aviso y de la fila, nunca la nota ni el importe.
+     * «Annul registration» (wave 3, R1, R2 and R8): undoes a notice that «Register notice» created and that is still open and unmatched: it
+     * removes it and reopens its quarantine row (which comes back pinned at the top, with its original date) to register it again with the
+     * correct data. Without a body and without a response (200). 404 if the notice does not exist (also the second of two simultaneous
+     * annulments: it is no longer there); 409 if it cannot be annulled and stays intact: matched with an order, closed, real from the
+     * webhook or without an origin row. Audit only if it was annulled: the ids of the notice and the row, never the note or the amount.
      */
     @PostMapping("/events/{eventId}/annul")
     @ResponseStatus(HttpStatus.OK)
@@ -207,10 +207,10 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * «Descartar fila de cuarentena» (ola 3, R4 y R8): cierra con una nota una fila sin resolver (de cualquier estado y motivo) que no
-     * corresponde a un cobro real; nunca crea un aviso ni toca pedidos. 422 con {@code field=note} (misma regla que «Descartar»; antes de
-     * buscar la fila, así que también si no existe), nunca el valor; 404 si la fila no existe; 409 si ya estaba resuelta (registrada,
-     * descartada o cerrada a mano). La nota solo se guarda en la tabla: ni la API ni la auditoría (el id de la fila) la exponen.
+     * «Discard quarantine row» (wave 3, R4 and R8): closes with a note an unresolved row (of any state and reason) that does not correspond
+     * to a real charge; it never creates a notice or touches orders. 422 with {@code field=note} (same rule as «Discard»; before looking up
+     * the row, so also if it does not exist), never the value; 404 if the row does not exist; 409 if it was already resolved (registered,
+     * discarded or closed by hand). The note is only stored in the table: neither the API nor the audit (the row's id) expose it.
      */
     @PostMapping("/quarantine/{quarantineId}/discard")
     @ResponseStatus(HttpStatus.OK)
@@ -222,9 +222,9 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * «Enviar a revisión» (ola 2, R6): un pedido {@code CLAIMED} atascado pasa a {@code REVIEW} con la nota de la persona. 422 con la
-     * propiedad {@code field=note} (misma regla que «Descartar»), nunca el valor; 404 si el pedido no existe; 409 si no es un
-     * {@code CLAIMED} atascado (un {@code SETTLING} o un {@code PAID} nunca retroceden). Auditoría: solo el id del pedido, nunca la nota.
+     * «Send to review» (wave 2, R6): a stuck {@code CLAIMED} order moves to {@code REVIEW} with the person's note. 422 with the
+     * {@code field=note} property (same rule as «Discard»), never the value; 404 if the order does not exist; 409 if it is not a stuck
+     * {@code CLAIMED} (a {@code SETTLING} or a {@code PAID} never go back). Audit: only the order's id, never the note.
      */
     @PostMapping("/intents/{intentId}/review")
     @ResponseStatus(HttpStatus.OK)
@@ -243,14 +243,14 @@ public class PlatformPagoPluxInboxController {
         settings.recordAudit(actor, "pagoplux.inbox.release", null, "intent=" + intentId);
     }
 
-    /** El slug de la institución (nulo si ya no existe), una consulta por institución en cada lectura de la bandeja. */
+    /** The institution's slug (null if it no longer exists), one query per institution on each inbox read. */
     private String slug(Map<UUID, Optional<String>> cache, UUID tenantId) {
         return cache.computeIfAbsent(tenantId, id -> tenants.byId(id).map(TenantInfo::slug)).orElse(null);
     }
 
     private static String ids(UUID eventId, UUID intentId) { return "event=" + eventId + " intent=" + intentId; }
 
-    /** Nota obligatoria de 1 a {@value #NOTE_MAX} caracteres, sin caracteres de control ni de dirección (como las notas de retiros). */
+    /** Required note of 1 to {@value #NOTE_MAX} characters, without control or direction characters (like the withdrawal notes). */
     static String clean(String value) {
         String v = value == null ? "" : value.strip();
         if (v.isEmpty() || v.length() > NOTE_MAX || hasHiddenCharacters(v, false)) throw invalid("note");
@@ -258,9 +258,9 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * El {@code id_transaccion} que teclea la persona (R5): como el del reclamo ({@link TransactionIds#normalize}: sin espacios alrededor, de 1
-     * a {@value TransactionIds#MAX} caracteres) y además sin caracteres de control ni de formato Unicode (p. ej. un espacio de ancho cero),
-     * que no se ven y harían que la transacción no coincida con la del pedido ni con la del panel de PagoPlux.
+     * The {@code id_transaccion} the person types (R5): like the claim's ({@link TransactionIds#normalize}: without surrounding spaces,
+     * from 1 to {@value TransactionIds#MAX} characters) and also without control or Unicode format characters (e.g. a zero-width space),
+     * which are not visible and would make the transaction not match the order's or the PagoPlux dashboard's.
      */
     static String transactionId(String value) {
         String v = TransactionIds.normalize(value);
@@ -269,9 +269,9 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * El importe tecleado, en centavos: un entero de 1 a {@link Integer#MAX_VALUE}. Llega como {@link BigDecimal} para no truncar un
-     * decimal ({@code 12.9}) ni dejar que uno fuera del rango del {@code int} ({@code 3000000000}) salga como un 400 del framework: ambos
-     * son 422 con {@code field=amountCents}. {@code 12.0} es el entero 12 y se acepta.
+     * The typed amount, in cents: an integer from 1 to {@link Integer#MAX_VALUE}. It arrives as a {@link BigDecimal} so as not to truncate
+     * a decimal ({@code 12.9}) nor let one outside the {@code int} range ({@code 3000000000}) come out as a 400 from the framework: both
+     * are 422 with {@code field=amountCents}. {@code 12.0} is the integer 12 and is accepted.
      */
     static int amountCents(BigDecimal value) {
         if (value == null || value.signum() <= 0 || value.stripTrailingZeros().scale() > 0 || value.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) > 0) {
@@ -281,10 +281,9 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * ¿Lleva {@code v} caracteres de control, separadores de línea o de párrafo o marcas de dirección (embebido, anulación y aislamiento)?
-     * Con {@code alsoFormat}, también cualquier otro carácter de formato Unicode (espacio de ancho cero, marca de orden de bytes, guion
-     * blando...). La nota no lo pide (sigue aceptando, p. ej., el unidor de ancho cero de los emoji compuestos); un id, que se compara por
-     * su texto exacto, sí.
+     * Does {@code v} carry control characters, line or paragraph separators or direction marks (embedding, override and isolate)? With
+     * {@code alsoFormat}, also any other Unicode format character (zero-width space, byte-order mark, soft hyphen...). The note does not
+     * ask for it (it still accepts, e.g., the zero-width joiner of composed emoji); an id, which is compared by its exact text, does.
      */
     private static boolean hasHiddenCharacters(String v, boolean alsoFormat) {
         for (int i = 0; i < v.length(); ) {
@@ -301,7 +300,7 @@ public class PlatformPagoPluxInboxController {
 
     private static DomainException invalid(String field) { return new DomainException(ErrorCode.VALIDATION).withProperty("field", field); }
 
-    /** Defensa en profundidad: además de PLATFORM_ADMIN, el principal tiene que ser una persona de la plataforma. */
+    /** Defense in depth: besides PLATFORM_ADMIN, the principal must be a platform person. */
     private static UUID actor() {
         AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
         if (p.kind() != AuthenticatedPrincipal.Kind.PLATFORM || p.userId() == null) throw new DomainException(ErrorCode.FORBIDDEN);

@@ -15,8 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: WithdrawalLedgerStore
  *
- * Asientos de C en el libro mayor de B ({@code ledger_entry}, de solo añadir; R5–R7). Todos llevan {@code withdrawal_id}; el único
- * parcial {@code (withdrawal_id, kind)} impide reservar o devolver dos veces. Los débitos y la devolución cuentan como disponibles desde la época.
+ * C's entries in B's ledger ({@code ledger_entry}, append-only; R5–R7). All carry {@code withdrawal_id}; the single partial index
+ * {@code (withdrawal_id, kind)} prevents reserving or returning twice. The debits and the return count as available since the epoch.
  */
 @Component
 public class WithdrawalLedgerStore {
@@ -24,7 +24,7 @@ public class WithdrawalLedgerStore {
     /**
      * Constant: DEBIT_AVAILABLE_AT
      *
-     * Un débito nunca puede quedar «pendiente»: así ninguna lectura del saldo, con el now() que sea, deja de verlo.
+     * A debit can never be left «pending»: this way no balance read, whatever its now(), fails to see it.
      */
     static final OffsetDateTime DEBIT_AVAILABLE_AT = OffsetDateTime.ofInstant(Instant.EPOCH, ZoneOffset.UTC);
 
@@ -37,7 +37,7 @@ public class WithdrawalLedgerStore {
     /**
      * Function: reserve
      *
-     * Reserva el bruto: WITHDRAWAL por −neto y COMMISSION por −comisión (cada uno solo si no es cero).
+     * Reserves the gross: WITHDRAWAL for −net and COMMISSION for −commission (each only if it is not zero).
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void reserve(Withdrawal w) {
@@ -51,10 +51,10 @@ public class WithdrawalLedgerStore {
     /**
      * Function: release
      *
-     * Devuelve el bruto completo con un ADJUSTMENT positivo, disponible desde ya (rechazo o cancelación). Usa la misma época que los
-     * débitos de {@link #reserve}: la reserva ya se contaba como disponible, así que su reversa lo es de inmediato. Con el reloj de la
-     * JVM (o un {@code now()} de otra transacción) un reloj adelantado la dejaba «pendiente» y el reintento daba INSUFFICIENT espurio:
-     * B compara {@code available_at <= now()} con el reloj y el instante de inicio de transacción de la base.
+     * Returns the full gross with a positive ADJUSTMENT, available immediately (rejection or cancellation). It uses the same epoch as the
+     * debits of {@link #reserve}: the reservation already counted as available, so its reversal is too immediately. With the JVM clock (or
+     * a {@code now()} from another transaction) an advanced clock left it «pending» and the retry gave a spurious INSUFFICIENT: B compares
+     * {@code available_at <= now()} against the clock and the database's transaction start instant.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void release(Withdrawal w, String note) {

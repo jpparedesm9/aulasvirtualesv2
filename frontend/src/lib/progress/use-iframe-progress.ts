@@ -7,9 +7,9 @@ import {
 /**
  * Constant: IFRAME_ADAPTERS_ENABLED
  *
- * Interruptor único de los adaptadores de iframe de terceros (YouTube y Bunny; el servicio de vídeo propio no depende de él). Sus protocolos postMessage no se han podido verificar contra los
- * reproductores reales (ver task-6-report): con `false` ningún iframe emite ni escucha nada y el resto del progreso (vídeo nativo,
- * archivo y enlace) no cambia.
+ * Single switch for the third-party iframe adapters (YouTube and Bunny; the in-house video service does not depend on it). Their postMessage protocols could not be verified against the
+ * real players (see task-6-report): with `false` no iframe emits or listens to anything and the rest of the progress (native video,
+ * file and link) does not change.
  */
 export const IFRAME_ADAPTERS_ENABLED = true;
 
@@ -18,7 +18,7 @@ export type IframeProtocol = 'youtube' | 'bunny' | 'video-service';
 /**
  * Interface: IframeProgressOptions
  *
- * Solo `video-service`: origen de entrega (filtro de los `message`) y avisos de token caducado y de fallo del reproductor.
+ * `video-service` only: delivery origin (filter of the `message` events) and notices of an expired token and of a player failure.
  */
 export interface IframeProgressOptions {
   playerOrigin?: string | null;
@@ -31,7 +31,7 @@ interface Beacon { onTick: (time: number, duration?: number) => void; onStop: (t
 /**
  * Function: targetOrigin
  *
- * Origen destino de los mensajes: nunca `'*'`. YouTube es fijo; Bunny, el del propio `src` del iframe.
+ * Target origin of the messages: never `'*'`. YouTube is fixed; Bunny, the iframe's own `src`.
  */
 function targetOrigin(protocol: IframeProtocol, src: string | undefined): string | null {
   if (protocol === 'youtube') return YOUTUBE_ORIGIN;
@@ -41,9 +41,9 @@ function targetOrigin(protocol: IframeProtocol, src: string | undefined): string
 /**
  * Function: useIframeProgress
  *
- * Conecta un iframe de YouTube, Bunny o el servicio de vídeo con el latido: escucha sus `message` (solo los que vienen de su
- * `contentWindow`) y, al cargar, le pide los eventos (el servicio de vídeo los emite sin suscripción y solo se aceptan del
- * `playerOrigin`). Con `active=false` no hace nada. Devuelve el `ref` y el `onLoad` que se pasan al `VideoFrame`.
+ * Connects a YouTube, Bunny or video-service iframe to the heartbeat: it listens to its `message` events (only those coming from its
+ * `contentWindow`) and, on load, asks it for the events (the video service emits them without a subscription and they are only accepted from the
+ * `playerOrigin`). With `active=false` it does nothing. It returns the `ref` and the `onLoad` that are passed to the `VideoFrame`.
  */
 export function useIframeProgress(protocol: IframeProtocol, src: string | undefined, beacon: Beacon, active: boolean, options: IframeProgressOptions = {}) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -69,8 +69,8 @@ export function useIframeProgress(protocol: IframeProtocol, src: string | undefi
     return () => window.removeEventListener('message', handler);
   }, [on, protocol, onTick, onStop, playerOrigin, onTokenExpired, onError]);
 
-  // Cada carga del iframe incrementa el contador (aunque aún no se mida); la suscripción se envía una vez por carga cuando `on` y
-  // `loads > 0` se cumplen, así que si `tracked` llega después de la carga igualmente se suscribe.
+  // Each iframe load increments the counter (even if nothing is measured yet); the subscription is sent once per load when `on` and
+  // `loads > 0` hold, so if `tracked` arrives after the load it still subscribes.
   const [loads, setLoads] = useState(0);
   const onLoad = useCallback(() => setLoads((n) => n + 1), []);
 

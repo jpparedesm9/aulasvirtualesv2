@@ -21,15 +21,15 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: AssignmentGradeQueries
  *
- * Las tareas como fuente de notas de actividades ({@link ActivityGradeSource}, tipo {@code ASSIGNMENT}). Las celdas salen de una sola
- * consulta (tareas × usuarios); el estado se decide en Java. Cierre = {@code cutoff_at} y, si falta, {@code due_at}; sin ninguno de los
- * dos una tarea nunca es {@code MISSED} ni se cierra. Las notas de una tarea siempre son visibles ({@code marksVisible}) y una tarea nunca
- * está «abierta» para el cierre del calificador ({@code openUntil} nulo): conservan la regla de E1.
+ * Assignments as a source of activity grades ({@link ActivityGradeSource}, type {@code ASSIGNMENT}). Cells come from a single
+ * query (assignments × users); the state is decided in Java. Close = {@code cutoff_at} and, if missing, {@code due_at}; with neither
+ * an assignment is never {@code MISSED} nor closes. An assignment's grades are always visible ({@code marksVisible}) and an assignment is never
+ * "open" for the grader's close ({@code openUntil} null): they keep the E1 rule.
  */
 @Component
 class AssignmentGradeQueries implements ActivityGradeSource {
 
-    /** Misma regla que {@code material.Publication.live}, aplicada a la sección y al ítem. */
+    /** Same rule as {@code material.Publication.live}, applied to the section and the item. */
     private static final String LIVE = """
             ((s.status = 'PUBLISHED' OR (s.status = 'SCHEDULED' AND s.publish_at <= :now))
              AND (i.status = 'PUBLISHED' OR (i.status = 'SCHEDULED' AND i.publish_at <= :now)))""";
@@ -133,7 +133,7 @@ class AssignmentGradeQueries implements ActivityGradeSource {
     }
 
     private static ActivityCell cell(Row r, Instant now) {
-        if (r.points() != null) return new ActivityCell(State.GRADED, r.points(), r.feedback(), instant(r.gradedAt()));   // points y graded_at nacen juntos
+        if (r.points() != null) return new ActivityCell(State.GRADED, r.points(), r.feedback(), instant(r.gradedAt()));   // points and graded_at are born together
         if (r.submitted()) return new ActivityCell(State.SUBMITTED, null, null, null);
         OffsetDateTime close = r.cutoffAt() != null ? r.cutoffAt() : r.dueAt();
         State state = close != null && close.toInstant().isBefore(now) ? State.MISSED : State.PENDING;

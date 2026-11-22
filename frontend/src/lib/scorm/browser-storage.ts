@@ -1,31 +1,31 @@
 /**
  * File: scorm/browser-storage.ts
  *
- * Lo que el autoguardado del reproductor SCORM deja en el navegador (`scorm:<attemptId>:<scoId>`, ver `autosave.ts`) y cómo se borra.
- * Módulo aparte y sin dependencias: lo importa el cierre de sesión del shell (todas las rutas) sin arrastrar el autoguardado.
+ * What the SCORM player's autosave leaves in the browser (`scorm:<attemptId>:<scoId>`, see `autosave.ts`) and how it is deleted.
+ * Separate module with no dependencies: the shell's logout (all routes) imports it without dragging in the autosave.
  *
- * Cada copia lleva `courseId` e `itemId` (así se encuentran las de una actividad antes de saber el intento, para enviarlas antes del
- * lanzamiento), el `seq` del último `commit`, los cambios fusionados desde el último guardado confirmado, si hubo `terminate` y la hora.
+ * Each copy carries `courseId` and `itemId` (so those of an activity are found before the attempt is known, to send them before
+ * launch), the `seq` of the last `commit`, the changes merged since the last confirmed save, whether there was a `terminate` and the time.
  */
 
 /**
  * Type: EnumerableStorage
  *
- * Lo que hace falta para recorrer todas las claves (`localStorage`).
+ * What is needed to walk all the keys (`localStorage`).
  */
 export type EnumerableStorage = Pick<Storage, 'getItem' | 'removeItem' | 'key' | 'length'>;
 
 /**
  * Interface: ScormCopy
  *
- * Copia local de un `commit` sin confirmar de un módulo.
+ * Local copy of a module's unconfirmed `commit`.
  */
 export interface ScormCopy { courseId: string; itemId: string; seq: number; changes: Record<string, string>; terminate: boolean; at: number }
 
 /**
  * Constant: SCORM_STORAGE_MAX_AGE_MS
  *
- * Lo que una copia sin confirmar puede quedarse en el navegador (equipos compartidos): 24 h.
+ * How long an unconfirmed copy may stay in the browser (shared computers): 24 h.
  */
 export const SCORM_STORAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PREFIX = 'scorm:';
@@ -33,7 +33,7 @@ const PREFIX = 'scorm:';
 /**
  * Function: scormStorageKey
  *
- * Clave de la copia de un módulo de un intento: `scorm:<attemptId>:<scoId>`.
+ * Key of a module's copy within an attempt: `scorm:<attemptId>:<scoId>`.
  */
 export const scormStorageKey = (attemptId: string, scoId: string) => `${PREFIX}${attemptId}:${scoId}`;
 
@@ -43,7 +43,7 @@ const isChanges = (v: unknown): v is Record<string, string> =>
 /**
  * Function: freshCopy
  *
- * Una copia válida y escrita hace menos de 24 h (las sin hora o ilegibles cuentan como viejas).
+ * A valid copy written less than 24 h ago (those without a time or unreadable count as old).
  */
 export function freshCopy(raw: string | null, now: number): ScormCopy | null {
   let c: Partial<ScormCopy> | null;
@@ -54,7 +54,7 @@ export function freshCopy(raw: string | null, now: number): ScormCopy | null {
   return { courseId: c.courseId, itemId: c.itemId, seq: c.seq, changes: c.changes, terminate: c.terminate === true, at: c.at };
 }
 
-/** Las claves que empiezan por `prefix` (se copian antes de borrar: borrar cambia los índices). */
+/** The keys that start with `prefix` (they are copied before deleting: deleting changes the indexes). */
 function keysWith(storage: EnumerableStorage, prefix: string): string[] {
   const out: string[] = [];
   for (let i = 0; i < storage.length; i++) {
@@ -74,7 +74,7 @@ function removeAll(storage: EnumerableStorage | null | undefined, prefix: string
 /**
  * Function: readScormCopies
  *
- * Las copias frescas que cumplen `match`, con su intento y su módulo (de la clave).
+ * The fresh copies that satisfy `match`, with their attempt and their module (from the key).
  */
 export function readScormCopies(storage: EnumerableStorage | null | undefined, now: number, match: (c: ScormCopy, attemptId: string) => boolean): { attemptId: string; scoId: string; copy: ScormCopy }[] {
   if (!storage) return [];
@@ -89,17 +89,17 @@ export function readScormCopies(storage: EnumerableStorage | null | undefined, n
   return out;
 }
 
-/** Borra las copias de un intento (terminado, abierto en revisión o en vista previa). */
+/** Deletes an attempt's copies (finished, opened in review or in preview). */
 export function clearAttemptScormStorage(storage: EnumerableStorage | null | undefined, attemptId: string) {
   removeAll(storage, `${PREFIX}${attemptId}:`);
 }
 
-/** Borra las copias de todos los intentos (al cerrar sesión). */
+/** Deletes the copies of all attempts (on logout). */
 export function clearAllScormStorage(storage: EnumerableStorage | null | undefined) {
   removeAll(storage, PREFIX);
 }
 
-/** Borra las copias de más de 24 h (o ilegibles, o sin hora) de todos los intentos. */
+/** Deletes the copies older than 24 h (or unreadable, or without a time) of all attempts. */
 export function pruneScormStorage(storage: EnumerableStorage | null | undefined, now: number = Date.now()) {
   removeAll(storage, PREFIX, (k) => freshCopy(storage!.getItem(k), now) != null);
 }

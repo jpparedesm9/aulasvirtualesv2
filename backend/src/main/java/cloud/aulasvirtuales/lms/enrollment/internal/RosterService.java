@@ -14,9 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: RosterService
  *
- * Implementación de {@link Roster}: delega en los servicios de siempre ({@link CohortService}, {@link EnrollmentService},
- * {@link CourseGroupService}), así cada escritura comprueba sus permisos y sus reglas como cuando se hace a mano. Las búsquedas no
- * comprueban permisos: solo resuelven referencias; lo que se haga con ellas pasa por las escrituras.
+ * Implementation of {@link Roster}: it delegates to the usual services ({@link CohortService}, {@link EnrollmentService},
+ * {@link CourseGroupService}), so each write checks its permissions and rules as when done by hand. The lookups do not check
+ * permissions: they only resolve references; whatever is done with them goes through the writes.
  */
 @Service
 @Transactional

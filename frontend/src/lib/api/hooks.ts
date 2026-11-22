@@ -6,18 +6,18 @@ import type { MeResponse } from '@/lib/tenant/types';
 /**
  * File: hooks.ts
  *
- * Hooks de TanStack Query sobre <apiFetch>.
+ * TanStack Query hooks on top of <apiFetch>.
  */
 
 /**
  * Function: useApiQuery
  *
- * `useQuery` cuya función de carga es `apiFetch(path)`. `refetchInterval` puede ser función del dato actual.
+ * `useQuery` whose load function is `apiFetch(path)`. `refetchInterval` can be a function of the current data.
  *
  * Parameters:
  *
- *    key     - Clave de la consulta.
- *    path    - Ruta bajo `/bff/`.
+ *    key     - Query key.
+ *    path    - Path under `/bff/`.
  *    options - `enabled`, `initialData`, `staleTime`, `gcTime`, `refetchInterval`.
  */
 export function useApiQuery<T>(key: readonly unknown[], path: string, options: { enabled?: boolean; initialData?: T; staleTime?: number; gcTime?: number; refetchInterval?: number | false | ((data: T | undefined) => number | false) } = {}) {
@@ -29,21 +29,21 @@ export function useApiQuery<T>(key: readonly unknown[], path: string, options: {
 /**
  * Function: useMe
  *
- * Usuario actual (`auth/me`, clave `['me']`). `enabled: false` evita la petición donde solo hace falta saber quién es el usuario en algunos casos.
+ * Current user (`auth/me`, key `['me']`). `enabled: false` avoids the request where in some cases it is enough to know who the user is.
  */
 export function useMe({ enabled = true }: { enabled?: boolean } = {}) { return useApiQuery<MeResponse>(['me'], 'auth/me', { enabled }); }
 
 /**
  * Function: useApiMutation
  *
- * `useMutation` que, al terminar bien, invalida las consultas indicadas y espera esa invalidación antes de llamar al
- * `onSuccess` del llamador.
+ * `useMutation` that, on success, invalidates the given queries and waits for that invalidation before calling the
+ * caller's `onSuccess`.
  *
  * Parameters:
  *
- *    fn         - Función que ejecuta la mutación.
- *    invalidate - Claves de consulta a invalidar.
- *    options    - Resto de opciones de `useMutation`.
+ *    fn         - Function that runs the mutation.
+ *    invalidate - Query keys to invalidate.
+ *    options    - Remaining `useMutation` options.
  */
 export function useApiMutation<TOut, TIn = void>(fn: (input: TIn) => Promise<TOut>, invalidate: readonly (readonly unknown[])[] = [], options: Omit<UseMutationOptions<TOut, Error, TIn>, 'mutationFn'> = {}) {
   const qc = useQueryClient();

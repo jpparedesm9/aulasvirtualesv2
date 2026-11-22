@@ -7,9 +7,9 @@ import java.util.Map;
 /**
  * Class: DomainException
  *
- * Excepción de negocio con un {@link ErrorCode} estable. {@code ProblemAdvice} la traduce a una respuesta problem+json con el estado HTTP
- * del código, el mensaje internacionalizado (argumentos incluidos) y las propiedades añadidas con {@link #withProperty(String, Object)}.
- * Es la forma normal de rechazar una operación desde cualquier módulo.
+ * Business exception with a stable {@link ErrorCode}. {@code ProblemAdvice} translates it to a problem+json response with the code's HTTP
+ * status, the internationalized message (arguments included) and the properties added with {@link #withProperty(String, Object)}.
+ * It is the normal way to reject an operation from any module.
  */
 public class DomainException extends RuntimeException {
     private final ErrorCode code;
@@ -22,8 +22,8 @@ public class DomainException extends RuntimeException {
      *
      * Parameters:
      *
-     *    code - Código de error; fija el estado HTTP y la clave del mensaje.
-     *    args - Argumentos del mensaje internacionalizado.
+     *    code - Error code; sets the HTTP status and the message key.
+     *    args - Arguments of the internationalized message.
      */
     public DomainException(ErrorCode code, Object... args) {
         super(code.name());
@@ -37,16 +37,16 @@ public class DomainException extends RuntimeException {
     /**
      * Function: withProperty
      *
-     * Dato estructurado para el cliente (p. ej. {@code availableBytes}); viaja como propiedad del problem+json.
+     * Structured data for the client (e.g. {@code availableBytes}); it travels as a property of the problem+json.
      *
      * Parameters:
      *
-     *    name  - Nombre de la propiedad.
-     *    value - Valor.
+     *    name  - Property name.
+     *    value - Value.
      *
      * Returns:
      *
-     *    Esta misma excepción, para encadenar.
+     *    This same exception, for chaining.
      */
     public DomainException withProperty(String name, Object value) {
         properties.put(name, value);
@@ -56,16 +56,16 @@ public class DomainException extends RuntimeException {
     /**
      * Function: withMessageKey
      *
-     * Mensaje propio (clave de messages*.properties, con los mismos argumentos) para un caso concreto de un código genérico, p. ej.
-     * la cuota de vídeo frente a la de archivos. El código y el estado HTTP no cambian.
+     * Own message (messages*.properties key, with the same arguments) for a specific case of a generic code, e.g.
+     * the video quota versus the files one. The code and the HTTP status do not change.
      *
      * Parameters:
      *
-     *    key - Clave del mensaje que sustituye a la del código.
+     *    key - Key of the message that replaces the code's.
      *
      * Returns:
      *
-     *    Esta misma excepción, para encadenar.
+     *    This same exception, for chaining.
      */
     public DomainException withMessageKey(String key) {
         this.messageKey = key;

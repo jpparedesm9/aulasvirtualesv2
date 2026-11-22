@@ -3,22 +3,22 @@ import type { EventSeries, Freq, RecurrenceInput, Weekday } from './types';
 /**
  * File: calendar/recurrence.ts
  *
- * Reglas de repetición de los eventos del calendario en el navegador: borrador del formulario, validación con los mismos topes del backend
- * (`OccurrenceGenerator`), conteo de ocurrencias y resumen en texto. Todo el cálculo es sobre fechas de pared `yyyy-mm-dd` y no depende
- * de la zona del navegador.
+ * Repetition rules for calendar events in the browser: form draft, validation with the same caps as the backend
+ * (`OccurrenceGenerator`), occurrence counting and text summary. All calculation is on wall dates `yyyy-mm-dd` and does not depend
+ * on the browser's time zone.
  */
 
 /**
  * Type: RepeatKind
  *
- * Repetición elegida: ninguna o una frecuencia.
+ * Chosen repetition: none or a frequency.
  */
 export type RepeatKind = 'NONE' | Freq;
 
 /**
  * Interface: RecurrenceDraft
  *
- * Lo que el formulario edita de la repetición; <validateRecurrence> lo convierte en la regla que entiende la API.
+ * What the form edits of the repetition; <validateRecurrence> turns it into the rule the API understands.
  */
 export interface RecurrenceDraft {
   kind: RepeatKind;
@@ -33,14 +33,14 @@ export interface RecurrenceDraft {
 /**
  * Constant: WEEKDAYS
  *
- * Días de la semana en orden de lunes a domingo.
+ * Days of the week in Monday-to-Sunday order.
  */
 export const WEEKDAYS: readonly Weekday[] = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 
 /**
  * Constants: MAX_OCCURRENCES, MAX_DAYS, MAX_INTERVAL
  *
- * Topes del backend (OccurrenceGenerator): hasta 100 ocurrencias, la última a no más de 366 días del inicio, intervalo de 1 a 4.
+ * Backend caps (OccurrenceGenerator): up to 100 occurrences, the last one no more than 366 days after the start, interval from 1 to 4.
  */
 const MAX_OCCURRENCES = 100;
 const MAX_DAYS = 366;
@@ -50,8 +50,8 @@ const DAY_MS = 86_400_000;
 /**
  * Function: parseDay
  *
- * Fecha de pared 'yyyy-mm-dd' como número de días desde 1970-01-01 en UTC; `null` si no es una fecha real (no existe, p. ej., el 31 de
- * febrero).
+ * Wall date 'yyyy-mm-dd' as a number of days since 1970-01-01 in UTC; `null` if it is not a real date (e.g. February 31 does not
+ * exist).
  */
 function parseDay(date: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -76,7 +76,7 @@ function daysInMonth(year: number, month0: number): number {
 /**
  * Function: weekdayOf
  *
- * Día de la semana de una fecha de pared 'yyyy-mm-dd'.
+ * Day of the week of a wall date 'yyyy-mm-dd'.
  */
 export function weekdayOf(localDate: string): Weekday {
   return WEEKDAYS[weekdayIndex(parseDay(localDate) ?? 0)] as Weekday;
@@ -85,7 +85,7 @@ export function weekdayOf(localDate: string): Weekday {
 /**
  * Function: threeMonthsLater
  *
- * La fecha tres meses después del inicio (el día se ajusta al último del mes si no existe).
+ * The date three months after the start (the day is adjusted to the last of the month if it does not exist).
  */
 function threeMonthsLater(startLocalDate: string): string {
   const d = new Date((parseDay(startLocalDate) ?? 0) * DAY_MS);
@@ -98,7 +98,7 @@ function threeMonthsLater(startLocalDate: string): string {
 /**
  * Function: recurrenceDraftFrom
  *
- * Borrador del formulario a partir de la serie del evento (o sin repetición): sin serie, diez veces y fin tres meses después del inicio.
+ * Form draft from the event's series (or without repetition): with no series, ten times and an end three months after the start.
  */
 export function recurrenceDraftFrom(series: EventSeries | null, startLocalDate: string): RecurrenceDraft {
   const startDay = weekdayOf(startLocalDate);
@@ -116,7 +116,7 @@ export function recurrenceDraftFrom(series: EventSeries | null, startLocalDate: 
 /**
  * Function: withStartWeekday
  *
- * Días elegidos más el día de inicio (que siempre cuenta), en orden de lunes a domingo.
+ * Chosen days plus the start day (which always counts), in Monday-to-Sunday order.
  */
 function withStartWeekday(weekdays: readonly Weekday[] | undefined, startLocalDate: string): Weekday[] {
   const set = new Set<Weekday>([...(weekdays ?? []), weekdayOf(startLocalDate)]);
@@ -126,7 +126,7 @@ function withStartWeekday(weekdays: readonly Weekday[] | undefined, startLocalDa
 /**
  * Function: candidates
  *
- * Días candidatos en orden, sin pasar de `last` (días desde 1970): espejo de `OccurrenceGenerator.candidates`. En la mensual, un mes sin el día de inicio (p. ej. el 31) se salta.
+ * Candidate days in order, not past `last` (days since 1970): mirror of `OccurrenceGenerator.candidates`. In the monthly rule, a month without the start day (e.g. the 31st) is skipped.
  */
 function candidates(value: RecurrenceInput, start: number, last: number): number[] {
   const out: number[] = [];
@@ -160,7 +160,7 @@ function candidates(value: RecurrenceInput, start: number, last: number): number
 /**
  * Function: occurrenceDays
  *
- * Con fecha de fin, hasta ella; con número de veces, hasta 10 años (como el backend), que `count` ya acota.
+ * With an end date, up to it; with a number of times, up to 10 years (like the backend), which `count` already bounds.
  */
 function occurrenceDays(value: RecurrenceInput, start: number): number[] {
   if (value.count !== undefined) {
@@ -175,9 +175,9 @@ function occurrenceDays(value: RecurrenceInput, start: number): number[] {
 /**
  * Function: remainingCount
  *
- * Las que quedan de una serie por número de veces desde una de sus ocurrencias (incluida): `count` menos los huecos de la regla desde
- * `startDate` anteriores a `occurrenceLocalDate`, como hace el backend al regenerar; mínimo 1. El frontend no conoce los días excluidos,
- * así que no los descuenta (el backend sí, porque cuenta los huecos y no las filas). `null` si la serie termina en una fecha.
+ * What remains of a series by number of times from one of its occurrences (included): `count` minus the rule's gaps from
+ * `startDate` before `occurrenceLocalDate`, as the backend does when regenerating; minimum 1. The frontend does not know the excluded days,
+ * so it does not subtract them (the backend does, because it counts gaps and not rows). `null` if the series ends on a date.
  */
 export function remainingCount(series: EventSeries, occurrenceLocalDate: string): number | null {
   if (series.count === null) return null;
@@ -191,8 +191,8 @@ export function remainingCount(series: EventSeries, occurrenceLocalDate: string)
 /**
  * Function: seriesFromHere
  *
- * La regla de la serie tal como la ve el diálogo con «Todos» desde una ocurrencia: con el día de inicio del borrador entre sus días y,
- * si termina tras N veces, las que quedan desde esa ocurrencia. Con ella se compara el borrador para no enviar una regla que no se tocó.
+ * The series rule as the dialog sees it with «Todos» from an occurrence: with the draft's start day among its days and,
+ * if it ends after N times, what remains from that occurrence. The draft is compared against it so as not to send a rule that was not touched.
  */
 export function seriesFromHere(series: EventSeries, occurrenceLocalDate: string, startLocalDate: string): EventSeries {
   return {
@@ -205,8 +205,8 @@ export function seriesFromHere(series: EventSeries, occurrenceLocalDate: string,
 /**
  * Function: followStartDate
  *
- * El borrador tras cambiar la fecha de inicio de `from` a `to`: si el día de la semana viejo estaba elegido, se sustituye por el nuevo
- * (los demás se quedan); y, salvo `keepUntil`, un fin por fecha que quede antes del nuevo inicio pasa a tres meses después de él.
+ * The draft after changing the start date from `from` to `to`: if the old weekday was chosen, it is replaced by the new one
+ * (the others stay); and, unless `keepUntil`, an end by date that falls before the new start moves to three months after it.
  */
 export function followStartDate(d: RecurrenceDraft, from: string, to: string, { keepUntil = false }: { keepUntil?: boolean } = {}): RecurrenceDraft {
   if (parseDay(from) === null || parseDay(to) === null) return d;
@@ -219,7 +219,7 @@ export function followStartDate(d: RecurrenceDraft, from: string, to: string, { 
 /**
  * Function: countOccurrences
  *
- * Cuántas ocurrencias da la regla desde el día de inicio (sin excluidos): espejo del generador del backend.
+ * How many occurrences the rule gives from the start day (without excluded ones): mirror of the backend generator.
  */
 export function countOccurrences(value: RecurrenceInput, startLocalDate: string): number {
   const start = parseDay(startLocalDate);
@@ -229,18 +229,18 @@ export function countOccurrences(value: RecurrenceInput, startLocalDate: string)
 /**
  * Function: validateRecurrence
  *
- * Convierte el borrador en la regla de la API o en el error de la clave de mensaje correspondiente (`recurrence.invalidCount`,
- * `recurrence.invalidUntil`, `recurrence.untilTooFar` o `recurrence.tooMany`). Sin repetición devuelve ambos nulos. El intervalo se acota
- * a 1..4 y en la semanal siempre entra el día de inicio.
+ * Turns the draft into the API rule or into the error of the corresponding message key (`recurrence.invalidCount`,
+ * `recurrence.invalidUntil`, `recurrence.untilTooFar` or `recurrence.tooMany`). Without repetition it returns both null. The interval is bounded
+ * to 1..4 and in the weekly rule the start day is always included.
  *
  * Parameters:
  *
- *    d              - Borrador del formulario.
- *    startLocalDate - Fecha de inicio del evento (`yyyy-mm-dd`).
+ *    d              - Form draft.
+ *    startLocalDate - Start date of the event (`yyyy-mm-dd`).
  *
  * Returns:
  *
- *    `{ error, value }`: exactamente uno de los dos es no nulo, salvo sin repetición (ambos nulos).
+ *    `{ error, value }`: exactly one of the two is non-null, except without repetition (both null).
  */
 export function validateRecurrence(d: RecurrenceDraft, startLocalDate: string): { error: string | null; value: RecurrenceInput | null } {
   const fail = (error: string) => ({ error, value: null });
@@ -254,7 +254,7 @@ export function validateRecurrence(d: RecurrenceDraft, startLocalDate: string): 
   if (d.endKind === 'COUNT') {
     if (!Number.isInteger(d.count) || d.count < 1 || d.count > MAX_OCCURRENCES) return fail('recurrence.invalidCount');
     const value: RecurrenceInput = { ...base, count: d.count };
-    // La última ocurrencia no puede pasar de 366 días tras el inicio (si no, el backend rechaza la regla).
+    // The last occurrence cannot go past 366 days after the start (otherwise the backend rejects the rule).
     if (candidates(value, start, start + MAX_DAYS).length < d.count) return fail('recurrence.untilTooFar');
     return { error: null, value };
   }
@@ -270,7 +270,7 @@ export function validateRecurrence(d: RecurrenceDraft, startLocalDate: string): 
 /**
  * Function: sameRecurrence
  *
- * ¿La regla del borrador es la que ya tiene la serie? (los días solo cuentan en la semanal; los fines ausentes valen `null`).
+ * Is the draft's rule the one the series already has? (days only count in the weekly rule; absent ends are `null`).
  */
 export function sameRecurrence(a: RecurrenceInput | null, b: EventSeries | null): boolean {
   if (a === null || b === null) return a === b;
@@ -287,7 +287,7 @@ type Translate = (key: string, values?: Record<string, string | number>) => stri
 /**
  * Function: recurrenceSummary
  *
- * «Cada 2 semanas el martes y el jueves, 12 veces»: las piezas van a los mensajes `recurrence.summary*`; los días salen del idioma.
+ * «Cada 2 semanas el martes y el jueves, 12 veces»: the pieces go to the `recurrence.summary*` messages; the day names come from the locale.
  */
 export function recurrenceSummary(r: RecurrenceInput | EventSeries, startLocalDate: string, t: Translate, locale: string): string {
   const start = parseDay(startLocalDate) ?? 0;

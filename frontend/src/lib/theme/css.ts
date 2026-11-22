@@ -6,8 +6,8 @@ const kebab = (s: string) => s.replace(/([A-Z])/g, '-$1').toLowerCase();
 /**
  * Function: themeToCss
  *
- * Convierte tokens v2 en una única regla `:root{…}` con los nombres de variable del design system.
- * El acento por defecto se llama `--accent`; el resto `--<grupo>-<clave-en-kebab>` (p. ej. `--bg-surface`).
+ * Converts v2 tokens into a single `:root{…}` rule with the design system's variable names.
+ * The default accent is called `--accent`; the rest are `--<group>-<key-in-kebab>` (e.g. `--bg-surface`).
  */
 export function themeToCss(t: ThemeTokens): string {
   const vars: string[] = [];
@@ -31,7 +31,7 @@ export function themeToCss(t: ThemeTokens): string {
 /**
  * Function: buildThemeCss
  *
- * Hoja de estilos completa del tenant: variables del tema + CSS extra (ADR-0016). `</` se escapa por si el CSS acaba incrustado en HTML.
+ * Complete stylesheet of the tenant: theme variables + extra CSS (ADR-0016). `</` is escaped in case the CSS ends up embedded in HTML.
  */
 export function buildThemeCss(theme: { tokens: ThemeTokens; customCss: string }): string {
   return themeToCss(theme.tokens) + (theme.customCss ? `\n${theme.customCss.replaceAll('</', '<\\/')}` : '');
@@ -40,7 +40,7 @@ export function buildThemeCss(theme: { tokens: ThemeTokens; customCss: string })
 /**
  * Interface: ThemeHtmlAttributes
  *
- * Atributos `data-*` del elemento raíz que activan esquema, densidad y estilo de navegación en el CSS.
+ * `data-*` attributes of the root element that activate scheme, density and navigation style in the CSS.
  */
 export interface ThemeHtmlAttributes {
   'data-theme': 'light' | 'dark';
@@ -51,7 +51,7 @@ export interface ThemeHtmlAttributes {
 /**
  * Function: themeAttributes
  *
- * Atributos del elemento raíz a partir de los tokens (`colorScheme`, `layout.density`, `layout.navStyle`).
+ * Attributes of the root element from the tokens (`colorScheme`, `layout.density`, `layout.navStyle`).
  */
 export function themeAttributes(t: ThemeTokens): ThemeHtmlAttributes {
   return { 'data-theme': t.colorScheme, 'data-density': t.layout.density, 'data-nav': t.layout.navStyle };

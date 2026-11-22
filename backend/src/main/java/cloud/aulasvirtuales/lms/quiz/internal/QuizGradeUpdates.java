@@ -18,10 +18,10 @@ import org.springframework.stereotype.Component;
 /**
  * Class: QuizGradeUpdates
  *
- * La nota del cuestionario de una persona tras calificar a mano o recalificar, con una sola regla para los dos caminos: la nota es la
- * de su celda del calificador (la que ve en «Mis notas»): vacía si algún intento real enviado espera calificación; si no, el método
- * sobre sus intentos calificados ({@link AttemptGrades}). Solo si cambia se publica {@link QuizGradeChanged}; y si además existe y la
- * persona ya ve su nota ({@link QuizReportService#marksShown}), se avisa {@code quiz.graded} con esa nota.
+ * A person's quiz grade after manual grading or regrading, with a single rule for both paths: the grade is that of their grader cell
+ * (the one they see in «Mis notas»): empty if any real submitted attempt awaits grading; otherwise the method over their graded attempts
+ * ({@link AttemptGrades}). {@link QuizGradeChanged} is published only if it changes; and if it also exists and the person already sees
+ * their grade ({@link QuizReportService#marksShown}), {@code quiz.graded} is notified with that grade.
  */
 @Component
 class QuizGradeUpdates {
@@ -41,7 +41,7 @@ class QuizGradeUpdates {
         this.events = events;
     }
 
-    /** La nota del cuestionario de la persona ahora (vacía: sin intentos calificados, o alguno por calificar). */
+    /** The person's quiz grade now (empty: no graded attempts, or one still to be graded). */
     Optional<BigDecimal> current(Config c, UUID userId) {
         List<Attempt> mine = store.attemptsOf(c.itemId(), userId, false);
         if (mine.stream().anyMatch(a -> !a.inProgress() && !Attempt.GRADED.equals(a.state()))) return Optional.empty();
@@ -49,7 +49,7 @@ class QuizGradeUpdates {
                 .map(a -> new AttemptGrades.Attempt(a.number(), a.rawPoints(), a.rawMax())).toList(), c.maxPoints());
     }
 
-    /** Compara con {@code before} (de {@link #current}, antes de escribir); si cambió, publica y, si corresponde, avisa. */
+    /** Compares with {@code before} (from {@link #current}, before writing); if it changed, publishes and, if applicable, notifies. */
     void publishIfChanged(Config c, UUID userId, Optional<BigDecimal> before, UUID actorId, Instant now) {
         Optional<BigDecimal> after = current(c, userId);
         if (same(before, after)) return;

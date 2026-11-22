@@ -5,8 +5,8 @@ import java.util.UUID;
 /**
  * Class: CohortLookup
  *
- * Resultado de buscar una cohorte por su referencia ({@link Roster#resolveCohort}). Con {@code problem} nulo, {@code cohortId} es la
- * cohorte; si no, {@code cohortId} es nulo y {@code problem} es {@link #NOT_FOUND} o {@link #AMBIGUOUS} (varias con el mismo nombre).
+ * Result of looking up a cohort by its reference ({@link Roster#resolveCohort}). With a null {@code problem}, {@code cohortId} is the
+ * cohort; otherwise {@code cohortId} is null and {@code problem} is {@link #NOT_FOUND} or {@link #AMBIGUOUS} (several with the same name).
  */
 public record CohortLookup(UUID cohortId, String problem) {
     public static final String NOT_FOUND = "cohort-not-found";

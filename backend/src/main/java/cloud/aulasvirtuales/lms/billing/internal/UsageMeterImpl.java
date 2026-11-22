@@ -14,9 +14,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Class: UsageMeterImpl
  *
- * Suma uso al mes en curso bajo el bloqueo de la fila (institución, mes). Lo que excede el cupo del plan se carga a los paquetes mientras
- * haya saldo; el resto queda registrado igual (si los cupos no se imponen, la institución simplemente supera el cupo). Siempre en una
- * transacción propia ({@code REQUIRES_NEW}): la medición no participa en la transacción de quien mide y nunca lanza.
+ * Adds usage to the current month under the (institution, month) row lock. What exceeds the plan's allowance is charged to the packs as
+ * long as there is balance; the rest is recorded all the same (if allowances are not enforced, the institution simply exceeds the
+ * allowance). Always in its own transaction ({@code REQUIRES_NEW}): metering does not take part in the metered operation's transaction and
+ * never throws.
  */
 @Component
 class UsageMeterImpl implements UsageMeter {
@@ -58,8 +59,8 @@ class UsageMeterImpl implements UsageMeter {
     /**
      * Function: add
      *
-     * Suma las unidades bajo el bloqueo de la fila (institución, mes). Lo que excede el cupo del plan se carga al saldo de paquetes del
-     * tipo, hasta donde alcance; después invalida el derecho en caché. Las unidades no positivas no hacen nada.
+     * Adds the units under the (institution, month) row lock. What exceeds the plan's allowance is charged to the pack balance of the type,
+     * as far as it reaches; afterwards it invalidates the cached entitlement. Non-positive units do nothing.
      */
     private void add(UUID tenantId, CreditKind kind, long units) {
         if (units <= 0) return;
@@ -89,7 +90,7 @@ class UsageMeterImpl implements UsageMeter {
     /**
      * Function: guarded
      *
-     * Corre el trabajo en una transacción propia y registra el fallo en vez de propagarlo: medir nunca rompe la operación medida.
+     * Runs the work in its own transaction and logs the failure instead of propagating it: metering never breaks the metered operation.
      */
     private void guarded(UUID tenantId, Runnable work) {
         try {

@@ -5,8 +5,8 @@ import java.util.List;
 /**
  * Interface: NotificationTypes
  *
- * Los módulos productores aportan un {@code @Component} que implementa esta interfaz con sus tipos de aviso. El módulo de
- * notificaciones los recoge todos; un código repetido hace fallar el arranque.
+ * Producer modules contribute a {@code @Component} that implements this interface with their notice types. The
+ * notifications module collects them all; a repeated code makes startup fail.
  */
 public interface NotificationTypes {
 

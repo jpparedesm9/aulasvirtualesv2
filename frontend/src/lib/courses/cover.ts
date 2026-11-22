@@ -1,17 +1,17 @@
 /**
  * File: courses/cover.ts
  *
- * Color de portada de los cursos y de sus unidades, determinista a partir del id o de la posición.
+ * Cover color of courses and their units, deterministic from the id or the position.
  */
 export type Cover = 'iris' | 'sunset' | 'sky' | 'leaf' | 'coral';
 const COVERS: Cover[] = ['iris', 'sunset', 'sky', 'leaf', 'coral'];
-/** Degradado de portada de cada color (tarjeta de curso y tarjeta de la ficha). */
+/** Cover gradient of each color (course card and detail-page card). */
 export const COVER_CLASSES: Record<Cover, string> = { iris: 'from-iris-300 to-iris-500', sunset: 'from-citrus-300 to-coral-500', sky: 'from-sky-300 to-sky-500', leaf: 'from-leaf-300 to-leaf-500', coral: 'from-coral-300 to-coral-500' };
 
 /**
  * Function: coverFor
  *
- * Color de portada estable por curso (hash simple del id).
+ * Stable cover color per course (simple hash of the id).
  */
 export function coverFor(id: string): Cover {
   let h = 0;
@@ -22,6 +22,6 @@ export function coverFor(id: string): Cover {
 /**
  * Function: coverForUnit
  *
- * Color de portada de una unidad: rota por su posición.
+ * Cover color of a unit: rotates by its position.
  */
 export const coverForUnit = (position: number): Cover => COVERS[position % COVERS.length]!;
