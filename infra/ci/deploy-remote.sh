@@ -20,6 +20,9 @@
 set -uo pipefail
 set -f
 
+# Temp file that receives each poll's output; removed by the EXIT trap once it exists.
+chunk=""
+
 # Function: err
 # Prints an error message in Spanish to stderr.
 err() {
@@ -72,9 +75,9 @@ main() {
     return 2
   fi
 
-  local chunk
   chunk="$(mktemp "${TMPDIR:-/tmp}/deploy-remote.XXXXXX")" || { err "no se pudo crear un archivo temporal"; return 1; }
-  trap 'rm -f "$chunk"' EXIT
+  # chunk lives at script scope on purpose: the EXIT trap runs after main returns, when a local would be gone.
+  trap 'rm -f "${chunk:-}"' EXIT
 
   local order="start $tag" rc
   [ -n "$mode" ] && order="start $tag dry-run"

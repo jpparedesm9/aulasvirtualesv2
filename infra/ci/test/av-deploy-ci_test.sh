@@ -461,6 +461,24 @@ sc_remote_offset() {
 }
 t "runner: el desplazamiento avanza; la salida es idéntica al registro (ningún byte repetido)" sc_remote_offset
 
+sc_remote_tmp_clean() {
+  local mode d
+  for mode in ok exit7 timeout; do
+    rreset
+    d="$TMP/tmpdir-$mode"; mkdir -p "$d"
+    RC=0
+    case "$mode" in
+      ok) TMPDIR="$d" DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$? ;;
+      exit7) FAKE_DEPLOY_EXIT=7 TMPDIR="$d" DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$? ;;
+      timeout) FAKE_TMUX_HANG=1 TMPDIR="$d" DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 MAX_WAIT_SECONDS=1 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$? ;;
+    esac
+    case "$mode:$RC" in ok:0|exit7:1|timeout:1) ;; *) echo "$mode dio $RC" >&2; return 1 ;; esac
+    [ -z "$(ls "$d")" ] || { echo "$mode dejó archivos en TMPDIR" >&2; return 1; }
+    ! grep -q unbound "$ERR" || return 1
+  done
+}
+t "runner: el archivo temporal se borra al salir (éxito, EXIT=7, timeout) sin 'unbound'" sc_remote_tmp_clean
+
 # --- FIN de los escenarios de la Tarea 2. ---
 
 echo "Resultado (av-deploy-ci_test): $PASS PASS, $FAILS FAIL"
