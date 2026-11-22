@@ -224,3 +224,35 @@ de puesta en marcha del registro; `infra/README.md`; `CONTRIBUTING.md` (publicar
 - Cómo adaptar los escenarios existentes del arnés.
 - Forma de derivar la URL `https` del repositorio a partir de `origin`.
 - Si `release.sh` reutiliza `lib/common.sh` (corre fuera del servidor: no debe depender de rutas de producción).
+
+## 8. Enmiendas tras la revisión final (2026-11-21)
+
+La revisión final de la rama (veredicto «fusionar con arreglos») cambió dos puntos del diseño. Lo de arriba se deja como
+se escribió; donde choca, mandan estas enmiendas.
+
+### 8.1 La marca de commit que se comprueba es propia del proyecto (enmienda a 5.2 y 5.4)
+
+- **Qué cambia:** la comprobación de commit de 5.4 lee la marca **`cloud.aulasvirtuales.revision`**, no
+  `org.opencontainers.image.revision`. `release.sh` (5.2, paso 5) pone `cloud.aulasvirtuales.revision=<commit>` **además**
+  de las tres marcas OCI, que se conservan (`image.source` es la que enlaza el paquete con el repositorio en GHCR). El
+  procedimiento manual del `.tar` (`docs/deploy.md` §6.5.1) también pone la marca propia con `--label`.
+- **Motivo:** la regla `lenient` de 5.4 («sin marca = imagen antigua, se acepta») descansaba en que la imagen base no
+  trajera `org.opencontainers.image.revision`. La imagen del backend ya hereda otras marcas OCI de la base
+  (`created`, `description`, `title`, `version`); si la base añadiera `revision`, toda imagen hecha con `--build` o con el
+  `.tar` heredaría el commit de la base, `rollback.sh` rechazaría esas imágenes locales y `--image` abortaría: las dos
+  salidas de emergencia caerían a la vez por una causa ajena al proyecto. Una marca con el prefijo del proyecto solo la
+  pone `release.sh` (o el operador, a propósito).
+- La etiqueta se resuelve siempre como `refs/tags/<etiqueta>^{commit}` (no `<etiqueta>^{commit}`), en el servidor y en
+  `release.sh`, para que una rama u otra referencia del mismo nombre no cambie el commit esperado.
+
+### 8.2 `--image` restaura cualquier etiqueta que `docker load` haya pisado (enmienda a 5.3)
+
+- **Qué cambia:** el punto «`--image` no deja una imagen mala con el nombre bueno» de 5.3 anotaba solo el identificador de
+  `aulasvirtuales/backend:<etiqueta>`. Ahora, **antes** de `docker load`, se toma una foto de **todas** las referencias
+  locales con su id (`docker images --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}'`). Si la comprobación falla:
+  si la referencia cargada estaba en la foto, se le devuelve su id con `docker tag <id> <referencia>`; si no estaba, se
+  quita con `docker rmi <referencia>` (un id sin nombre que ya existía no se toca). El error dice qué referencia se
+  restauró o se quitó. Es el único mecanismo: sustituye al anterior.
+- **Motivo:** el `.tar` lleva incrustado el nombre con el que se guardó. Con un archivo equivocado en una emergencia (p. ej.
+  en marcha `v0.0.1`, se despliega `v0.0.2` y el `.tar` es `aulasvirtuales/backend:v0.0.1`), `docker load` pisaba esa
+  otra etiqueta y la rama de fallo la borraba, aunque fuera la versión en marcha o el destino de `.previous`.
