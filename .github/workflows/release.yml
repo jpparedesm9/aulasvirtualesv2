@@ -1,22 +1,26 @@
 # Release workflow: pushing a tag vX.Y.Z builds and publishes the backend image to GHCR,
-# deploys it to the Proxmox host over SSH (after a manual approval) and then deploys the
-# Cloudflare Workers. It only orchestrates the existing scripts; nothing here replaces them.
+# deploys it to the Proxmox host over SSH (after the operator approves it ON THE HOST) and then
+# deploys the Cloudflare Workers. It only orchestrates the existing scripts; nothing here replaces them.
 #
 # Flow (each job stops the next one if it fails):
 #   meta     validates the tag (vX.Y.Z) and that its commit is an ancestor of origin/main
 #   image    infra/bin/release.sh <tag>            -> ghcr.io/jpparedesm9/aulasvirtualesv2-backend:<tag>
-#   backend  infra/ci/deploy-remote.sh <tag>       -> host forced command av-deploy-ci.sh (Environment
-#                                                     "production": a required reviewer approves here)
+#   backend  infra/ci/deploy-remote.sh <tag>       -> host forced command av-deploy-ci.sh; a real start
+#                                                     needs the operator's host-side `av-deploy-ci.sh
+#                                                     approve <tag>` (the client waits up to 20 min)
 #   workers  same sequence as `make deploy-workers`; on a dry run it builds the Workers and runs
 #            `wrangler deploy --dry-run` without the Cloudflare token
 #
 # Manual run: Actions > Release > Run workflow (tag + dry_run, which defaults to true). A dry run
 # pushes nothing and deploys nothing: image and backend only print their plans, and workers really
 # builds (OpenNext, SCORM player, tests) and runs wrangler in dry-run mode. CLOUDFLARE_API_TOKEN is
-# never given to the dry-run steps. A dry run still waits for the Environment approvals.
+# never given to the dry-run steps. A dry run needs no approval: the host only asks for one on a real start.
 #
 # One-time operator setup (details in docs/deploy.md section 6.5.6):
-#   - Environment "production" with a required reviewer (the operator).
+#   - Environment "production" for the secrets and the main / v* ref restriction (no required
+#     reviewers: the approval is the host-side `approve`; `workers` is gated transitively by a
+#     successful `backend`, and `image` publishes without approval, a residual risk documented
+#     in docs/deploy.md section 6.5.6).
 #   - Secrets: DEPLOY_SSH_KEY, DEPLOY_SSH_KNOWN_HOSTS, DEPLOY_SSH_HOST (name or IP only; the user is
 #     fixed to root below) and CLOUDFLARE_API_TOKEN (Workers permission).
 #   - GHCR package: "Manage Actions access" > add this repository with the Write role, so that
@@ -155,7 +159,8 @@ jobs:
     name: Backend en el servidor (SSH)
     needs: [meta, image]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 20 min of approval wait + 45 min of deployment + margin.
+    timeout-minutes: 90
     environment: production
     permissions:
       contents: read

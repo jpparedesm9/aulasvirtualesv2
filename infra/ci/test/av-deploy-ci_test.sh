@@ -608,14 +608,21 @@ RUNNER="$CI_DIR/deploy-remote.sh"
 SSH_CALLS="$TMP/ssh.calls"
 SSH_COUNT="$TMP/ssh.count"   # number of poll calls seen by the fake ssh
 SSH_FAILED="$TMP/ssh.failed" # number of 255 failures already injected
+SSH_STARTS="$TMP/ssh.starts" # number of start calls seen by the fake ssh
 
 # ssh falso: anota la orden, puede fallar con 255 en los `poll` (FAKE_SSH_FAIL_N veces; de forma
-# determinista con un contador en archivo), puede terminar el deploy justo antes del poll número
+# determinista con un contador en archivo), puede conceder la aprobación justo antes del `start`
+# número FAKE_SSH_APPROVE_AT (para simular al operador que aprueba mientras el cliente espera), puede terminar el deploy justo antes del poll número
 # FAKE_SSH_FINISH_AT, y ejecuta el script del host con SSH_ORIGINAL_COMMAND="$*" (como sshd).
 cat > "$TMP/fake-ssh" <<STUB
 #!/usr/bin/env bash
 echo "\$*" >> "$SSH_CALLS"
 case "\$*" in
+  start\ *)
+    s=\$(cat "$SSH_STARTS" 2>/dev/null || echo 0); s=\$((s + 1)); echo "\$s" > "$SSH_STARTS"
+    if [ -n "\${FAKE_SSH_APPROVE_AT:-}" ] && [ "\$s" -eq "\$FAKE_SSH_APPROVE_AT" ]; then
+      mkdir -p "\$STATE_DIR/approvals"; echo \$((\$(date +%s) + 3600)) > "\$STATE_DIR/approvals/v2.19.0"
+    fi ;;
   poll\ *)
     n=\$(cat "$SSH_COUNT" 2>/dev/null || echo 0); n=\$((n + 1)); echo "\$n" > "$SSH_COUNT"
     if [ -n "\${FAKE_SSH_FAIL_N:-}" ]; then
@@ -630,7 +637,9 @@ SSH_ORIGINAL_COMMAND="\$*" exec bash "$SCRIPT"
 STUB
 chmod +x "$TMP/fake-ssh"
 
-rreset() { reset; grant v2.19.0; grant v2.18.0; rm -f "$SSH_CALLS" "$SSH_COUNT" "$SSH_FAILED"; unset FAKE_SSH_FAIL_N FAKE_SSH_FINISH_AT; }
+rreset() { reset; grant v2.19.0; grant v2.18.0; rm -f "$SSH_CALLS" "$SSH_COUNT" "$SSH_FAILED" "$SSH_STARTS"; unset FAKE_SSH_FAIL_N FAKE_SSH_FINISH_AT FAKE_SSH_APPROVE_AT; }
+# rreset_noappr: like rreset but with NO approval on the host (the operator has not run `approve`).
+rreset_noappr() { rreset; rm -rf "$STATE_DIR/approvals"; }
 
 # runremote <args>...: runs the runner client with the fake ssh; leaves RC, $OUT and $ERR.
 runremote() {
@@ -805,6 +814,90 @@ sc_remote_downgrade() {
   grep -q 'rollback.sh' "$ERR" && ! grep -q '^poll ' "$SSH_CALLS"
 }
 t "runner: start rechazado por degradación (exit 5) -> exit 1 y menciona rollback.sh" sc_remote_downgrade
+
+# --- approval wait (start exit 6) ---------------------------------------------------------------
+starts_seen() { grep -c '^start ' "$SSH_CALLS" 2>/dev/null || true; }
+
+sc_remote_no_approval() {
+  rreset_noappr
+  RC=0
+  DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 APPROVAL_WAIT_SECONDS=1 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 1 ] || return 1
+  grep -q 'approve' "$ERR" && grep -q 'no se inició' "$ERR" && grep -q 'Re-run failed jobs' "$ERR" || return 1
+  grep -q 'approve v2.19.0' "$ERR" || return 1
+  [ ! -e "$STATE_DIR/v2.19.0.log" ] && no_calls && ! grep -q '^poll ' "$SSH_CALLS"
+}
+t "runner: sin aprobación y espera agotada -> exit 1, 'no se inició', cómo aprobar; nada tocado en el host" sc_remote_no_approval
+
+sc_remote_approval_appears() {
+  rreset_noappr
+  export FAKE_SSH_APPROVE_AT=3
+  RC=0
+  DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 APPROVAL_WAIT_SECONDS=30 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 0 ] || return 1
+  [ "$(starts_seen)" -eq 3 ] || return 1
+  # Every byte of the host log exactly once, nothing from the failed attempts mixed into stdout.
+  cmp -s "$OUT" "$STATE_DIR/v2.19.0.log" && grep -q 'deploy-falso args' "$OUT" && approval_gone v2.19.0
+}
+t "runner: la aprobación aparece en el 3.er intento -> exit 0, el log completo una sola vez (cmp)" sc_remote_approval_appears
+
+sc_remote_notice_throttled() {
+  rreset_noappr
+  export FAKE_SSH_APPROVE_AT=5
+  RC=0
+  DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 APPROVAL_WAIT_SECONDS=30 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 0 ] && [ "$(starts_seen)" -eq 5 ] || return 1
+  # Default period (60 s): shown once although there were 4 retries.
+  [ "$(grep -c 'falta una aprobación vigente' "$ERR")" -eq 1 ] || return 1
+  # Period 0: shown on every refused attempt (4).
+  rreset_noappr
+  export FAKE_SSH_APPROVE_AT=5
+  RC=0
+  DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 APPROVAL_WAIT_SECONDS=30 APPROVAL_NOTICE_SECONDS=0 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 0 ] && [ "$(grep -c 'falta una aprobación vigente' "$ERR")" -eq 4 ]
+}
+t "runner: el mensaje del servidor sale la primera vez y luego solo cada APPROVAL_NOTICE_SECONDS" sc_remote_notice_throttled
+
+sc_remote_wait_invalid() {
+  local v
+  for v in abc 0 00 -5 "" 1.5 "1 2"; do
+    rreset_noappr
+    RC=0
+    DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 APPROVAL_WAIT_SECONDS="$v" bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+    [ "$RC" -eq 2 ] || { echo "APPROVAL_WAIT_SECONDS='$v' dio $RC" >&2; return 1; }
+    [ ! -e "$SSH_CALLS" ] || return 1
+  done
+  rreset_noappr
+  RC=0
+  DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 APPROVAL_NOTICE_SECONDS=abc bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 2 ] && [ ! -e "$SSH_CALLS" ]
+}
+t "runner: APPROVAL_WAIT_SECONDS no válido (abc, 0, negativo, vacío) -> exit 2 sin llamar a ssh" sc_remote_wait_invalid
+
+sc_remote_busy_not_retried() {
+  rreset
+  : > "$MARK"
+  RC=0
+  DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 APPROVAL_WAIT_SECONDS=30 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  # Approved but busy (3): a single start, no retry (only exit 6 is retried).
+  [ "$RC" -eq 1 ] && [ "$(starts_seen)" -eq 1 ]
+}
+t "runner: start ocupado (3) no se reintenta durante la espera" sc_remote_busy_not_retried
+
+sc_remote_255_not_retried() {
+  rreset_noappr
+  local wrapper="$TMP/fake-ssh-255b"
+  cat > "$wrapper" <<STUB
+#!/usr/bin/env bash
+case "\$*" in start\ *) echo "\$*" >> "$SSH_CALLS"; exit 255 ;; esac
+exec "$TMP/fake-ssh" "\$@"
+STUB
+  chmod +x "$wrapper"
+  RC=0
+  DEPLOY_SSH="$wrapper" POLL_SECONDS=0 APPROVAL_WAIT_SECONDS=30 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 1 ] && [ "$(starts_seen)" -eq 1 ] && grep -q 'PUEDE haberse iniciado' "$ERR"
+}
+t "runner: start con ssh 255 no se reintenta durante la espera" sc_remote_255_not_retried
 
 # --- FIN de los escenarios de la Tarea 2. ---
 
