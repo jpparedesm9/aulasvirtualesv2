@@ -96,7 +96,7 @@ print_plan() {
       image_step="docker pull <registro>:$TAG, comprobar arquitectura y commit, docker tag <registro>:$TAG $IMAGE_REPO:$TAG y docker rmi <registro>:$TAG   (<registro> = IMAGE_REGISTRY_REPO del .env)"
       registry_note="; comprobar que la imagen <registro>:$TAG existe en el registro (docker manifest inspect)" ;;
     build) image_step="docker compose -f $COMPOSE_FILE --env-file $ENV_FILE build app   (la imagen queda como $IMAGE_REPO:$TAG; se comprueba su arquitectura)" ;;
-    tar) image_step="docker load -i $IMAGE_TAR   y   docker tag <imagen cargada> $IMAGE_REPO:$TAG" ;;
+    tar) image_step="docker images (foto de las etiquetas locales), docker load -i $IMAGE_TAR, comprobar arquitectura y commit (si no sirve, se devuelven las etiquetas que pisó la carga)   y   docker tag <imagen cargada> $IMAGE_REPO:$TAG" ;;
   esac
   cat <<PLAN
 deploy.sh $TAG --dry-run: se muestran los pasos; no se ejecuta nada.
@@ -205,8 +205,31 @@ confirm_migrations() {
   esac
 }
 
+# undo_load <referencia cargada> <foto>: la imagen que cargó docker load no sirve; deja las etiquetas
+# locales como estaban. <foto> son las líneas «referencia id» de `docker images` tomadas ANTES de cargar:
+# si la referencia estaba, se le devuelve su id (docker load la pisó: puede ser la versión en marcha o
+# el destino de .previous); si no estaba, se quita. Si lo cargado es un id sin nombre que ya existía, no
+# se toca. Imprime qué hizo, para el mensaje de error.
+undo_load() {
+  local ref="$1" snapshot="$2" prev_id
+  prev_id="$(printf '%s\n' "$snapshot" | awk -v r="$ref" '$1 == r && !seen { print $2; seen = 1 }')"
+  if [ -n "$prev_id" ]; then
+    if docker tag "$prev_id" "$ref" >/dev/null 2>&1; then
+      echo "se restauró $ref a la imagen que tenía antes ($prev_id)"
+    else
+      echo "no se pudo restaurar $ref; restáurala a mano: docker tag $prev_id $ref"
+    fi
+  elif printf '%s\n' "$snapshot" | awk -v r="$ref" '$2 == r { found = 1 } END { exit !found }'; then
+    echo "$ref ya existía antes de cargar el archivo: no se quita"
+  elif docker rmi "$ref" >/dev/null 2>&1; then
+    echo "se quitó $ref, que no existía antes de cargar el archivo"
+  else
+    echo "no se pudo quitar $ref, que no existía antes de cargar el archivo; quítala a mano: docker rmi $ref"
+  fi
+}
+
 obtain_image() {
-  local out ref before_id
+  local out ref snapshot undone
   case "$IMAGE_MODE" in
     registry)
       fetch_image "$TAG" || die "no se pudo obtener una imagen válida de $(registry_repo):$TAG; el .env sigue en ${PREVIOUS:-la versión anterior}"
@@ -217,22 +240,17 @@ obtain_image() {
       verify_image "$IMAGE_REPO:$TAG" "$TAG" arch || die "la imagen compilada no sirve en este servidor; el .env sigue en ${PREVIOUS:-la versión anterior}"
       ;;
     tar)
-      # Si el tar trae justo $IMAGE_REPO:$TAG, docker load pisa el nombre local: se anota qué había para
-      # poder devolverlo si la imagen cargada no sirve.
-      before_id="$(image_id "$IMAGE_REPO:$TAG")"
+      # docker load pisa el nombre que traiga el tar, sea cual sea (también otra versión local): se toma una
+      # foto de todas las referencias locales con su id para devolverlas si la imagen cargada no sirve.
+      snapshot="$(docker images --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}')" \
+        || die "no se pudieron listar las imágenes locales (docker images); no se carga nada"
       log "docker load -i $IMAGE_TAR"
       out="$(docker load -i "$IMAGE_TAR")" || die "docker load falló"
       ref="$(printf '%s\n' "$out" | sed -n -e 's/^Loaded image: //p' -e 's/^Loaded image ID: //p' | tail -n 1)"
       [ -n "$ref" ] || die "no se pudo saber qué imagen cargó docker load"
       if ! verify_image "$ref" "$TAG" lenient; then
-        if [ "$ref" != "$IMAGE_REPO:$TAG" ]; then
-          docker rmi "$ref" >/dev/null 2>&1 || log "aviso: no se pudo quitar la imagen cargada $ref; quítala a mano: docker rmi $ref"
-        elif [ -n "$before_id" ]; then
-          docker tag "$before_id" "$IMAGE_REPO:$TAG" || log "aviso: no se pudo restaurar $IMAGE_REPO:$TAG; restáurala a mano: docker tag $before_id $IMAGE_REPO:$TAG"
-        else
-          docker rmi "$IMAGE_REPO:$TAG" >/dev/null 2>&1 || log "aviso: no se pudo quitar $IMAGE_REPO:$TAG; quítala a mano: docker rmi $IMAGE_REPO:$TAG"
-        fi
-        die "la imagen de $IMAGE_TAR no sirve para desplegar $TAG; el .env sigue en ${PREVIOUS:-la versión anterior}"
+        undone="$(undo_load "$ref" "$snapshot")"
+        die "la imagen de $IMAGE_TAR no sirve para desplegar $TAG ($undone); el .env sigue en ${PREVIOUS:-la versión anterior}"
       fi
       if [ "$ref" != "$IMAGE_REPO:$TAG" ]; then
         docker tag "$ref" "$IMAGE_REPO:$TAG" || die "docker tag $ref $IMAGE_REPO:$TAG falló"

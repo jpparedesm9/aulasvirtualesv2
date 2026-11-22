@@ -103,6 +103,7 @@ case "$sub" in
   inspect) echo "${FAKE_HEALTH:-healthy}" ;;
   manifest)
     [ -z "${FAKE_MANIFEST_MISSING:-}" ] || { [ -z "${FAKE_MANIFEST_ERR:-}" ] || echo "$FAKE_MANIFEST_ERR" >&2; exit 1; } ;;
+  images) [ -z "${FAKE_IMAGES:-}" ] || printf '%s\n' "$FAKE_IMAGES" ;;
   pull) [ -z "${FAKE_PULL_FAIL:-}" ] || exit 1 ;;
   rmi) exit "${FAKE_RMI_RC:-0}" ;;
   load) echo "Loaded image: ${FAKE_LOADED_REF:-aulasvirtuales/backend:fake-loaded}" ;;
@@ -116,7 +117,6 @@ case "$sub" in
       *cloud.aulasvirtuales.revision*)
         if [ "${FAKE_REVISION+set}" = set ]; then echo "$FAKE_REVISION"
         else "$REAL_GIT" -C "$APP_DIR" rev-parse --verify -q "refs/tags/${ref##*:}^{commit}" || true; fi ;;
-      *.Id*) echo "${FAKE_IMAGE_ID:-sha256:fake}" ;;
       # La marca OCI la puede heredar la imagen base: los scripts no deben mirarla.
       *org.opencontainers.image.revision*) echo "${FAKE_OCI_REVISION:-}" ;;
     esac ;;
@@ -537,20 +537,48 @@ run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
 t "[tar-con-marca] despliega con 0" rc_is 0
 t "[tar-con-marca] APP_VERSION=v0.0.2" env_is v0.0.2
 t "[tar-con-marca] la marca coincide: sin aviso" out_hasnt 'no trae la marca'
+# docker load puede pisar cualquier etiqueta local: antes de cargar se toma una foto de todas
+# (docker images) y, si la imagen cargada no sirve, se devuelve la que pisó o se quita la que no existía.
+FOTO='aulasvirtuales/backend:v0.0.1 sha256:enmarcha
+aulasvirtuales/backend:v0.0.2 sha256:antes
+postgres:16 sha256:pg'
 scenario tar-pisa-restaura
 : > "$S/imagen.tar"
-EXTRA_ENV=(FAKE_LOADED_REF=aulasvirtuales/backend:v0.0.2 FAKE_ARCH=arm64 FAKE_IMAGE_ID=sha256:antes)
+EXTRA_ENV=(FAKE_LOADED_REF=aulasvirtuales/backend:v0.0.2 FAKE_ARCH=arm64 FAKE_IMAGES="$FOTO")
 run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
 t "[tar-pisa-restaura] falla" rc_not0
-t "[tar-pisa-restaura] anota el id previo ANTES de docker load" before 'docker image inspect .*\.Id.* aulasvirtuales/backend:v0\.0\.2' 'docker load'
-t "[tar-pisa-restaura] restaura la etiqueta local con el id previo" has 'docker tag sha256:antes aulasvirtuales/backend:v0\.0\.2$'
+t "[tar-pisa-restaura] toma la foto de las imágenes locales ANTES de docker load" before 'docker images --no-trunc --format' 'docker load'
+t "[tar-pisa-restaura] restaura la etiqueta local con el id de la foto" has 'docker tag sha256:antes aulasvirtuales/backend:v0\.0\.2$'
+t "[tar-pisa-restaura] no la quita" nolines 'docker rmi aulasvirtuales/backend:v0\.0\.2'
+t "[tar-pisa-restaura] el mensaje dice qué referencia se restauró" out_has 'restaur.*aulasvirtuales/backend:v0\.0\.2'
+t "[tar-pisa-restaura] el .env no cambia" env_is v0.0.1
 scenario tar-pisa-sin-previa
 : > "$S/imagen.tar"
-EXTRA_ENV=(FAKE_LOADED_REF=aulasvirtuales/backend:v0.0.2 FAKE_ARCH=arm64 FAKE_IMAGE_ID=sha256:antes FAKE_IMAGE_MISSING=1)
+EXTRA_ENV=(FAKE_LOADED_REF=aulasvirtuales/backend:v0.0.2 FAKE_ARCH=arm64 FAKE_IMAGES='aulasvirtuales/backend:v0.0.1 sha256:enmarcha')
 run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
 t "[tar-pisa-sin-previa] falla" rc_not0
 t "[tar-pisa-sin-previa] quita la etiqueta que trajo el tar" has 'docker rmi aulasvirtuales/backend:v0\.0\.2$'
 t "[tar-pisa-sin-previa] no restaura ningún id" nolines 'docker tag sha256'
+t "[tar-pisa-sin-previa] el mensaje dice qué referencia se quitó" out_has 'quit.*aulasvirtuales/backend:v0\.0\.2'
+# El caso de la revisión final: en marcha v0.0.1, se despliega v0.0.2 y el tar trae aulasvirtuales/backend:v0.0.1.
+scenario tar-pisa-otra
+: > "$S/imagen.tar"
+EXTRA_ENV=(FAKE_LOADED_REF=aulasvirtuales/backend:v0.0.1 FAKE_IMAGES="$FOTO")
+run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
+t "[tar-pisa-otra] falla (el commit no es el de v0.0.2)" rc_not0
+t "[tar-pisa-otra] restaura aulasvirtuales/backend:v0.0.1 a su id previo" has 'docker tag sha256:enmarcha aulasvirtuales/backend:v0\.0\.1$'
+t "[tar-pisa-otra] NO borra la versión en marcha" nolines 'docker rmi aulasvirtuales/backend:v0\.0\.1'
+t "[tar-pisa-otra] no reetiqueta como v0.0.2" nolines 'docker tag .* aulasvirtuales/backend:v0\.0\.2'
+t "[tar-pisa-otra] el mensaje dice qué referencia se restauró" out_has 'restaur.*aulasvirtuales/backend:v0\.0\.1'
+t "[tar-pisa-otra] el .env sigue en v0.0.1" env_is v0.0.1
+t "[tar-pisa-otra] el árbol vuelve a v0.0.1" head_is v0.0.1
+# Un tar sin nombre (docker load dice «Loaded image ID»): si ese id ya existía en local, no se borra.
+scenario tar-id-existente
+: > "$S/imagen.tar"
+EXTRA_ENV=(FAKE_LOADED_REF=sha256:enmarcha FAKE_ARCH=arm64 FAKE_IMAGES="$FOTO")
+run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
+t "[tar-id-existente] falla" rc_not0
+t "[tar-id-existente] no borra una imagen que ya existía" nolines 'docker rmi'
 # La marca OCI heredada de la imagen base no cuenta: sin la marca propia, --image avisa y sigue.
 scenario tar-oci-heredada
 : > "$S/imagen.tar"

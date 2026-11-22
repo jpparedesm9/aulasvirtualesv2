@@ -68,7 +68,6 @@ image_field() {
   [ "$v" != "<no value>" ] || v=""
   printf '%s\n' "$v"
 }
-image_id() { image_field "$1" '{{.Id}}'; }
 image_arch() { image_field "$1" '{{.Architecture}}'; }
 image_revision() { image_field "$1" "{{index .Config.Labels \"$REVISION_LABEL\"}}"; }
 
