@@ -14,7 +14,7 @@
 #   MAX_WAIT_SECONDS   (2700) give up following after this long (the remote deploy keeps running)
 #   SSH_FAILURES_MAX   (5)    consecutive ssh failures (exit 255) tolerated while polling
 #
-# Exit codes: 0 only when the deployment finished with EXIT=0; 1 for any other outcome;
+# Exit codes: 0 only when the deployment finished with AV_DEPLOY_CI_EXIT=0; 1 for any other outcome;
 # 2 for an invalid tag/argument or an empty DEPLOY_SSH. The server log is printed as it arrives.
 
 set -uo pipefail
@@ -87,6 +87,10 @@ main() {
   if [ "$rc" -ne 0 ]; then
     if [ "$rc" -eq 3 ]; then
       err "el servidor ya tiene un despliegue en marcha; no se inició otro"
+    elif [ "$rc" -eq 5 ]; then
+      err "el servidor rechazó $tag: es anterior a la versión en producción; volver atrás se hace a mano con rollback.sh (docs/deploy.md §6.5)"
+    elif [ "$rc" -eq 255 ]; then
+      err "ssh se cortó al iniciar $tag: el despliegue PUEDE haberse iniciado. Revisa el servidor antes de reintentar (tmux -L av-deploy-ci ls; registro en /var/lib/av-deploy-ci/$tag.log)"
     else
       err "no se pudo iniciar el despliegue de $tag (ssh/start devolvió $rc)"
     fi
@@ -113,7 +117,7 @@ main() {
         err "el despliegue de $tag terminó con error. Si fue por una migración incompatible (breaking), se despliega a mano: ver docs/deploy.md §6.5"
         return 1 ;;
       12)
-        err "la sesión del despliegue de $tag desapareció en el servidor sin dejar EXIT=; revisa el servidor a mano (registro en /var/lib/av-deploy-ci/$tag.log)"
+        err "la sesión del despliegue de $tag desapareció en el servidor sin dejar AV_DEPLOY_CI_EXIT=; revisa el servidor a mano (registro en /var/lib/av-deploy-ci/$tag.log)"
         return 1 ;;
       0)
         fails=0 ;;

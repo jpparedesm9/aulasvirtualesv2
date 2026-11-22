@@ -571,6 +571,33 @@ sc_remote_tmp_clean() {
 }
 t "runner: el archivo temporal se borra al salir (éxito, AV_DEPLOY_CI_EXIT=7, timeout) sin 'unbound'" sc_remote_tmp_clean
 
+sc_remote_start_255() {
+  rreset
+  local wrapper="$TMP/fake-ssh-255"
+  cat > "$wrapper" <<STUB
+#!/usr/bin/env bash
+case "\$*" in start\ *) exit 255 ;; esac
+exec "$TMP/fake-ssh" "\$@"
+STUB
+  chmod +x "$wrapper"
+  RC=0
+  DEPLOY_SSH="$wrapper" POLL_SECONDS=0 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 1 ] || return 1
+  grep -q 'PUEDE haberse iniciado' "$ERR" && grep -q 'tmux -L av-deploy-ci ls' "$ERR" || return 1
+  ! grep -q 'no se pudo iniciar' "$ERR" || return 1
+  ! grep -q '^poll ' "$SSH_CALLS" 2>/dev/null
+}
+t "runner: start corta con ssh 255 -> exit 1 y avisa que el despliegue PUEDE haberse iniciado" sc_remote_start_255
+
+sc_remote_downgrade() {
+  rreset
+  export FAKE_APP_VERSION=v2.19.0
+  runremote v2.18.0
+  [ "$RC" -eq 1 ] || return 1
+  grep -q 'rollback.sh' "$ERR" && ! grep -q '^poll ' "$SSH_CALLS"
+}
+t "runner: start rechazado por degradación (exit 5) -> exit 1 y menciona rollback.sh" sc_remote_downgrade
+
 # --- FIN de los escenarios de la Tarea 2. ---
 
 echo "Resultado (av-deploy-ci_test): $PASS PASS, $FAILS FAIL"

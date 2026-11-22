@@ -7,10 +7,13 @@
 #   image    infra/bin/release.sh <tag>            -> ghcr.io/jpparedesm9/aulasvirtualesv2-backend:<tag>
 #   backend  infra/ci/deploy-remote.sh <tag>       -> host forced command av-deploy-ci.sh (Environment
 #                                                     "production": a required reviewer approves here)
-#   workers  same sequence as `make deploy-workers` (skipped on a dry run)
+#   workers  same sequence as `make deploy-workers`; on a dry run it builds the Workers and runs
+#            `wrangler deploy --dry-run` without the Cloudflare token
 #
 # Manual run: Actions > Release > Run workflow (tag + dry_run, which defaults to true). A dry run
-# builds nothing, pushes nothing and deploys nothing: it only prints the steps.
+# pushes nothing and deploys nothing: image and backend only print their plans, and workers really
+# builds (OpenNext, SCORM player, tests) and runs wrangler in dry-run mode. CLOUDFLARE_API_TOKEN is
+# never given to the dry-run steps. A dry run still waits for the Environment approvals.
 #
 # One-time operator setup (details in docs/deploy.md section 6.5.6):
 #   - Environment "production" with a required reviewer (the operator).
@@ -202,8 +205,9 @@ jobs:
 
   workers:
     name: Workers de Cloudflare
+    # No job-level `if`: a failed or skipped backend must still skip this job (implicit success()),
+    # while a dry run now runs it with step-level conditions.
     needs: [meta, backend]
-    if: needs.meta.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
@@ -243,18 +247,31 @@ jobs:
         run: pnpm cf:build
 
       - name: Desplegar el Worker público
+        if: needs.meta.outputs.dry_run != 'true'
         working-directory: frontend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm cf:deploy:public
 
+      - name: Ensayo del Worker público (sin token)
+        if: needs.meta.outputs.dry_run == 'true'
+        working-directory: frontend
+        run: pnpm exec wrangler deploy --dry-run
+
       - name: Desplegar el Worker de administración
+        if: needs.meta.outputs.dry_run != 'true'
         working-directory: frontend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm cf:deploy:admin
 
+      - name: Ensayo del Worker de administración (sin token)
+        if: needs.meta.outputs.dry_run == 'true'
+        working-directory: frontend
+        run: pnpm exec wrangler deploy --dry-run -c wrangler.admin.jsonc
+
       - name: Desplegar el Worker de vídeo (media)
+        if: needs.meta.outputs.dry_run != 'true'
         working-directory: media-worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -262,10 +279,26 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run deploy
 
+      - name: Ensayo del Worker de vídeo (sin token)
+        if: needs.meta.outputs.dry_run == 'true'
+        working-directory: media-worker
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec wrangler deploy --dry-run
+
       - name: Desplegar el Worker de SCORM
+        if: needs.meta.outputs.dry_run != 'true'
         working-directory: scorm-worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           pnpm install --frozen-lockfile
           pnpm run deploy
+
+      - name: Ensayo del Worker de SCORM (sin token)
+        if: needs.meta.outputs.dry_run == 'true'
+        working-directory: scorm-worker
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build:player && pnpm test && pnpm typecheck
+          pnpm exec wrangler deploy --dry-run
