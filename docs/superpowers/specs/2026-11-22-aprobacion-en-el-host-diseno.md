@@ -4,7 +4,7 @@ Fecha: 2026-11-22 · Estado: **aprobado (2026-11-22)** · Complementa y corrige 
 
 ## Por qué
 
-El diseño original suponía que el Environment `production` de GitHub exigiría la aprobación del operador (*Required reviewers*) antes de `backend` y `workers`. Comprobado en la cuenta real (repositorio privado en una cuenta personal con GitHub Pro): esa sección **no existe**; por lo que se recuerda de la documentación de GitHub, la aprobación por Environment en repositorios privados exige GitHub Enterprise (sin verificar en la documentación). La tarjeta del plan Pro dice «Required reviewers in private repos» y se refiere a las revisiones de pull requests, no a los Environments. Sin la aprobación, empujar una etiqueta `v*` desplegaría sin freno, y eso rompe el anti-objetivo (c) del diseño original.
+El diseño original suponía que el Environment `production` de GitHub exigiría la aprobación del operador (*Required reviewers*) antes de `backend` y `workers`. Comprobado en la cuenta real (repositorio privado en una cuenta personal con GitHub Pro): esa sección **no existe**; por lo que se recuerda de la documentación de GitHub, la aprobación por Environment en repositorios privados exige GitHub Enterprise (sin verificar en la documentación). La tarjeta del plan Pro dice «Required reviewers in private repos» y se refiere a las revisiones de pull requests, no a los Environments. Sin la aprobación, empujar una etiqueta `v*` desplegaría sin freno, y eso rompe el anti-objetivo (c) del diseño original. **Alcance (corrección posterior a la revisión final):** la aprobación del host protege **solo el arranque del backend** (`deploy.sh`); no impide que quien tenga escritura empuje una etiqueta `v*` sobre un commit con el workflow editado (corre el `release.yml` de ese commit) o empuje a una `main` sin proteger y obtenga los secretos del Environment (`CLOUDFLARE_API_TOKEN`, `DEPLOY_SSH_KEY`). El anti-objetivo (c) **no** queda restaurado del todo solo con ella: un ruleset de etiquetas `v*` y la protección de `main` son requisitos previos a guardar los secretos.
 
 ## Decisión
 
@@ -12,6 +12,7 @@ La aprobación pasa a ser **del host**, independiente del plan de GitHub. Elegid
 
 ## Objetivos
 
+- **Alcance:** solo el arranque del backend; no cubre secretos del Environment expuestos por un workflow editado (ver «Por qué»).
 - Un `start` real (no ensayo) solo arranca si el operador creó antes una aprobación vigente para esa etiqueta, desde una sesión suya en el host.
 - La llave de Actions no puede crear ni leer aprobaciones.
 - El flujo sigue siendo semiautomático: el operador ejecuta un comando de aprobación; lo demás corre solo.

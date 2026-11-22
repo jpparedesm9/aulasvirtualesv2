@@ -18,9 +18,12 @@
 #
 # One-time operator setup (details in docs/deploy.md section 6.5.6):
 #   - Environment "production" for the secrets and the main / v* ref restriction (no required
-#     reviewers: the approval is the host-side `approve`; `workers` is gated transitively by a
-#     successful `backend`, and `image` publishes without approval, a residual risk documented
-#     in docs/deploy.md section 6.5.6).
+#     reviewers: the approval is the host-side `approve`). That approval protects ONLY the
+#     backend start (deploy.sh): anyone with write access could push a v* tag on a commit with an
+#     edited workflow, or push to an unprotected main, and get the Environment secrets
+#     (CLOUDFLARE_API_TOKEN, DEPLOY_SSH_KEY). So a Tag ruleset on v* and protection of main are
+#     prerequisites BEFORE storing the secrets (docs/deploy.md section 6.5.6, step 3 bis).
+#     `workers` only follows a successful `backend`; `image` publishes without approval.
 #   - Secrets: DEPLOY_SSH_KEY, DEPLOY_SSH_KNOWN_HOSTS, DEPLOY_SSH_HOST (name or IP only; the user is
 #     fixed to root below) and CLOUDFLARE_API_TOKEN (Workers permission).
 #   - GHCR package: "Manage Actions access" > add this repository with the Write role, so that
