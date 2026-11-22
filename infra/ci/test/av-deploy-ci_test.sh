@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+# Pruebas de infra/ci/av-deploy-ci.sh (la orden forzada del host). No necesitan Proxmox ni red:
+#   bash infra/ci/test/av-deploy-ci_test.sh        (requiere bash)
+#
+# Un arnés común (directorio temporal, `pct` y `tmux` falsos, `deploy.sh` falso) sirve a todos
+# los escenarios; los de la Tarea 2 (cliente del runner) se añaden DEBAJO de los de la Tarea 1 y
+# antes del resumen final.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CI_DIR="$(dirname "$HERE")"
+SCRIPT="$CI_DIR/av-deploy-ci.sh"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# Todos los escenarios corren con un locale UTF-8 (el de una terminal normal de Mac): con él, en bash 3.2,
+# los rangos como [a-z] siguen el orden del locale y un validador sin LC_ALL=C aceptaría mayúsculas o
+# letras acentuadas. Se usa el primero que exista.
+TEST_LOCALE=""
+if command -v locale >/dev/null 2>&1; then
+  LOCALES="$(locale -a 2>/dev/null || true)"
+  for l in en_US.UTF-8 en_US.utf8 C.UTF-8 C.utf8; do
+    case "
+$LOCALES
+" in *"
+$l
+"*) TEST_LOCALE="$l"; break ;; esac
+  done
+else
+  TEST_LOCALE=C.UTF-8
+fi
+[ -n "$TEST_LOCALE" ] || echo "aviso: no hay ningún locale UTF-8 instalado; los escenarios corren con el locale del entorno" >&2
+if [ -n "$TEST_LOCALE" ]; then export LC_ALL="$TEST_LOCALE"; fi
+
+PASS=0
+FAILS=0
+t() { # t "descripción" comando...
+  local desc="$1"; shift
+  if "$@" >/dev/null 2>&1; then
+    echo "PASS: $desc"; PASS=$((PASS + 1))
+  else
+    echo "FAIL: $desc"; FAILS=$((FAILS + 1))
+  fi
+}
+
+# --- el arnés: pct, tmux y deploy.sh falsos ----------------------------------------------------
+FAKE="$TMP/fake"; mkdir -p "$FAKE"
+PCT_LOG="$TMP/pct.calls"
+TMUX_LOG="$TMP/tmux.calls"
+MARK="$TMP/session.mark"
+OUT="$TMP/out"
+ERR="$TMP/err"
+
+# pct falso: anota los argumentos y ejecuta lo que sigue a `--` (la entrada estándar pasa tal cual).
+cat > "$FAKE/pct" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$PCT_LOG"
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+shift
+exec "$@"
+STUB
+# tmux falso: has-session según la marca; new-session crea la marca, ejecuta la orden con `sh -c`
+# de forma síncrona y la borra (salvo FAKE_TMUX_HANG=1, que la deja puesta: sesión «en marcha»).
+cat > "$FAKE/tmux" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$TMUX_LOG"
+case "${1:-}" in
+  has-session) [ -e "$MARK" ] ;;
+  new-session)
+    [ "${2:-}" = "-d" ] && [ "${3:-}" = "-s" ] || exit 1
+    : > "$MARK"
+    if [ -z "${FAKE_TMUX_HANG:-}" ]; then
+      sh -c "$5" || true
+      rm -f "$MARK"
+    fi ;;
+  *) exit 1 ;;
+esac
+STUB
+# deploy.sh falso: escribe sus argumentos; FAKE_DEPLOY_ASK=1 lee una línea de la entrada
+# (con la entrada cerrada falla); sale con FAKE_DEPLOY_EXIT.
+cat > "$FAKE/deploy.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "deploy-falso args: $*"
+if [ -n "${FAKE_DEPLOY_ASK:-}" ]; then
+  read -r _ans || { echo "deploy-falso: entrada cerrada" >&2; exit 9; }
+fi
+exit "${FAKE_DEPLOY_EXIT:-0}"
+STUB
+chmod +x "$FAKE/pct" "$FAKE/tmux" "$FAKE/deploy.sh"
+
+export PCT="$FAKE/pct" TMUX="$FAKE/tmux" CT_ID=103 DEPLOY_SH="$FAKE/deploy.sh"
+export STATE_DIR="$TMP/state" SESSION=av-deploy
+export PCT_LOG TMUX_LOG MARK
+
+reset() { rm -rf "$STATE_DIR" "$PCT_LOG" "$TMUX_LOG" "$MARK" "$OUT" "$ERR"; unset FAKE_TMUX_HANG FAKE_DEPLOY_EXIT FAKE_DEPLOY_ASK; }
+
+# runci <orden>: ejecuta el script con SSH_ORIGINAL_COMMAND=<orden>; deja RC, $OUT y $ERR.
+RC=0
+runci() {
+  RC=0
+  SSH_ORIGINAL_COMMAND="$1" bash "$SCRIPT" >"$OUT" 2>"$ERR" || RC=$?
+}
+# runci_unset: igual, pero sin SSH_ORIGINAL_COMMAND en el entorno.
+runci_unset() {
+  RC=0
+  env -u SSH_ORIGINAL_COMMAND bash "$SCRIPT" >"$OUT" 2>"$ERR" || RC=$?
+}
+last_line() { tail -n 1 "$STATE_DIR/$1.log"; }
+no_calls() { [ ! -s "$PCT_LOG" ] && [ ! -s "$TMUX_LOG" ]; }
+
+# --- escenarios de la Tarea 1: av-deploy-ci.sh --------------------------------------------------
+t "el script existe y pasa bash -n" bash -n "$SCRIPT"
+
+sc_valid_tag() {
+  # shellcheck disable=SC1090
+  ( source "$SCRIPT"
+    valid_tag v1.2.3 && valid_tag v10.0.12 || exit 1
+    valid_tag v1.2 && exit 1
+    valid_tag 1.2.3 && exit 1
+    valid_tag V1.2.3 && exit 1
+    valid_tag 'v1.2.3;id' && exit 1
+    valid_tag 'v1.2.3 x' && exit 1
+    valid_tag "$(printf 'v1.2.3\nv1.2.4')" && exit 1
+    valid_tag "$(printf 'v1.2.3\n')x" && exit 1
+    valid_tag '' && exit 1
+    exit 0 )
+}
+t "valid_tag acepta vX.Y.Z y rechaza el resto (también con salto de línea)" sc_valid_tag
+
+sc_start_ok() {
+  reset
+  runci "start v2.19.0"
+  [ "$RC" -eq 0 ] || return 1
+  [ "$(cat "$OUT")" = "iniciado v2.19.0" ] || return 1
+  [ "$(last_line v2.19.0)" = "EXIT=0" ] || return 1
+  grep -q '^INICIO v2.19.0 ' "$STATE_DIR/v2.19.0.log" || return 1
+  grep -q 'deploy-falso args: v2.19.0 --yes' "$STATE_DIR/v2.19.0.log" || return 1
+  [ "$(cat "$PCT_LOG")" = "exec 103 -- $DEPLOY_SH v2.19.0 --yes" ] || return 1
+  [ "$(stat -f %Lp "$STATE_DIR" 2>/dev/null || stat -c %a "$STATE_DIR")" = "700" ]
+}
+t "start v2.19.0: exit 0, 'iniciado', registro termina en EXIT=0, llamada con --yes, STATE_DIR 700" sc_start_ok
+
+sc_start_dry() {
+  reset
+  runci "start v2.19.0 dry-run"
+  [ "$RC" -eq 0 ] || return 1
+  [ "$(cat "$PCT_LOG")" = "exec 103 -- $DEPLOY_SH v2.19.0 --dry-run" ] || return 1
+  ! grep -q -- '--yes' "$PCT_LOG"
+}
+t "start ... dry-run: la llamada lleva --dry-run y no --yes" sc_start_dry
+
+sc_start_exit7() {
+  reset
+  export FAKE_DEPLOY_EXIT=7
+  runci "start v2.19.0"
+  [ "$RC" -eq 0 ] || return 1
+  [ "$(last_line v2.19.0)" = "EXIT=7" ]
+}
+t "start con deploy que sale 7: el registro termina en EXIT=7" sc_start_exit7
+
+sc_start_closed_stdin() {
+  reset
+  export FAKE_DEPLOY_ASK=1
+  runci "start v2.19.0"
+  [ "$RC" -eq 0 ] || return 1
+  case "$(last_line v2.19.0)" in EXIT=0) return 1 ;; EXIT=?*) return 0 ;; *) return 1 ;; esac
+}
+t "start: el deploy que pregunta ve la entrada cerrada y el registro termina en EXIT!=0" sc_start_closed_stdin
+
+sc_start_busy() {
+  reset
+  mkdir -p "$STATE_DIR"
+  printf 'registro anterior\nEXIT=0\n' > "$STATE_DIR/v2.19.0.log"
+  before="$(cksum < "$STATE_DIR/v2.19.0.log")"
+  : > "$MARK"
+  runci "start v2.19.0"
+  [ "$RC" -eq 3 ] || return 1
+  [ "$before" = "$(cksum < "$STATE_DIR/v2.19.0.log")" ] || return 1
+  [ ! -s "$PCT_LOG" ]
+}
+t "start con sesión en marcha: exit 3 y el registro anterior no cambia" sc_start_busy
+
+sc_poll_done_ok() {
+  reset
+  runci "start v2.19.0"
+  runci "poll v2.19.0 0"
+  [ "$RC" -eq 10 ] || return 1
+  grep -q 'deploy-falso args' "$OUT"
+}
+t "poll tras deploy exitoso: exit 10 y la salida trae el texto del deploy" sc_poll_done_ok
+
+sc_poll_done_fail() {
+  reset
+  export FAKE_DEPLOY_EXIT=7
+  runci "start v2.19.0"
+  runci "poll v2.19.0 0"
+  [ "$RC" -eq 11 ]
+}
+t "poll tras EXIT=7: exit 11" sc_poll_done_fail
+
+sc_poll_running() {
+  reset
+  export FAKE_TMUX_HANG=1
+  runci "start v2.19.0"
+  runci "poll v2.19.0 0"
+  [ "$RC" -eq 0 ]
+}
+t "poll con sesión viva y sin EXIT=: exit 0 (en marcha)" sc_poll_running
+
+sc_poll_vanished() {
+  reset
+  export FAKE_TMUX_HANG=1
+  runci "start v2.19.0"
+  rm -f "$MARK"
+  runci "poll v2.19.0 0"
+  [ "$RC" -eq 12 ]
+}
+t "poll sin sesión y sin EXIT=: exit 12" sc_poll_vanished
+
+sc_poll_offset() {
+  reset
+  runci "start v2.19.0"
+  size="$(wc -c < "$STATE_DIR/v2.19.0.log" | tr -d ' ')"
+  n=10
+  runci "poll v2.19.0 $n"
+  [ "$RC" -eq 10 ] || return 1
+  [ "$(wc -c < "$OUT" | tr -d ' ')" -eq $((size - n)) ] || return 1
+  runci "poll v2.19.0 $size"
+  [ "$RC" -eq 10 ] && [ ! -s "$OUT" ] || return 1
+  runci "poll v2.19.0 $((size + 500))"
+  [ "$RC" -eq 10 ] && [ ! -s "$OUT" ]
+}
+t "poll con desplazamiento: devuelve solo los bytes posteriores (vacío si N >= tamaño)" sc_poll_offset
+
+sc_poll_no_log() {
+  reset
+  runci "poll v2.19.0 0"
+  [ "$RC" -eq 4 ]
+}
+t "poll sin registro: exit 4" sc_poll_no_log
+
+sc_poll_bad_offset() {
+  reset
+  runci "start v2.19.0"
+  local o
+  for o in -1 abc "" 1.5 "0x10"; do
+    runci "poll v2.19.0 $o"
+    [ "$RC" -eq 2 ] || return 1
+  done
+}
+t "poll con desplazamiento -1 / abc / vacío / 1.5 / 0x10: exit 2" sc_poll_bad_offset
+
+sc_bad_commands() {
+  local c
+  for c in "ls" "start" "poll v2.19.0" "" "start v1.2" "start v2.19.0 otra" "start v2.19.0 dry-run extra" \
+           "poll v2.19.0 0 extra" "poll v1.2 0" "stop v2.19.0" "start v2.19.0;id" "start v2.19.0 ; id" \
+           "$(printf 'start v2.19.0\nls')" "start V2.19.0"; do
+    reset
+    runci "$c"
+    [ "$RC" -eq 2 ] || { echo "orden '$c' dio $RC" >&2; return 1; }
+    no_calls || { echo "orden '$c' invocó pct/tmux" >&2; return 1; }
+    [ ! -e "$STATE_DIR" ] || { echo "orden '$c' creó STATE_DIR" >&2; return 1; }
+  done
+  reset
+  runci_unset
+  [ "$RC" -eq 2 ] && no_calls
+}
+t "órdenes no válidas o SSH_ORIGINAL_COMMAND ausente: exit 2 sin invocar pct/tmux" sc_bad_commands
+
+# --- FIN de los escenarios de la Tarea 1. Los de la Tarea 2 se añaden aquí, encima del resumen. ---
+
+echo "Resultado (av-deploy-ci_test): $PASS PASS, $FAILS FAIL"
+[ "$FAILS" -eq 0 ]
