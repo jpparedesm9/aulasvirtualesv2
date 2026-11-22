@@ -8,9 +8,9 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
-## Imagen del backend en un registro — CONSTRUIDA EN LA RAMA, SIN FUSIONAR NI DESPLEGAR (2026-11-21)
+## Imagen del backend en un registro — FUSIONADA EN `main` Y SUBIDA, SIN ETIQUETAR NI DESPLEGAR (2026-11-21)
 
-**Rama:** `worktree-registro-imagenes` (worktree `.claude/worktrees/registro-imagenes`; commits locales, sin push). Decisión: [[0139-imagen-del-backend-en-un-registro]]; spec `docs/superpowers/specs/2026-11-21-registro-de-imagenes-diseno.md`; plan `docs/superpowers/plans/2026-11-21-registro-de-imagenes.md`.
+**Rama:** `worktree-registro-imagenes` (worktree `.claude/worktrees/registro-imagenes`), **fusionada en `main` por avance rápido y subida a `origin` el 2026-11-21 a pedido del usuario; sin etiqueta de versión y sin desplegar.** Decisión: [[0139-imagen-del-backend-en-un-registro]]; spec `docs/superpowers/specs/2026-11-21-registro-de-imagenes-diseno.md`; plan `docs/superpowers/plans/2026-11-21-registro-de-imagenes.md`.
 
 **Hecho (Tareas 1 a 5 del plan):** `infra/bin/release.sh` y `make release TAG=vX.Y.Z` (publica la imagen de una etiqueta en `IMAGE_REGISTRY_REPO`); `deploy.sh <etiqueta>` descarga, comprueba (arquitectura y commit) y reetiqueta la imagen, con `--build` e `--image <tar>` de emergencia y la comprobación previa del registro antes del respaldo; `rollback.sh` descarga la imagen si falta y comprueba la local; `backend/Dockerfile` con `FROM --platform=$BUILDPLATFORM`; pruebas `deploy_test.sh` y `release_test.sh`; runbook (`docs/deploy.md` §6.5, §6.5.1, §6.5.3 y la subsección nueva §6.5.5), `infra/README.md`, `CONTRIBUTING.md`, `infra/.env.example` y `CHANGELOG.md`.
 
