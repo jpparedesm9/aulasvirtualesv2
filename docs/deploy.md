@@ -559,9 +559,9 @@ docker rmi ghcr.io/jpparedesm9/aulasvirtualesv2-backend:vX.Y.Z
 **Qué hace.** Empujar una etiqueta `vX.Y.Z` (o lanzar el workflow a mano) ejecuta `.github/workflows/release.yml`, con cuatro jobs en cadena (cada fallo detiene los siguientes):
 
 1. `meta`: valida que la etiqueta sea `vX.Y.Z`, que exista y que su commit sea ancestro de `origin/main`.
-2. `image`: `infra/bin/release.sh <etiqueta>` publica la imagen en `ghcr.io/jpparedesm9/aulasvirtualesv2-backend` con el `GITHUB_TOKEN` (sustituye a `make release`).
-3. `backend` (Environment `production`: **espera tu aprobación**): `infra/ci/deploy-remote.sh <etiqueta>` entra por SSH al host y sigue el despliegue hasta el final.
-4. `workers` (Environment `production`: **segunda aprobación**; se omite en un ensayo): los mismos pasos que `make deploy-workers` (frontend público y de administración, `media` y `scorm`). Solo corre si `backend` terminó bien.
+2. `image`: `infra/bin/release.sh <etiqueta>` (de la etiqueta, que debe ser ≥ v2.18.0) publica la imagen en `ghcr.io/jpparedesm9/aulasvirtualesv2-backend` con el `GITHUB_TOKEN` (sustituye a `make release`).
+3. `backend` (Environment `production`: **espera tu aprobación**): `infra/ci/deploy-remote.sh <etiqueta>` entra por SSH al host y sigue el despliegue hasta el final. Este job descarga el **commit del propio workflow** (`github.sha`), no la etiqueta, porque solo necesita `infra/ci/`; `image` y `workers` sí descargan la etiqueta.
+4. `workers` (Environment `production`: **segunda aprobación**; se omite en un ensayo): equivale a `make deploy-workers WORKERS="media scorm"`: despliega siempre los cuatro Workers (frontend público y de administración, `media` y `scorm`), así que cada ejecución aprobada redespliega también `media` y `scorm` aunque no hayan cambiado (el `make` por defecto solo despliega los dos primeros). Solo corre si `backend` terminó bien.
 
 Con Actions **no** se ejecutan `make release` ni `make deploy-workers`: se etiqueta y se empuja (§6.5, paso 2) y se aprueba.
 
@@ -570,6 +570,7 @@ Con Actions **no** se ejecutan `make release` ni `make deploy-workers`: se etiqu
 | Código de `av-deploy-ci.sh` | Significado |
 | --- | --- |
 | 0 | `start` lanzado, o `poll` con el despliegue aún en marcha |
+| 1 | error interno (no se pudo crear `/var/lib/av-deploy-ci`, escribir el registro, crear la sesión `tmux` o leer el registro); el cliente trata cualquier código distinto de 0 en `start` como fallo |
 | 2 | orden o argumentos no válidos |
 | 3 | ya hay un despliegue en marcha (sesión `av-deploy`); en `start`, no se inicia otro |
 | 4 | `poll` sin registro para esa etiqueta |
@@ -577,7 +578,7 @@ Con Actions **no** se ejecutan `make release` ni `make deploy-workers`: se etiqu
 | 11 | `poll`: terminó con otro código |
 | 12 | `poll`: no hay `EXIT=` y la sesión `tmux` ya no existe |
 
-`deploy-remote.sh` sale con 0 solo si el despliegue terminó con `EXIT=0`; con 1 en cualquier otro desenlace; con 2 si la etiqueta, el segundo argumento o `DEPLOY_SSH` no son válidos. Tolera hasta 5 fallos seguidos de `ssh` (código 255) y se rinde a los `MAX_WAIT_SECONDS` (2700 s = 45 min); el job tiene además un tope de 60 min.
+`deploy-remote.sh` sale con 0 solo si el despliegue terminó con `EXIT=0`; con 1 en cualquier otro desenlace; con 2 si la etiqueta, el segundo argumento o `DEPLOY_SSH` no son válidos. Tolera hasta 5 fallos seguidos de `ssh` (código 255) y se rinde al sexto, y se rinde también a los `MAX_WAIT_SECONDS` (2700 s = 45 min); el job tiene además un tope de 60 min.
 
 **1. En el host (una vez, como root).** `av-deploy-ci.sh` se instala en el **host** Proxmox, no en el CT: el clon de `/opt/aulasvirtuales` vive dentro del CT 103. Cópialo desde tu clon (en la etiqueta que trae el workflow):
 
@@ -607,18 +608,7 @@ ssh -i ./deploy_key -o IdentitiesOnly=yes root@94.130.223.29 ls
 
 Guarda el contenido de `deploy_key` en el secreto y **borra los dos archivos** de tu disco. No se usa `from=` en el prefijo: los rangos de IP de GitHub son amplios y cambian; el control real es la orden forzada más la aprobación del Environment (ADR-0141).
 
-**3. Environment y secretos.** En GitHub: *Settings > Environments > New environment* `production`, con tu usuario como *Required reviewers* (si activas *Prevent self-review*, no podrás aprobar lo que tú mismo empujaste: déjalo desactivado mientras seas el único operador). Crea los secretos **en ese Environment** (así solo los ve un job aprobado):
-
-| Secreto | Contenido |
-| --- | --- |
-| `DEPLOY_SSH_KEY` | la llave privada del paso 2 |
-| `DEPLOY_SSH_KNOWN_HOSTS` | la línea de `ssh-keyscan` del paso 4 |
-| `DEPLOY_SSH_HOST` | solo el nombre o la IP (`94.130.223.29`); el usuario es `root`, fijo en el workflow. Debe coincidir con el nombre que lleva `DEPLOY_SSH_KNOWN_HOSTS`; el workflow rechaza lo que no sea un nombre o una IP |
-| `CLOUDFLARE_API_TOKEN` | token con permiso de editar Workers (el mismo que usa `make deploy-workers`) |
-
-Y el paquete de GHCR: *Packages > aulasvirtualesv2-backend > Package settings > Manage Actions access > Add repository*, con rol **Write**. Sin eso el `GITHUB_TOKEN` no puede escribir en un paquete creado con un token personal.
-
-**4. `DEPLOY_SSH_KNOWN_HOSTS`: verifica la huella.** El workflow conecta con `StrictHostKeyChecking=yes`, así que este valor es lo que impide hablar con un impostor. No pegues a ciegas lo que devuelva `ssh-keyscan`:
+**3. `DEPLOY_SSH_KNOWN_HOSTS`: verifica la huella.** El workflow conecta con `StrictHostKeyChecking=yes`, así que este valor es lo que impide hablar con un impostor. No pegues a ciegas lo que devuelva `ssh-keyscan`:
 
 ```bash
 ssh-keyscan -t ed25519 94.130.223.29 > known_hosts.nuevo
@@ -626,7 +616,18 @@ ssh-keygen -lf known_hosts.nuevo                                        # huella
 ssh root@94.130.223.29 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'   # huella según el host
 ```
 
-Las dos huellas `SHA256:...` deben ser idénticas; solo entonces guarda el contenido de `known_hosts.nuevo` en el secreto.
+Las dos huellas `SHA256:...` deben ser idénticas; solo entonces guarda el contenido de `known_hosts.nuevo` en el secreto. Si todavía no tienes ninguna confianza previa en la llave del host (primera conexión, o el `ssh` de arriba pide aceptar una huella desconocida), **no** te fíes de ese `ssh`: lee la huella en la consola o la GUI de Proxmox (`proxmox.aulasvirtuales.cloud`; en el host, `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) y compárala con la de `ssh-keyscan`.
+
+**4. Environment y secretos.** En GitHub: *Settings > Environments > New environment* `production`, con tu usuario como *Required reviewers* (si activas *Prevent self-review*, no podrás aprobar lo que tú mismo empujaste: déjalo desactivado mientras seas el único operador). Crea los secretos **en ese Environment** (así solo los ve un job aprobado):
+
+| Secreto | Contenido |
+| --- | --- |
+| `DEPLOY_SSH_KEY` | la llave privada del paso 2 |
+| `DEPLOY_SSH_KNOWN_HOSTS` | la línea de `ssh-keyscan` del paso 3 |
+| `DEPLOY_SSH_HOST` | solo el nombre o la IP (`94.130.223.29`); el usuario es `root`, fijo en el workflow. Debe coincidir con el nombre que lleva `DEPLOY_SSH_KNOWN_HOSTS`; el workflow rechaza lo que no sea un nombre o una IP |
+| `CLOUDFLARE_API_TOKEN` | token con permiso de editar Workers (el mismo que usa `make deploy-workers`) |
+
+Y el paquete de GHCR: *Packages > aulasvirtualesv2-backend > Package settings > Manage Actions access > Add repository*, con rol **Write**. Sin eso el `GITHUB_TOKEN` no puede escribir en un paquete creado con un token personal.
 
 **5. Ajustes del Environment y límites (léelos antes del primer uso).**
 
@@ -635,12 +636,14 @@ Las dos huellas `SHA256:...` deben ser idénticas; solo entonces guarda el conte
 - Un despliegue real pide aprobación **dos veces**: `backend` y `workers`.
 - El grupo de concurrencia `deploy` deja como máximo una ejecución en espera: una tercera ejecución en cola cancela a la segunda. Nunca cancela la que está en curso.
 - En `av-deploy-ci.sh` la variable `TMUX` (el programa, por defecto `tmux`) comparte nombre con la variable de entorno que el propio `tmux` define dentro de una sesión (la ruta de su socket). **Nunca ejecutes el script a mano dentro de una sesión `tmux` sin `unset TMUX` antes**: intentaría ejecutar esa ruta como si fuera el programa. Por SSH con la llave de despliegue no ocurre.
-- Que `deploy-remote.sh` se rinda (tope de 45 min o cinco fallos de `ssh`) o que el job caduque **no detiene el despliegue en el servidor**. Míralo en el host: `tail -n 50 /var/lib/av-deploy-ci/<etiqueta>.log`, `tmux ls` (la sesión `av-deploy`; `tmux attach -t av-deploy` para verla) e `infra/bin/status.sh` dentro del CT (§6.5.4). Cualquier `start` mientras la sesión `av-deploy` existe da el código 3 (hay un solo despliegue a la vez en el host); un `start` de una etiqueta ya desplegada reescribe su registro.
+- Que `deploy-remote.sh` se rinda (tope de 45 min o el sexto fallo seguido de `ssh`) o que el job caduque **no detiene el despliegue en el servidor**. Míralo en el host: `tail -n 50 /var/lib/av-deploy-ci/<etiqueta>.log`, `tmux ls` (la sesión `av-deploy`; `tmux attach -t av-deploy` para verla) e `infra/bin/status.sh` dentro del CT (§6.5.4). Cualquier `start` mientras la sesión `av-deploy` existe da el código 3 (hay un solo despliegue a la vez en el host); un `start` de una etiqueta ya desplegada reescribe su registro.
 - Un despliegue con migraciones pendientes `-- compat: breaking` (o sin cabecera) **aborta** en la pregunta de `deploy.sh`: la entrada estándar está cerrada, el registro acaba en `EXIT=` distinto de 0 y el job falla (mensaje con la remisión a §6.5). Esos se despliegan **a mano** (§6.5, pasos 3 y 4), y después `make deploy-workers` (§6.6) porque `workers` no habrá corrido.
 - `rollback.sh` sigue siendo manual (§6.5.3).
 - El script del CT que se ejecuta es el del clon en la etiqueta **en marcha**, no el de la nueva (§6.5.5, paso 7): el primer despliegue por Actions de una versión que cambie `deploy.sh` usa todavía el `deploy.sh` anterior.
 
-**6. Primer ensayo (antes de la primera etiqueta real).** *Actions > Release > Run workflow* con una etiqueta que ya exista y esté en `main`, y `dry_run` activado (es el valor por defecto). Aprueba `backend` cuando lo pida. Un ensayo no construye, no sube y no despliega: `image` imprime el plan de `release.sh --dry-run`, `backend` ejecuta en el servidor `deploy.sh <etiqueta> --dry-run` (no toca nada), y `workers` se omite. Comprueba que el registro del job muestra el plan y termina con «Despliegue de vX.Y.Z terminado correctamente.», y que en el host existe `/var/lib/av-deploy-ci/<etiqueta>.log` terminado en `EXIT=0`. Si algo no cuadra, arréglalo ahora, no con producción en juego.
+**6. Primer ensayo (antes de la primera etiqueta real).** *Actions > Release > Run workflow* (`workflow_dispatch`) con `dry_run` activado (es el valor por defecto) y como `tag` **cualquier etiqueta ya existente ≥ v2.18.0 que esté en `main`** (no hace falta una nueva), lanzado **desde una rama que contenga `infra/ci/`** (esta rama antes de fusionarla, o `main` después). Aprueba `backend` cuando lo pida. Un ensayo no construye, no sube y no despliega: `image` ejecuta `release.sh <etiqueta> --dry-run` (de esa etiqueta), `backend` ejecuta `infra/ci/deploy-remote.sh` **del commit de la rama desde la que lanzaste** y en el servidor `deploy.sh <etiqueta> --dry-run` (no toca nada), y `workers` se omite. Comprueba que el registro del job muestra el plan y termina con «Despliegue de vX.Y.Z terminado correctamente.», y que en el host existe `/var/lib/av-deploy-ci/<etiqueta>.log` terminado en `EXIT=0`. Si algo no cuadra, arréglalo ahora, no con producción en juego.
+
+**Avisos del ensayo.** (a) Un `workflow_dispatch` desde una rama que no es `main` ejecuta los scripts **de esa rama** con los secretos de producción: restringe antes el Environment `production` (*Deployment branches and tags*, paso 5) y añade a la lista solo la rama desde la que ensayes, y quítala después. (b) **Empujar una etiqueta `v*.*.*` nueva no es un ensayo:** dispara el flujo real; `image` publica en GHCR **sin aprobación** y `backend` queda esperando la tuya.
 
 **7. Desplegar y seguir un fallo.** `git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z` (sobre un commit de `main`) y aprueba `backend`. El registro de `deploy.sh` se imprime en el job a medida que llega. Si falla: `EXIT≠0` es el código de `deploy.sh`; sigue §6.5.2 (antes del punto de no retorno no se tocó nada; después no hay rollback automático: `status.sh`, los logs y `rollback.sh` o `restore.sh`). Si el fallo fue del propio runner o de `ssh`, el `tmux` del host puede seguir: revisa el registro del host antes de volver a lanzar nada.
 

@@ -14,7 +14,7 @@ Hoy un despliegue son tres pasos manuales: `make release` en la Mac del operador
 - **Ruta A: SSH directo con llave restringida.** El runner entra al puerto 22 del host; `authorized_keys` ata la llave a `command="/usr/local/sbin/av-deploy-ci.sh",restrict`. El script solo acepta `start vX.Y.Z [dry-run]` y `poll vX.Y.Z <desplazamiento>`, valida todo y nunca pasa texto del cliente a una shell.
 - **`tmux` en el host, que llama a `pct exec 103 -- deploy.sh`** (el diseño decía «dentro del CT»). El registro queda en `/var/lib/av-deploy-ci/<etiqueta>.log`, donde `poll` lo lee sin otro `pct exec`, y el despliegue sigue sin depender de la conexión SSH (`deploy.sh` exige `tmux` por el `SIGHUP` posterior al punto de no retorno). Última línea `EXIT=<código>`.
 - **`from=` en `authorized_keys` descartado:** los rangos de IP de GitHub son amplios y cambian, y mantener la lista daría falsa seguridad o cortes. El control real es la orden forzada más la aprobación del Environment `production`.
-- **Aprobación antes del backend** (Environment `production` con revisor); los **Workers solo corren si el backend terminó sano** y piden su propia aprobación. `meta` valida la etiqueta y que esté en `main`.
+- **Aprobación antes del backend** (Environment `production` con revisor); los **Workers solo corren si el backend terminó sano** y piden su propia aprobación; despliegan siempre los cuatro (equivale a `make deploy-workers WORKERS="media scorm"`). `meta` valida la etiqueta y que esté en `main`.
 - **El camino manual se conserva** como emergencia; las migraciones `breaking` (`deploy.sh` aborta en la pregunta, entrada cerrada) y `rollback.sh` siguen siendo manuales.
 - Actions solo orquesta: `release.sh`, `deploy.sh` y los `pnpm cf:*` no cambian.
 
@@ -30,4 +30,4 @@ Hoy un despliegue son tres pasos manuales: `make release` en la Mac del operador
 - Un tope de espera del cliente no detiene el despliegue del servidor: se mira el registro del host.
 
 ## No verificado
-Probado solo con dobles: 29 escenarios de `infra/ci/test/av-deploy-ci_test.sh` con `pct`, `tmux` y `ssh` falsos y `actionlint` 1.7.12. **No se ha ejecutado contra GitHub, el host real, `tmux`/`pct` reales ni Cloudflare.** Falta el ensayo con `dry_run` ([[estado-actual]]).
+Probado solo con dobles: 29 escenarios de `infra/ci/test/av-deploy-ci_test.sh` con `pct`, `tmux` y `ssh` falsos y `actionlint` 1.7.12. **No se ha ejecutado contra GitHub, el host real, `tmux`/`pct` reales ni Cloudflare.** Falta el ensayo (`workflow_dispatch` con `dry_run=true`, cualquier etiqueta existente ≥ v2.18.0 en `main`, desde una rama que contenga `infra/ci/`; el job `backend` usa el commit del workflow y no el de la etiqueta). Empujar una etiqueta nueva no es un ensayo ([[estado-actual]]).
