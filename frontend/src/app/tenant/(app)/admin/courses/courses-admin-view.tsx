@@ -55,8 +55,10 @@ export function CoursesAdminView({ initial, categories, periods: initialPeriods,
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
   const [mounted, setMounted] = useState(false);
-  // The edit panel mounts on first use (`lazy.tsx`); `editing` keeps the course while it closes.
+  // The edit panel mounts on first use (`lazy.tsx`); `editing` keeps the course while it closes. `opened` counts openings: it is part of the
+  // panel's key so every opening starts from the current row, not from a discarded draft or an old error.
   const [editing, setEditing] = useState<CourseDto | null>(null);
+  const [opened, setOpened] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<CourseDto | null>(null);
   const { data: periods = initialPeriods } = usePeriods({ initialData: initialPeriods });
@@ -78,7 +80,7 @@ export function CoursesAdminView({ initial, categories, periods: initialPeriods,
   const periodName = (id: string | null) => periods.find((p) => p.id === id)?.name ?? '—';
   const badge = (c: CourseDto) => c.readOnly ? <Badge tone="neutral">{t('badgeReadonly')}</Badge>
     : c.visible ? <Badge tone="success">{t('badgeVisible')}</Badge> : <Badge tone="warning">{t('badgeHidden')}</Badge>;
-  const edit = (c: CourseDto) => { setEditing(c); setEditOpen(true); };
+  const edit = (c: CourseDto) => { setEditing(c); setOpened((n) => n + 1); setEditOpen(true); };
   /** Deletes the course; when it was the only row of a page after the first one, steps back so the table does not land on an empty page. */
   const remove = async (c: CourseDto) => {
     await api.delete(`tenant/courses/${c.id}`);
@@ -158,7 +160,7 @@ export function CoursesAdminView({ initial, categories, periods: initialPeriods,
         ) : null}
       </section>
       {canCreate && mounted ? <LazyCreateCourseDialog open={creating} onOpenChange={setCreating} categories={categories} /> : null}
-      {editing ? <LazyEditCourseSheet key={editing.id} course={editing} categories={categories} open={editOpen} onOpenChange={setEditOpen} /> : null}
+      {editing ? <LazyEditCourseSheet key={`${editing.id}:${opened}`} course={editing} categories={categories} open={editOpen} onOpenChange={setEditOpen} /> : null}
       <AlertDialog open={deleting !== null} onOpenChange={(o) => { if (!o) setDeleting(null); }}>
         {deleting ? (
           <AlertDialogContent title={tcourses('deleteConfirm', { name: deleting.fullName })} description={tcourses('deleteBody')} confirmLabel={tc('delete')} cancelLabel={tc('cancel')} tone="danger"

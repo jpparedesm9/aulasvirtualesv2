@@ -17,8 +17,8 @@ const ROOT = '__root';
  * Function: EditCourseSheet
  *
  * Side panel to edit the basics of a course from the admin table: full name, code, category, period and visibility. Saves with one PATCH and,
- * when the category changed, a move; then refreshes every `courses` query. The form state starts from `course`, so mount it with
- * `key={course.id}`.
+ * when the category changed, a move; then refreshes every `courses` query. The form state starts from `course` only once, so give it a
+ * new `key` on every opening (course id plus an opening counter) to drop a discarded draft or an old error.
  *
  * Parameters:
  *

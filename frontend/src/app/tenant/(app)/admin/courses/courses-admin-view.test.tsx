@@ -195,6 +195,25 @@ describe('CoursesAdminView', () => {
       expect(within(sheet).getByLabelText(/^Nombre completo/)).toHaveValue('Literatura');
     });
 
+    it('reopening the same course after cancelling shows its original values and no leftover error', async () => {
+      const conflict = () => new Response(JSON.stringify({ status: 409, code: 'CONFLICT' }), { status: 409, headers: { 'content-type': 'application/problem+json' } });
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        if (init?.method === 'PATCH') return conflict();
+        return String(url).includes('/periods') ? Response.json(periods) : Response.json(initial);
+      });
+      view();
+      await userEvent.click(within(rowOf('Literatura')).getByRole('button', { name: 'Editar Literatura' }));
+      const name = await screen.findByLabelText(/^Nombre completo/);
+      await userEvent.type(name, ' borrador');
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      expect(await screen.findByText('Ya existe un curso con ese código.')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await userEvent.click(within(rowOf('Literatura')).getByRole('button', { name: 'Editar Literatura' }));
+      expect(await screen.findByLabelText(/^Nombre completo/)).toHaveValue('Literatura');
+      expect(screen.queryByText('Ya existe un curso con ese código.')).toBeNull();
+    });
+
     it('without course:delete there is no «Eliminar» menu', () => {
       view({ canDelete: false });
       expect(screen.queryByRole('button', { name: /Más opciones/ })).toBeNull();
