@@ -1,12 +1,24 @@
 ---
 tipo: backlog
-actualizado: 2026-11-20
+actualizado: 2026-11-23
 tags: [tarea, backlog, pagoplux, cobros, frente-e, calificador, cuestionarios, scorm, frente-d, sso]
 ---
 
 # Backlog
 
 Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `estado`, `fecha`, `tags`. Ver la vista en [[dashboard.base|Dashboard]].
+
+## Tras la tabla de cursos (2026-11-23) — ver [[0145-gestion-de-cursos-en-tabla]]
+- [ ] **Navegador contra una pila real de `/admin/courses`** (tabla, búsqueda, cada filtro de estado, editar, eliminar, curso `readOnly`, móvil, y `/courses` en tarjetas): pendiente de la comprobación del controlador; ver [[estado-actual]].
+- [ ] **Accesibilidad:** al cancelar el diálogo de borrado el foco cae en `<body>` (WCAG 2.4.3); devolverlo al botón que lo abrió. Primer seguimiento de accesibilidad de la tabla.
+- [ ] **Filtros de la tabla en la URL** (parámetros de búsqueda) para que sobrevivan a «Abrir» + «Atrás»; hoy viven en el estado del componente y se reinician.
+- [ ] **Duplicar, archivar, filtrar por docente, acciones masivas y estados borrador/archivado** de curso: requieren backend nuevo (no construido).
+- [ ] El selector de categoría del panel puede mostrar un valor que no está en sus opciones para quien no tiene `category:manage` (categorías ocultas).
+- [ ] Búsqueda sin *debounce* en la tabla de cursos (una petición por pulsación).
+- [ ] Un error al pedir la página > 0 de la tabla no ofrece reintento.
+- [ ] Los gestores acotados a una categoría no pueden abrir `/admin/courses` (el menú y la ruta piden las capacidades de la raíz); valorar mostrarles su subárbol.
+- [ ] Tras borrar la única fila de la página N, `placeholderData` enseña la página N hasta que carga la N-1; y si el PATCH funciona pero el movimiento de categoría falla, el mensaje es genérico.
+- [ ] `frontend/scripts/check-bundle.mjs` conserva comentarios en español (norma: comentarios en inglés); traducirlos en una pasada aparte.
 
 ## Tras `v2.13.0` (2026-11-19) — ver [[estado-actual]] y [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]]
 - [ ] **El 503 `SERVICE_BUSY` no cubre los filtros.** Con el pool agotado o la base reiniciándose, una petición que resuelve la institución con la caché fría falla en `TenantContextFilter` (antes de Spring MVC) y sale como 500 con traza `ERROR` de Tomcat. Visto una vez durante el despliegue. Arreglo: capturar ahí las mismas tres excepciones y escribir el problema con `ProblemAdvice.write`.
