@@ -61,7 +61,9 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // Zonas de mensajes (ADR-0128, 2026-11-19): `ZoneMessagesClient` (310 bytes con gzip) entra en el JS inicial de todas las rutas. A cambio el
 // documento HTML deja de llevar el catálogo de traducciones entero (≈95 KB con gzip), que este script no mide. /tenant/design estaba en el
 // borde del redondeo y pasa de 306 a 307 KB: límite 307. /tenant/admin/site sigue en 311.
-const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 311, '/tenant/design': 307 };
+// Admin course table (ADR 0145, 2026-11-23): the new /tenant/admin/courses route adds modules, and Turbopack regroups the shared chunks again.
+// /tenant/admin/site goes from 311.48 to 311.59 KB (+0.1 KB, no course-table code is loaded by that route); rounding takes it to 312. Limit 312.
+const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 312, '/tenant/design': 307 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
