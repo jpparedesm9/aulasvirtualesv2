@@ -1,5 +1,5 @@
 'use client';
-import { Award, BookOpen, Banknote, Building2, CalendarDays, CreditCard, FolderTree, DatabaseBackup, Globe, GraduationCap, Home, LayoutTemplate, LogIn, Palette, Settings, Shapes, ShieldCheck, UserPlus, Users, UsersRound, Wallet, Wrench } from 'lucide-react';
+import { Award, BookOpen, Banknote, Building2, CalendarDays, CreditCard, FolderTree, DatabaseBackup, Globe, GraduationCap, Home, LayoutTemplate, ListChecks, LogIn, Palette, Settings, Shapes, ShieldCheck, UserPlus, Users, UsersRound, Wallet, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
@@ -70,6 +70,8 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   if (can(me, 'users:view')) people.push({ href: '/admin/users', label: t('users'), icon: Users }, { href: '/admin/roles', label: t('roles'), icon: ShieldCheck });
   if (can(me, 'cohort:view')) people.push({ href: '/admin/cohorts', label: t('cohorts'), icon: UsersRound });
   const courses: NavItemDef[] = [];
+  // Course table for managing courses in bulk (filters, edit sheet, delete); first so it leads the group.
+  if (can(me, 'course:update')) courses.push({ href: '/admin/courses', label: t('courseManagement'), icon: ListChecks });
   if (can(me, 'category:manage')) courses.push({ href: '/admin/categories', label: t('categories'), icon: FolderTree });
   if (can(me, 'period:manage')) courses.push({ href: '/admin/periods', label: t('periods'), icon: CalendarDays });
   if (can(me, 'certificate:manage')) courses.push({ href: '/admin/certificates', label: t('certificates'), icon: Award });

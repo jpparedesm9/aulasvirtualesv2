@@ -356,3 +356,29 @@ describe('TenantShell sign-in entry', () => {
     expect(screen.getByRole('link', { name: 'Inicio de sesión', hidden: true })).toHaveAttribute('href', '/admin/sign-in');
   });
 });
+
+describe('TenantShell course management entry', () => {
+  it('shows «Gestión de cursos» only with course:update, linking to /admin/courses', () => {
+    const { unmount } = render(shell(me(['course:browse', 'category:manage'])));
+    expect(linkNames()).not.toContain('Gestión de cursos');
+    unmount();
+    render(shell(me(['course:update'])));
+    expect(screen.getByRole('link', { name: 'Gestión de cursos', hidden: true })).toHaveAttribute('href', '/admin/courses');
+  });
+
+  it('lists it first inside the Administration courses group, before Categorías', async () => {
+    render(shell(me(['course:update', 'category:manage', 'period:manage'])));
+    const sidebar = within(screen.getAllByTestId('sidebar')[0]!);
+    await userEvent.click(sidebar.getByRole('button', { name: 'Administración' }));
+    await userEvent.click(sidebar.getByRole('button', { name: 'Cursos' }));
+    const names = linkNames();
+    expect(names.indexOf('Gestión de cursos')).toBeGreaterThan(-1);
+    expect(names.indexOf('Gestión de cursos')).toBe(names.indexOf('Categorías') - 1);
+  });
+
+  it('keeps the workspace «Cursos» entry pointing to /courses', () => {
+    render(shell(me(['course:browse', 'course:update'])));
+    expect(screen.getByRole('link', { name: 'Cursos', hidden: true })).toHaveAttribute('href', '/courses');
+    expect(screen.getByRole('link', { name: 'Gestión de cursos', hidden: true })).toHaveAttribute('href', '/admin/courses');
+  });
+});
