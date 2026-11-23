@@ -17,7 +17,6 @@ import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
@@ -56,9 +55,9 @@ public class BillingReconciler {
     /**
      * Function: tick
      *
-     * Full sweep ({@link #sweep}) every {@code app.billing.reconcile-delay} (6 h by default) under the global session lock.
+     * Full sweep ({@link #sweep}) under the global session lock. {@link BillingScheduler} runs it every
+     * {@code app.billing.reconcile-delay} (6 h by default) when {@code app.scheduling.enabled} is on.
      */
-    @Scheduled(fixedDelayString = "${app.billing.reconcile-delay:PT6H}", initialDelayString = "${app.billing.reconcile-initial-delay:PT5M}")
     public void tick() { underLock("Repaso de cobros", this::sweep); }
 
     /**
@@ -67,9 +66,9 @@ public class BillingReconciler {
      * Fast tick (spec §4.1: first retry of a pending cancellation within 15 minutes at most): retries in PayPal the requested and still
      * unconfirmed cancellations and the refunds of late charges (of plans and of memberships: they are all billing payments). Under the
      * same session lock as the sweep: it never overlaps with it or with another node. Each pass stops after 5 consecutive PayPal outages (a
-     * rejection specific to one row is skipped without counting).
+     * rejection specific to one row is skipped without counting). {@link BillingScheduler} runs it every
+     * {@code app.billing.cancel-retry-delay} (10 minutes by default) when {@code app.scheduling.enabled} is on.
      */
-    @Scheduled(fixedDelayString = "${app.billing.cancel-retry-delay:PT10M}", initialDelayString = "${app.billing.cancel-retry-initial-delay:PT2M}")
     public void retryCancels() { underLock("Reintento de bajas", this::retryPendingCancels); }
 
     /**
