@@ -8,6 +8,12 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Primer despliegue real por Actions: zonas del token y `wrangler deploy` parcial (2026-11-22) — ver [[0141-despliegue-con-github-actions]]
+- **El token de Cloudflare debe cubrir la zona de la ruta de cada Worker.** `scorm-worker/wrangler.jsonc` enruta `aulas-contenido.kiwikoders.com` (zona `kiwikoders.com`); un token solo con `aulasvirtuales.cloud` falló con «No access to the specified resource» en `/zones/<id>/workers/routes`. Antes de crear el token, leer `routes` de los cuatro `wrangler*.jsonc`.
+- **Un `wrangler deploy` parcial deja el script subido y la ruta sin actualizar** (aquí, «Uploaded aulasvirtuales-scorm» y luego el fallo de la ruta). Corregido el token, reejecutar basta.
+- **«Re-run failed jobs» reejecuta solo el job caído:** tras fallar `workers`, `backend` no se repitió ni pidió otra aprobación.
+- **La aprobación en el host funcionó de punta a punta** (`approve … 120`, un uso, consumida al arrancar) y **los rulesets con salto de administrador sirven para etiquetas y para `main`**: el empuje se permitió con el aviso «Bypassed rule violations».
+
 ## Aprobación del despliegue: GitHub Pro no da revisores de Environment en repos privados (2026-11-22) — ver [[0141-despliegue-con-github-actions]]
 - **Pro no da *Required reviewers* de Environment en un repositorio privado.** Con GitHub Pro activo, la página del Environment no tiene *Deployment protection rules*. La tarjeta del plan, «Required reviewers in private repos», se refiere a las revisiones de *pull requests*, no a los Environments. Que la aprobación por Environment en repos privados exija GitHub Enterprise es lo que se recuerda de la documentación y **no se verificó**. Comprobar la interfaz real antes de basar un diseño en una función del plan.
 - **Patrón de aprobación en el host:** el script de la orden forzada tiene un modo de administración (`approve`) que solo se activa por argumentos de línea de comandos y con `SSH_ORIGINAL_COMMAND` **sin definir**; la llave restringida no controla esos argumentos (su `command=` es fijo) y `sshd` define la variable siempre que el cliente envía una orden. La aprobación es un archivo (700/600, una línea con la caducidad) de un solo uso que se borra solo cuando la sesión ya existe, para que un rechazo posterior no la queme; esto cubre también una llave filtrada.

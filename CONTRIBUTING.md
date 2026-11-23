@@ -70,6 +70,8 @@ git tag -a v1.4.0 -m "v1.4.0: reuniones, ..."   # etiqueta anotada sobre el comm
 git push origin v1.4.0                          # el servidor hace git fetch --tags (clon con deploy key de solo lectura)
 ```
 
+**Desde el 2026-11-22 el camino normal es por GitHub Actions:** ejecuta `approve vX.Y.Z [minutos]` en el host (`/usr/local/sbin/av-deploy-ci.sh`), empuja `main`, empuja la etiqueta anotada, y el workflow publica la imagen y despliega (backend y Workers). Detalle en `docs/deploy.md` §6.5.6. Lo que sigue (empujar la etiqueta, `make release` y `deploy.sh` a mano) es el **camino de emergencia**.
+
 Después de subir la etiqueta y **antes de desplegar**, publica la imagen del backend en el registro (desde tu máquina, con sesión iniciada en `ghcr.io`):
 
 ```bash
