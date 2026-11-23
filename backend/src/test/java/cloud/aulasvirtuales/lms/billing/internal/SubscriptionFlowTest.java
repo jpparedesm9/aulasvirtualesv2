@@ -196,8 +196,10 @@ class SubscriptionFlowTest extends BillingTestSupport {
         SubscriptionStore.Sub second = service.reconcile(first);
         assertThat(first.status()).isEqualTo(SubscriptionStatus.ACTIVE);
         assertThat(second.status()).isEqualTo(SubscriptionStatus.ACTIVE);
-        assertThat(second.effectiveFrom()).isEqualTo(first.effectiveFrom());
-        assertThat(second.currentPeriodEnd()).isEqualTo(first.currentPeriodEnd());
+        // Either side may come from memory (nanoseconds on a Linux JDK) or from the row (Postgres ROUNDS to microseconds, it does not truncate):
+        // the same instant can differ by one microsecond, so compare within the column's precision.
+        assertThat(second.effectiveFrom()).isCloseTo(first.effectiveFrom(), within(1, ChronoUnit.MICROS));
+        assertThat(second.currentPeriodEnd()).isCloseTo(first.currentPeriodEnd(), within(1, ChronoUnit.MICROS));
     }
 
     @Test

@@ -104,6 +104,20 @@ describe('usePagoPluxCheckout', () => {
     expect(result.current.phase).toBe('ready');
   });
 
+  it('still presses #pay once when the first frame lands after the open timeout (busy main thread)', async () => {
+    mockApi();
+    // Regression for the flake seen only in the full suite: with every worker busy, the first animation frame arrived after `openTimeoutMs` (60 ms
+    // here) and the hook gave up on the already painted window without clicking. The frame is delayed on purpose to make that deterministic.
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => window.setTimeout(() => cb(0), 90) as unknown as number);
+    const { clicks } = anchors();
+    const { result } = renderCheckout();
+    await act(() => result.current.submit(PAYER));
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.opening).toBe(false));
+    expect(result.current.manualOpen).toBe(false);
+    expect(clicks).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for the Paybox to paint its window before pressing #pay, and presses it only once', async () => {
     mockApi();
     // el Paybox real engancha #pay al instante pero pinta su ventana (y el iframe al que habla) unos cientos de ms después de Data.init: un clic

@@ -197,7 +197,12 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
         assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions/I-BULK-")).isZero();
 
         retryCancels();
-        assertThat(pendingForTenant()).isEqualTo(100);
+        // Evidence for the next failure on CI (99 instead of 100 was seen there twice and never locally or in a Linux container): how many
+        // cancellations this pass sent and how many pending ones other institutions had, since the limit of a pass is global.
+        assertThat(pendingForTenant())
+                .as("pending after pass 1; PayPal cancels sent: %d; pending of other tenants: %d", FakePayPal.get().count("POST", "/v1/billing/subscriptions/I-BULK-"),
+                        superuserCount("SELECT count(*) FROM member_subscription WHERE tenant_id <> '" + t.tenantId() + "' AND cancel_requested_at IS NOT NULL AND cancel_confirmed_at IS NULL"))
+                .isEqualTo(100);
 
         retryCancels();
         assertThat(pendingForTenant()).isZero();

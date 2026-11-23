@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.shared.web.TrustedProxyResolver;
 import cloud.aulasvirtuales.lms.support.FakeBunny;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
@@ -12,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.event.ApplicationEvents;
@@ -37,6 +40,19 @@ class BunnyWebhookFlowTest extends VideoFlowSupport {
     static final String API_HOST = "api.aulasvirtuales.cloud";
 
     @Autowired ApplicationEvents events;
+    @Autowired Environment env;
+
+    /**
+     * Source of the client addresses: the rate limiter keeps ONE counter per route and IP for the whole JVM (300 a minute for this webhook), so
+     * a shared address makes a test fail with 429 as soon as the suite has posted enough requests in the same minute, whatever the test does.
+     * Every request gets an address of its own.
+     */
+    static final AtomicInteger IPS = new AtomicInteger();
+
+    static String nextIp() {
+        int n = IPS.incrementAndGet();
+        return "10.99." + (n / 250 % 250) + "." + (n % 250 + 1);
+    }
 
     static String body(String library, String guid, int status) {
         return "{\"VideoLibraryId\":" + library + ",\"VideoGuid\":\"" + guid + "\",\"Status\":" + status + "}";
@@ -54,7 +70,8 @@ class BunnyWebhookFlowTest extends VideoFlowSupport {
     }
 
     MvcTestResult post(String host, String body, String signature, String version, String algorithm) {
-        var req = mvc.post().uri(URI).header("Host", host).contentType(MediaType.APPLICATION_JSON).content(body.getBytes(StandardCharsets.UTF_8));
+        var req = mvc.post().uri(URI).header("Host", host).contentType(MediaType.APPLICATION_JSON).content(body.getBytes(StandardCharsets.UTF_8))
+                .header(TrustedProxyResolver.TOKEN_HEADER, env.getRequiredProperty("app.proxy.token")).header("X-Forwarded-For", nextIp());
         if (signature != null) req = req.header("X-BunnyStream-Signature", signature);
         if (version != null) req = req.header("X-BunnyStream-Signature-Version", version);
         if (algorithm != null) req = req.header("X-BunnyStream-Signature-Algorithm", algorithm);

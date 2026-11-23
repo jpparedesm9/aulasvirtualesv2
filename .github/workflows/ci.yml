@@ -1,0 +1,262 @@
+# CI workflow: runs the test suites on every push to main and on every pull request, so that a
+# vX.Y.Z tag lands on a commit whose CI is already green (release.yml does not re-run the tests).
+#
+# Jobs (each only runs when the folders it covers changed; see `changes`):
+#   changes    decides what to run from `git diff` (no third-party action)
+#   backend    ./mvnw -B verify in backend/ (Testcontainers: needs Docker, present on ubuntu-latest)
+#   frontend   pnpm lint, typecheck and test in frontend/ (Node 24, pnpm 9.15.0)
+#   scorm      pnpm typecheck and test in scorm-worker/
+#   infra      actionlint over .github/workflows plus the shell scenarios of infra/
+#   ci-ok      aggregate result: fails if any job failed; a skipped job counts as passed.
+#              This is the one check to require on `main` (a path-filtered job that is skipped
+#              never reports a status of its own).
+#
+# Left out on purpose (run them before a release): end-to-end tests and the mobile suite
+# (`make e2e-mobile`, Playwright). See docs/deploy.md section 6.5.7 and CONTRIBUTING.md.
+#
+# Manual run: Actions > CI > Run workflow runs every suite regardless of the changed paths.
+#
+# Security notes: third-party actions are pinned by commit SHA; each job has read-only
+# contents access; nothing from the event payload is interpolated into `run:` (SHAs travel
+# through env: only); the workflow has no secrets and never deploys.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer push to the same pull request supersedes the running one; main and manual runs are never cancelled.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Some suites assert accented text and the shell tests expect a UTF-8 locale.
+  LC_ALL: C.UTF-8
+
+jobs:
+  changes:
+    name: Qué cambió
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      scorm: ${{ steps.filter.outputs.scorm }}
+      infra: ${{ steps.filter.outputs.infra }}
+    steps:
+      - name: Descargar el historial
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Calcular qué carpetas cambiaron
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base=""
+          case "$EVENT_NAME" in
+            pull_request) base="$PR_BASE_SHA" ;;
+            push) base="$PUSH_BEFORE_SHA" ;;
+          esac
+
+          # No usable base (manual run, first push, force push that dropped the old commit): run everything.
+          if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "Sin base de comparación: se ejecutan todas las suites."
+            for key in backend frontend scorm infra; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          fi
+
+          git diff --name-only "$base" HEAD > changed.txt
+          echo "Archivos cambiados:"
+          sed 's/^/  /' changed.txt
+
+          # `pattern` is an extended regex over the repository-relative path. This workflow file
+          # re-runs everything. The SCORM protocol file is shared byte for byte between the player
+          # and the frontend (protocol.test.ts compares them), so each side re-runs when the other moves.
+          touches() { grep -qE "$1" changed.txt && echo true || echo false; }
+          self='^\.github/workflows/ci\.yml$'
+          {
+            echo "backend=$(touches "$self|^backend/")"
+            echo "frontend=$(touches "$self|^frontend/|^scorm-worker/player/protocol\.ts$")"
+            echo "scorm=$(touches "$self|^scorm-worker/|^frontend/src/lib/scorm/protocol\.ts$")"
+            echo "infra=$(touches "$self|^infra/|^\.github/")"
+          } >> "$GITHUB_OUTPUT"
+
+  backend:
+    name: Backend (Maven verify)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preparar Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Compilar y probar
+        working-directory: backend
+        run: ./mvnw -B verify
+
+      - name: Guardar los informes de las pruebas
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-surefire-reports
+          path: backend/target/surefire-reports
+          retention-days: 7
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend (lint, tipos, pruebas)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # pnpm 9.15.0 comes from the packageManager field of frontend/package.json.
+      - name: Preparar pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Preparar Node 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Instalar dependencias
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        working-directory: frontend
+        run: pnpm lint
+
+      - name: Tipos
+        working-directory: frontend
+        run: pnpm typecheck
+
+      - name: Pruebas
+        working-directory: frontend
+        run: pnpm test
+
+  scorm:
+    name: Worker de SCORM (tipos, pruebas)
+    needs: changes
+    if: needs.changes.outputs.scorm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preparar pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: scorm-worker/package.json
+
+      - name: Preparar Node 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: scorm-worker/pnpm-lock.yaml
+
+      - name: Instalar dependencias
+        working-directory: scorm-worker
+        run: pnpm install --frozen-lockfile
+
+      - name: Tipos
+        working-directory: scorm-worker
+        run: pnpm typecheck
+
+      - name: Pruebas
+        working-directory: scorm-worker
+        run: pnpm test
+
+  infra:
+    name: Infra (actionlint, scripts de shell)
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # actionlint 1.7.12, pinned by image digest like the actions are by SHA.
+      - name: Validar los workflows con actionlint
+        run: >
+          docker run --rm -v "$PWD:/repo" -w /repo
+          rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+      - name: Pruebas de av-deploy-ci.sh
+        run: bash infra/ci/test/av-deploy-ci_test.sh
+
+      - name: Pruebas de deploy.sh y rollback.sh
+        run: bash infra/bin/test/deploy_test.sh
+
+      - name: Pruebas de release.sh
+        run: bash infra/bin/test/release_test.sh
+
+  ci-ok:
+    name: CI en verde
+    needs: [changes, backend, frontend, scorm, infra]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Comprobar el resultado de los jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          echo "Resultados: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "Hay un job con resultado '$result'." >&2; exit 1 ;;
+            esac
+          done

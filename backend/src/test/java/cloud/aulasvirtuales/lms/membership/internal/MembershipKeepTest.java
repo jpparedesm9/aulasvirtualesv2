@@ -14,6 +14,7 @@ import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,7 +82,8 @@ class MembershipKeepTest extends MembershipTestSupport {
 
     /** El relevo llega: la cancelada termina y su sucesora empieza en ese mismo instante (su primer cobro aún sin aviso). */
     private void handOverNow(MemberSub pred, MemberSub succ) {
-        Instant at = Instant.now().minusSeconds(60);
+        // Microseconds, like the column: a Linux JDK reads the clock in nanoseconds and the compare-after-reload would fail by the rest.
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS).minusSeconds(60);
         superuser("UPDATE member_subscription SET current_period_end = '" + at + "' WHERE id = '" + pred.id() + "'");
         superuser("UPDATE member_subscription SET current_period_start = '" + at + "', current_period_end = '" + at + "' WHERE id = '" + succ.id() + "'");
         FakePayPal.get().started(succ.paypalSubscriptionId(), at);   // en PayPal el inicio también pasó
@@ -681,7 +683,8 @@ class MembershipKeepTest extends MembershipTestSupport {
             assertThat(reload(succ).currentPeriodEnd()).isEqualTo(start);
 
             // pasado el inicio y sin venta aún: tampoco
-            Instant at = Instant.now().minusSeconds(60);
+            // Microseconds, like the column: a Linux JDK reads the clock in nanoseconds and the compare-after-reload would fail by the rest.
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS).minusSeconds(60);
             superuser("UPDATE member_subscription SET current_period_end = '" + at + "' WHERE id = '" + m.sub().id() + "'");
             superuser("UPDATE member_subscription SET current_period_start = '" + at + "', current_period_end = '" + at + "' WHERE id = '" + succ.id() + "'");
             lifecycle.reconcile(succ);
@@ -703,7 +706,8 @@ class MembershipKeepTest extends MembershipTestSupport {
         Member m = member("keep23");
         MemberSub succ = keptAndApproved(m);
         Instant start = succ.currentPeriodStart();
-        Instant at = Instant.now().minusSeconds(60);
+        // Microseconds, like the column: a Linux JDK reads the clock in nanoseconds and the compare-after-reload would fail by the rest.
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS).minusSeconds(60);
         superuser("UPDATE member_subscription SET current_period_end = '" + at + "' WHERE id = '" + m.sub().id() + "'");
         superuser("UPDATE member_subscription SET current_period_start = '" + at + "', current_period_end = '" + at + "' WHERE id = '" + succ.id() + "'");
         FakePayPal.get().started(succ.paypalSubscriptionId(), at);   // PayPal informa el próximo cobro a un mes: aún no cobró

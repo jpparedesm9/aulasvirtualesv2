@@ -332,12 +332,15 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
       opening.current.timer = null;
       if (!alive.current) return;
       if (payboxOpened()) { setManualOpen(false); setWindowOpening(false); return; }
-      const elapsed = Date.now() - started;
-      if (elapsed >= openTimeoutMs) { setManualOpen(true); setWindowOpening(false); return; }
+      // The single click comes BEFORE the timeout verdict: a first frame (or timer) that lands late, on a busy main thread, must not give up
+      // on a window that is already painted without ever having pressed `#pay`.
       if (!clicked && payboxMounted()) {
         clicked = true;
         document.getElementById('pay')?.click();
+        if (payboxOpened()) { setManualOpen(false); setWindowOpening(false); return; }
       }
+      const elapsed = Date.now() - started;
+      if (elapsed >= openTimeoutMs) { setManualOpen(true); setWindowOpening(false); return; }
       opening.current.timer = setTimeout(watch, Math.min(OPEN_CHECK_MS, openTimeoutMs - elapsed));
     };
     opening.current.frame = requestAnimationFrame(() => {

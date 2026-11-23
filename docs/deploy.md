@@ -721,6 +721,26 @@ ssh root@94.130.223.29 '/usr/local/sbin/av-deploy-ci.sh approve vX.Y.Z [minutos]
 - Si se agota la espera: el job falla diciendo que el despliegue **no se inició**; aprueba y usa «Re-run failed jobs» (una aprobación nueva por cada reintento de `backend`).
 - Un ensayo (`dry_run`) no la necesita ni la consume.
 
+#### 6.5.7 Pruebas automáticas (CI) antes de etiquetar
+
+`.github/workflows/ci.yml` corre las pruebas en cada *push* a `main` y en cada *pull request* (y a mano: Actions > CI > Run workflow, que ejecuta todo sin filtros). `release.yml` **no** repite las pruebas: una etiqueta `vX.Y.Z` debe ir sobre un commit cuya CI ya salió en verde.
+
+| Job | Qué corre | Cuándo corre |
+| --- | --- | --- |
+| `backend` | `./mvnw -B verify` en `backend/` (Java 21, Testcontainers con el Docker del runner) | cambia `backend/` |
+| `frontend` | `pnpm lint`, `pnpm typecheck`, `pnpm test` en `frontend/` (Node 24, pnpm 9.15.0) | cambia `frontend/` o `scorm-worker/player/protocol.ts` |
+| `scorm` | `pnpm typecheck` y `pnpm test` en `scorm-worker/` | cambia `scorm-worker/` o `frontend/src/lib/scorm/protocol.ts` |
+| `infra` | `actionlint` sobre los workflows y las pruebas de shell (`av-deploy-ci_test.sh`, `deploy_test.sh`, `release_test.sh`) | cambia `infra/` o `.github/` |
+| `ci-ok` | resultado agregado: falla si algún job falló; uno omitido cuenta como pasado | siempre |
+
+- **Filtros por carpeta:** el job `changes` compara con `git diff` (base del PR, o el commit anterior del *push*); un cambio solo de frontend no ejecuta Maven. Sin base utilizable (ejecución manual, *force push*) corre todo. Editar `ci.yml` también lo corre todo. `protocol.ts` del frontend y del Worker de SCORM deben ser idénticos byte a byte, por eso cada lado dispara al otro.
+- **Caché:** Maven (`actions/setup-java`, por `backend/pom.xml`) y pnpm (`actions/setup-node`, por cada `pnpm-lock.yaml`).
+- **Seguridad:** acciones fijadas por SHA con `# vX.Y.Z`, `contents: read` por job, sin secretos y sin `${{ }}` de valores no confiables dentro de `run:`. `actionlint` va fijado por *digest* de la imagen.
+- **Sin e2e ni suite móvil:** Playwright y `make e2e-mobile` quedan fuera de la CI por defecto; se ejecutan a mano **antes de una versión** (con el backend de desarrollo en marcha).
+- **Antes de etiquetar:** abre la última ejecución de CI sobre el commit de `main` que vas a etiquetar y comprueba que `CI en verde` esté en verde. Consumo: el *job* de backend es el más lento (decenas de minutos) y el plan Pro da 3.000 minutos al mes de Actions; los filtros existen para no gastarlos en cambios que no lo necesitan.
+- **Exigirla en `main` (opcional):** en el ruleset de `main`, añadir `CI en verde` como comprobación obligatoria. Como los jobs filtrados se omiten, solo `ci-ok` sirve como requisito. El ruleset actual tiene salto de administrador y no está configurado así (pendiente de decisión).
+- **Pruebas que eran inestables** y por qué ya no lo son: ADR 0142 (`memory/decisions/0142-ci-de-pruebas-en-github-actions.md`).
+
 ### 6.6 Desplegar los Workers
 
 Desde tu máquina, **después** del backend, `make deploy-workers` (con `WORKERS=media` añade el Worker de vídeo; pide confirmación, `YES=1` la omite): fija Node 24, `CLOUDFLARE_ACCOUNT_ID`, `pnpm cf:build` y los dos `cf:deploy`. Los secretos de los Workers ya viven en Cloudflare y no se tocan. Los pasos manuales de la primera vez:
