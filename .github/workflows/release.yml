@@ -3,7 +3,8 @@
 # deploys the Cloudflare Workers. It only orchestrates the existing scripts; nothing here replaces them.
 #
 # Flow (each job stops the next one if it fails):
-#   meta     validates the tag (vX.Y.Z) and that its commit is an ancestor of origin/main
+#   meta     validates the tag (vX.Y.Z), that its commit is an ancestor of origin/main and that the
+#            commit already has a green CI run (infra/ci/check-ci-green.sh; a dry run only warns)
 #   image    infra/bin/release.sh <tag>            -> ghcr.io/jpparedesm9/aulasvirtualesv2-backend:<tag>
 #   backend  infra/ci/deploy-remote.sh <tag>       -> host forced command av-deploy-ci.sh; a real start
 #                                                     needs the operator's host-side `av-deploy-ci.sh
@@ -71,6 +72,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       dry_run: ${{ steps.resolve.outputs.dry_run }}
@@ -117,6 +119,22 @@ jobs:
             echo "tag=$tag"
             echo "dry_run=$dry_run"
           } >> "$GITHUB_OUTPUT"
+
+      # The tag's commit must already have a successful CI run (the tests do not run in this workflow).
+      # Real run: red, missing or still-running CI stops the release before the image is built.
+      # Dry run: only a warning, so a rehearsal works on tags that never had CI.
+      - name: Comprobar que la CI del commit está en verde
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          DRY_RUN: ${{ steps.resolve.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            bash infra/ci/check-ci-green.sh "$TAG" dry-run
+          else
+            bash infra/ci/check-ci-green.sh "$TAG"
+          fi
 
   image:
     name: Imagen del backend (GHCR)

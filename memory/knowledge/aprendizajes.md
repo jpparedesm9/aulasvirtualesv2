@@ -8,6 +8,14 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Corromper un valor aleatorio con un valor fijo falla 1 de cada 256 (2026-11-23) — ver [[0142-ci-de-pruebas-en-github-actions]]
+- **Para estropear datos cifrados a propósito, invierte los bits (`# 255`), no los sobrescribas con una constante:** si el byte ya valía la constante, no pasa nada y la prueba que espera un error falla de forma esporádica. Fijar el byte a esa constante «para probar el peor caso» no sirve: ya lo corrompe. Hay que buscar un valor que lo tenga de forma natural (aquí, 45 sellados).
+
+## Compuerta de CI en el despliegue (2026-11-23) — ver [[0142-ci-de-pruebas-en-github-actions]]
+- **Si el despliegue no corre las pruebas, tiene que comprobar que alguien las corrió.** `release.yml` desplegaba cualquier etiqueta de `main`, con la CI roja o sin ella; ahora `meta` consulta las ejecuciones de `ci.yml` sobre el commit de la etiqueta y exige una en verde. Falla cerrada si la API falla; en ensayo solo avisa.
+- **Un check exigido en `main` no protege del salto de administrador; la compuerta en `release.yml` sí.** Por eso se hacen las dos: el ruleset evita fusionar en rojo y la compuerta evita desplegar en rojo aunque se haya saltado.
+- **No exigir «rama al día» con un backend de 28 a 40 min:** cada fusión obligaría a repetirlo.
+
 ## Pruebas inestables solo en la CI: había un planificador encendido (2026-11-23) — ver [[0142-ci-de-pruebas-en-github-actions]]
 - **Un `@Scheduled` nunca va en un bean que existe siempre.** Apagar las tareas quitando el `@EnableScheduling` propio no basta: una biblioteca puede traer el suyo (`spring-modulith-moments` lo trae en `MomentsAutoConfiguration`). El disparador va en un bean con `@ConditionalOnProperty(app.scheduling.enabled)` que delega en el trabajo; `SchedulingSwitchTest` falla si alguna tarea de `cloud.aulasvirtuales` queda registrada con las tareas apagadas.
 - **Antes de sospechar del orden o de los datos compartidos, contar los actores.** El síntoma «99 en vez de 100» parecía un límite global consumido por filas ajenas, pero eso habría dejado más pendientes, no menos. El mensaje de diagnóstico añadido a la aserción (`cancels sent: 621`, `pending of other tenants: 0`) lo resolvió en una sola ejecución roja: dos pasadas a la vez. Poner en la aserción los números que distinguen las hipótesis rinde más que repetir la prueba.

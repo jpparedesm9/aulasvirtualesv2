@@ -8,6 +8,10 @@ tags: [contexto, estado, documentacion, natural-docs, pagoplux, pasarela-local, 
 
 # Estado actual
 
+## Compuerta de CI en `release.yml` (2026-11-23, rama `docs/estado-actual-ci-fusionada`, PR pendiente)
+
+**Hecho:** el job `meta` de `release.yml` ejecuta `infra/ci/check-ci-green.sh` y exige que el commit de la etiqueta tenga una ejecución de `ci.yml` en verde antes de construir la imagen (falla cerrada si la API falla; en ensayo solo avisa; `actions: read` en `meta`). 21 escenarios en `infra/ci/test/check-ci-green_test.sh`, añadidos al job `infra` de `ci.yml`; `actionlint` limpio. Documentado en `docs/deploy.md` §6.5.6 y §6.5.7, `CHANGELOG.md` y [[0142-ci-de-pruebas-en-github-actions]]. **No verificado contra GitHub real:** la consulta a la API solo se probó con un `gh` falso; el ensayo `workflow_dispatch` con `dry_run` después de fusionar lo ejerce. **Pendiente del usuario:** exigir `CI en verde` en el ruleset de `main` (sin «rama al día»).
+
 ## Pruebas de cobros inestables en la CI: causa encontrada y arreglada (2026-11-23, PR nº 6 fusionado en `main`, commit `6a0e23fc`)
 
 **Causa:** el planificador de Spring estaba encendido en todas las pruebas (y en `platform-app`) aunque `app.scheduling.enabled=false`: `spring-modulith-moments` trae su propio `@EnableScheduling` y cuatro `@Scheduled` de cobros (`BillingReconciler.tick` y `retryCancels`, `LostRefundRecovery.tick`, `IntentExpiryJob.run`) vivían en beans que existen siempre. Un hilo de fondo por cada contexto de Spring en caché corría las mismas pasadas que las pruebas, contra la misma base y el mismo `FakePayPal`. Evidencia y detalle en [[0142-ci-de-pruebas-en-github-actions]] («Causa real…») y [[aprendizajes]].

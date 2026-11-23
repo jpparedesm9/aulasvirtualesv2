@@ -240,6 +240,9 @@ jobs:
       - name: Pruebas de release.sh
         run: bash infra/bin/test/release_test.sh
 
+      - name: Pruebas de check-ci-green.sh
+        run: bash infra/ci/test/check-ci-green_test.sh
+
   ci-ok:
     name: CI en verde
     needs: [changes, backend, frontend, scorm, infra]

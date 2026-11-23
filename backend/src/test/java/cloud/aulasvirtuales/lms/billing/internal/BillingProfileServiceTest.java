@@ -31,7 +31,9 @@ class BillingProfileServiceTest extends BillingTestSupport {
     void unreadableRowIsListedAsUnreadableDeletableAndCountsTowardTheLimit() {
         Profile broken = service.create(t.tenantId(), t.adminUserId(), Scope.INSTITUTION, "Rota", DATA, false, true);
         Profile kept = service.create(t.tenantId(), t.adminUserId(), Scope.INSTITUTION, "Buena", DATA, false, true);
-        superuser("UPDATE billing_profile SET data_enc = overlay(data_enc placing '\\x00'::bytea from 20 for 1) WHERE id = '" + broken.id() + "'");
+        // Flip every bit of one ciphertext byte so the row never opens. Overwriting it with a fixed value (0x00) did nothing
+        // whenever that random byte already held it (1 run in 256), and the row was then still readable.
+        superuser("UPDATE billing_profile SET data_enc = set_byte(data_enc, 19, get_byte(data_enc, 19) # 255) WHERE id = '" + broken.id() + "'");
         // y uno copiado de otra fila: el contexto del cifrado lleva el id, así que tampoco se abre
         Profile copied = service.create(t.tenantId(), t.adminUserId(), Scope.INSTITUTION, "Copiada", DATA, false, true);
         superuser("UPDATE billing_profile SET data_enc = (SELECT data_enc FROM billing_profile WHERE id = '" + kept.id() + "') WHERE id = '" + copied.id() + "'");
