@@ -5,6 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+## v2.18.2 (2026-11-23)
+
 - backend: `app.scheduling.enabled=false` apaga de verdad las tareas periódicas de cobros (sin migración ni variables nuevas): el repaso y el reintento de bajas de `BillingReconciler`, la búsqueda de reembolsos perdidos (`LostRefundRecovery`) y la tarea de PagoPlux (`IntentExpiryJob`) llevaban su `@Scheduled` en beans que existen siempre, y `spring-modulith-moments` trae su propio `@EnableScheduling`, así que corrían también en `platform-app` (perfil `platform`) y en todas las pruebas. Ahora los lanzan `BillingScheduler` e `IntentExpiryScheduler`, que solo existen con las tareas encendidas. En producción el único cambio es que `platform-app` deja de lanzarlas; las réplicas de `app` siguen igual (mismos intervalos y candados). Era la causa de las pruebas de cobros inestables en la CI (ADR [[0142-ci-de-pruebas-en-github-actions]]).
 - ci: nuevo workflow `.github/workflows/ci.yml` (pruebas en cada *push* a `main` y *pull request*, filtradas por carpeta, con caché de Maven y pnpm; resultado agregado `CI en verde`); runbook en `docs/deploy.md` §6.5.7, ADR [[0142-ci-de-pruebas-en-github-actions]]. Las e2e y la suite móvil quedan fuera.
 - ci: `release.yml` (job `meta`) comprueba con `infra/ci/check-ci-green.sh` que el commit de la etiqueta tenga una ejecución de `ci.yml` en verde antes de construir la imagen; en un ensayo solo avisa. Una etiqueta sobre un commit sin CI verde ya no despliega. Sin migración ni variables nuevas.
