@@ -3,11 +3,12 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
 import { AppLink } from '@/components/ui/app-link';
-import { Badge, Button, EmptyState, Input, Pagination, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui';
+import { Alert, Badge, Button, EmptyState, Input, Pagination, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { CategoryDto, CourseDto, PageResponse } from '@/lib/api/types';
 import { usePeriods } from '@/lib/periods/hooks';
 import type { PeriodDto } from '@/lib/periods/types';
+import { cn } from '@/lib/utils/cn';
 import { LazyCreateCourseDialog } from '../../courses/lazy';
 
 const SIZE = 25;
@@ -47,7 +48,12 @@ export function CoursesAdminView({ initial, categories, periods: initialPeriods,
   const filtered = q !== '' || category !== ALL || period !== ALL_PERIODS || status !== ALL;
   // `status` is omitted for "all": the server rejects blank or upper-case values.
   const path = `tenant/courses?page=${page}&size=${SIZE}&includeHidden=true&period=${encodeURIComponent(period)}${q ? `&query=${encodeURIComponent(q)}` : ''}${category !== ALL ? `&categoryId=${category}` : ''}${status !== ALL ? `&status=${status}` : ''}`;
-  const { data = initial } = useApiQuery<PageResponse<CourseDto>>(['courses', 'admin', page, q, category, period, status], path, { ...(!filtered && page === 0 ? { initialData: initial } : {}) });
+  // Only the pristine first page falls back to `initial`. When just the page changes the previous page stays up while the next one loads
+  // (filters at key positions 3..6 must match); when a filter changes there is nothing to show yet, never the unfiltered rows.
+  const { data, isFetching, isError } = useApiQuery<PageResponse<CourseDto>>(['courses', 'admin', page, q, category, period, status], path, {
+    ...(!filtered && page === 0 ? { initialData: initial } : {}),
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey.slice(3).join('\u0000') === [q, category, period, status].join('\u0000') ? previous : undefined,
+  });
 
   /** Applies a filter change and goes back to the first page. */
   const filter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(0); };
@@ -63,7 +69,7 @@ export function CoursesAdminView({ initial, categories, periods: initialPeriods,
       <PageHeader title={t('title')} description={t('description')}
         actions={canCreate ? <Button onClick={() => { setMounted(true); setCreating(true); }}>{t('create')}</Button> : null} />
 
-      <section aria-label={t('listLabel')} className="flex flex-col gap-6">
+      <section aria-label={t('listLabel')} aria-busy={isFetching} className="flex flex-col gap-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
           <Input aria-label={t('search')} placeholder={t('search')} value={query} onChange={(e) => filter(setQuery)(e.target.value)} className="lg:max-w-sm" />
           {categories.length > 0 ? (
@@ -79,31 +85,33 @@ export function CoursesAdminView({ initial, categories, periods: initialPeriods,
             options={[{ value: ALL, label: t('statusAll') }, ...statuses]} />
           {filtered ? <Button variant="secondary" onClick={clear}>{t('clearFilters')}</Button> : null}
         </div>
-        <p role="status" className="text-sm text-fg-muted">{t('found', { count: data.totalElements })}</p>
+        {data ? <p role="status" className="text-sm text-fg-muted">{t('found', { count: data.totalElements })}</p> : null}
 
-        {data.content.length === 0 ? <EmptyState title={t('empty')} description={t('emptyBody')} /> : (
-          <Table stack>
-            <TableHeader><TableRow>
-              <TableHead>{t('colCourse')}</TableHead><TableHead>{t('colCategory')}</TableHead><TableHead>{t('colPeriod')}</TableHead><TableHead>{t('colStatus')}</TableHead><TableHead>{tc('actions')}</TableHead>
-            </TableRow></TableHeader>
-            <TableBody>
-              {data.content.map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell primary>
-                    <AppLink href={`/courses/${c.id}`} className="font-medium text-fg-link hover:underline focus-visible:focus-ring rounded-sm">{c.fullName}</AppLink>
-                    <div className="font-mono text-xs text-fg-muted">{c.shortName}</div>
-                  </TableCell>
-                  <TableCell label={t('colCategory')}>{categoryName(c.categoryId)}</TableCell>
-                  <TableCell label={t('colPeriod')}>{periodName(c.periodId)}</TableCell>
-                  <TableCell label={t('colStatus')}>{badge(c)}</TableCell>
-                  <TableCell label={tc('actions')} />
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+        {isError ? <Alert tone="danger">{t('loadError')}</Alert> : !data ? <p className="text-sm text-fg-muted">{tc('loading')}</p> : data.content.length === 0 ? <EmptyState title={t('empty')} description={t('emptyBody')} /> : (
+          <div className={cn('transition-opacity', isFetching && 'opacity-60')}>
+            <Table stack>
+              <TableHeader><TableRow>
+                <TableHead>{t('colCourse')}</TableHead><TableHead>{t('colCategory')}</TableHead><TableHead>{t('colPeriod')}</TableHead><TableHead>{t('colStatus')}</TableHead><TableHead>{tc('actions')}</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {data.content.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell primary>
+                      <AppLink href={`/courses/${c.id}`} className="font-medium text-fg-link hover:underline focus-visible:focus-ring rounded-sm">{c.fullName}</AppLink>
+                      <div className="font-mono text-xs text-fg-muted">{c.shortName}</div>
+                    </TableCell>
+                    <TableCell label={t('colCategory')}>{categoryName(c.categoryId)}</TableCell>
+                    <TableCell label={t('colPeriod')}>{periodName(c.periodId)}</TableCell>
+                    <TableCell label={t('colStatus')}>{badge(c)}</TableCell>
+                    <TableCell label={tc('actions')} />
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         )}
-        {data.totalElements > data.size ? (
-          <Pagination page={data.page} size={data.size} total={data.totalElements} onPageChange={setPage}
+        {data && data.totalElements > SIZE ? (
+          <Pagination page={page} size={SIZE} total={data.totalElements} onPageChange={setPage}
             labels={{ previous: tc('previous'), next: tc('next'), navigation: tc('pagination'), status: (from, to, total) => tc('paginationStatus', { from, to, total }) }} />
         ) : null}
       </section>

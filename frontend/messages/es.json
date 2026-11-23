@@ -6413,6 +6413,7 @@
     "badgeHidden": "Oculto",
     "badgeReadonly": "Solo lectura",
     "empty": "No hay cursos que mostrar",
-    "emptyBody": "Prueba con otra búsqueda o con otros filtros."
+    "emptyBody": "Prueba con otra búsqueda o con otros filtros.",
+    "loadError": "No se pudieron cargar los cursos."
   }
 }

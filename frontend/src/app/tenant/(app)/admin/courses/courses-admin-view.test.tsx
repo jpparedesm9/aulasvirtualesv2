@@ -114,6 +114,56 @@ describe('CoursesAdminView', () => {
     await waitFor(() => expect(last(urls)).toContain('period=p0'));
   });
 
+  describe('while a request is pending or failed', () => {
+    /** Holds the answer to every filtered/paged request until `release` is called; unfiltered page-0 requests answer right away. */
+    function holdFiltered(unfiltered: PageResponse<CourseDto>, answer: () => Response) {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+        const u = String(url);
+        if (u.includes('/periods')) return Response.json(periods);
+        if (/[?&](query|categoryId|status)=|page=[1-9]/.test(u)) { await gate; return answer(); }
+        return Response.json(unfiltered);
+      });
+      return release;
+    }
+
+    it('after typing a search it does not show the unfiltered rows nor count while the answer is pending', async () => {
+      const release = holdFiltered(initial, () => Response.json(page([course({ id: 'c9', shortName: 'FIL', fullName: 'Filtrado' })])));
+      view();
+      expect(screen.getByText('3 cursos encontrados')).toBeInTheDocument();
+      await userEvent.type(screen.getByRole('textbox', { name: 'Buscar por nombre o código…' }), 'fil');
+      expect(screen.queryByRole('link', { name: 'Matemática 101' })).toBeNull();
+      expect(screen.queryByText('3 cursos encontrados')).toBeNull();
+      expect(screen.getByRole('region', { name: 'Cursos de la institución' })).toHaveAttribute('aria-busy', 'true');
+      release();
+      expect(await screen.findByRole('link', { name: 'Filtrado' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Cursos de la institución' })).toHaveAttribute('aria-busy', 'false');
+    });
+
+    it('while paging it keeps the selected page and the previous rows (busy) until the answer lands', async () => {
+      const sixty = { ...initial, totalElements: 60 };
+      const release = holdFiltered(sixty, () => Response.json({ ...page([course({ id: 'c8', shortName: 'P2', fullName: 'Segunda página' })]), totalElements: 60, page: 1 }));
+      view({ initial: sixty });
+      await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+      expect(screen.getByText('26–50 de 60')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Matemática 101' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Cursos de la institución' })).toHaveAttribute('aria-busy', 'true');
+      release();
+      expect(await screen.findByRole('link', { name: 'Segunda página' })).toBeInTheDocument();
+      expect(screen.getByText('26–50 de 60')).toBeInTheDocument();
+    });
+
+    it('a failed request shows an error alert instead of the unfiltered rows', async () => {
+      const release = holdFiltered(initial, () => Response.json({ title: 'boom' }, { status: 500 }));
+      view();
+      await userEvent.type(screen.getByRole('textbox', { name: 'Buscar por nombre o código…' }), 'fil');
+      release();
+      expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar los cursos.');
+      expect(screen.queryByRole('link', { name: 'Matemática 101' })).toBeNull();
+    });
+  });
+
   it('shows the empty state', () => {
     view({ initial: page([]) });
     expect(screen.getByText('No hay cursos que mostrar')).toBeInTheDocument();

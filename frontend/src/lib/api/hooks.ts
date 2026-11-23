@@ -1,5 +1,5 @@
 'use client';
-import { useMutation, useQuery, useQueryClient, type UseMutationOptions } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseMutationOptions, type UseQueryOptions } from '@tanstack/react-query';
 import { api, apiFetch } from './client';
 import type { MeResponse } from '@/lib/tenant/types';
 
@@ -18,9 +18,9 @@ import type { MeResponse } from '@/lib/tenant/types';
  *
  *    key     - Query key.
  *    path    - Path under `/bff/`.
- *    options - `enabled`, `initialData`, `staleTime`, `gcTime`, `refetchInterval`.
+ *    options - `enabled`, `initialData`, `placeholderData` (shown while a new key loads, e.g. `keepPreviousData`), `staleTime`, `gcTime`, `refetchInterval`.
  */
-export function useApiQuery<T>(key: readonly unknown[], path: string, options: { enabled?: boolean; initialData?: T; staleTime?: number; gcTime?: number; refetchInterval?: number | false | ((data: T | undefined) => number | false) } = {}) {
+export function useApiQuery<T>(key: readonly unknown[], path: string, options: { enabled?: boolean; initialData?: T; placeholderData?: UseQueryOptions<T>['placeholderData']; staleTime?: number; gcTime?: number; refetchInterval?: number | false | ((data: T | undefined) => number | false) } = {}) {
   const { refetchInterval, ...rest } = options;
   return useQuery<T>({ queryKey: key, queryFn: () => apiFetch<T>(path), ...rest,
     ...(refetchInterval === undefined ? {} : { refetchInterval: typeof refetchInterval === 'function' ? (q) => refetchInterval(q.state.data) : refetchInterval }) });

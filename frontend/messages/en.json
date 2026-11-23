@@ -6413,6 +6413,7 @@
     "badgeHidden": "Hidden",
     "badgeReadonly": "Read-only",
     "empty": "No courses to show",
-    "emptyBody": "Try another search or different filters."
+    "emptyBody": "Try another search or different filters.",
+    "loadError": "The courses could not be loaded."
   }
 }
