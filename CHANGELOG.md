@@ -5,6 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+## v2.19.0 (2026-11-23)
+
 - backend: filtro `status` en `GET /api/tenant/courses` (`visible`, `hidden` o `readonly`; 422 si es otro valor; `readonly` es período `CLOSED`, así que necesita `period=all` o el id del período cerrado); sin migración ni variables nuevas (ADR [[0145-gestion-de-cursos-en-tabla]]).
 - frontend: nueva página `/admin/courses` «Gestión de cursos» en tabla, solo para administración, con búsqueda y filtros de categoría, período y estado, panel lateral de edición (nombre y categoría) y eliminación con confirmación; entrada de menú en Administración › Cursos con `course:update`; `/courses` (tarjetas) no cambia; comentarios traducidos a inglés en los archivos tocados. Hay que redesplegar los Workers (sin migración ni variables nuevas).
 - infra: **Postgres sale del servidor del backend** y pasa a un CT exclusivo (CT 117 `av-db`, `10.100.0.2`, red interna `vmbr100`, sin IP pública); aplicado el 2026-11-23, base restaurada con las mismas filas, RLS y permisos. `compose.prod.yml` ya no define `postgres` (`DB_HOST`, defecto `10.100.0.2`); los scripts de `infra/bin` llegan a la base por SSH con `lib/pg-ssh.sh` cuando existe `/etc/aulasvirtuales/db-ssh.env`. Para el equipo de desarrollo no cambia nada. `docs/deploy.md` §6.13, ADR [[0144-postgres-en-su-propio-ct]].
