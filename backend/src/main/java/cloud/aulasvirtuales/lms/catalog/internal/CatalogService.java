@@ -398,15 +398,18 @@ public class CatalogService implements Courses {
      *    includeHidden        - Ask to see the hidden ones.
      *    period               - Absent or {@code current}: no period plus active periods; {@code all}: all; {@code none}: no period; or
      *                           the id of a period.
+     *    status               - Absent or {@code all}: no filter; {@code visible}: visible courses; {@code hidden}: hidden courses;
+     *                           {@code readonly}: courses whose period is CLOSED (a course without a period is never read-only).
      *    pageable             - Pagination.
      *
      * Throws:
      *
-     *    DomainException with {@code VALIDATION} if {@code period} is none of the values above nor a UUID.
+     *    DomainException with {@code VALIDATION} if {@code period} is none of the values above nor a UUID, or if {@code status} is
+     *    none of the values above.
      */
     @Transactional(readOnly = true)
     public Page<Course> searchCourses(String query, UUID categoryId, boolean includeSubcategories, boolean includeHidden,
-                                      String period, Pageable pageable) {
+                                      String period, String status, Pageable pageable) {
         UUID me = userId();
         requireCapability(me, Capabilities.COURSE_BROWSE, permissions.systemNodeId());
         boolean seesHidden = includeHidden && permissions.has(me, Capabilities.COURSE_VIEW_HIDDEN);
@@ -427,9 +430,16 @@ public class CatalogService implements Courses {
                 yield Set.of(id);
             }
         };
+        // status: absent or «all» = no filter; «visible» / «hidden» = by course visibility; «readonly» = period in CLOSED state.
+        String statusMode = status == null ? "all" : status;
+        if (!Set.of("all", "visible", "hidden", "readonly").contains(statusMode)) throw new DomainException(ErrorCode.VALIDATION);
+        boolean onlyClosed = statusMode.equals("readonly");
+        Set<UUID> closedIds = onlyClosed ? periods.findIdsByStatus(AcademicPeriod.Status.CLOSED) : Set.of();
         return courses.search(pattern, categoryId != null, filter.isEmpty() ? Set.of(UUID.randomUUID()) : filter,
                 !seesHidden, hidden.isEmpty() ? Set.of(UUID.randomUUID()) : hidden, false, Set.of(UUID.randomUUID()),
-                filterPeriods, withoutPeriod, periodIds.isEmpty() ? Set.of(UUID.randomUUID()) : periodIds, pageable);
+                filterPeriods, withoutPeriod, periodIds.isEmpty() ? Set.of(UUID.randomUUID()) : periodIds,
+                statusMode.equals("hidden"), statusMode.equals("visible"), onlyClosed,
+                closedIds.isEmpty() ? Set.of(UUID.randomUUID()) : closedIds, pageable);
     }
 
     /**

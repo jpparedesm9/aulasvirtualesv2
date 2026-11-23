@@ -32,11 +32,16 @@ public interface CourseRepository extends JpaRepository<Course, UUID> {
               and (:filterCategories = false or c.categoryId in :categoryIds)
               and (:onlyVisible = false or (c.visible = true and (c.categoryId is null or c.categoryId not in :hiddenCategoryIds)))
               and (:filterIds = false or c.id in :ids)
-              and (:filterPeriods = false or (:withoutPeriod = true and c.periodId is null) or c.periodId in :periodIds)""")
+              and (:filterPeriods = false or (:withoutPeriod = true and c.periodId is null) or c.periodId in :periodIds)
+              and (:hiddenOnly = false or c.visible = false)
+              and (:visibleOnly = false or c.visible = true)
+              and (:onlyClosed = false or c.periodId in :closedIds)""")
     Page<Course> search(@Param("pattern") String pattern,
                         @Param("filterCategories") boolean filterCategories, @Param("categoryIds") Collection<UUID> categoryIds,
                         @Param("onlyVisible") boolean onlyVisible, @Param("hiddenCategoryIds") Collection<UUID> hiddenCategoryIds,
                         @Param("filterIds") boolean filterIds, @Param("ids") Collection<UUID> ids,
                         @Param("filterPeriods") boolean filterPeriods, @Param("withoutPeriod") boolean withoutPeriod,
-                        @Param("periodIds") Collection<UUID> periodIds, Pageable pageable);
+                        @Param("periodIds") Collection<UUID> periodIds,
+                        @Param("hiddenOnly") boolean hiddenOnly, @Param("visibleOnly") boolean visibleOnly,
+                        @Param("onlyClosed") boolean onlyClosed, @Param("closedIds") Collection<UUID> closedIds, Pageable pageable);
 }

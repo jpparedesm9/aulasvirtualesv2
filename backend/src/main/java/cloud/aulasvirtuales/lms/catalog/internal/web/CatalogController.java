@@ -103,8 +103,9 @@ public class CatalogController {
                                            @RequestParam(defaultValue = "true") boolean includeSubcategories,
                                            @RequestParam(defaultValue = "false") boolean includeHidden,
                                            @RequestParam(required = false) String period,
+                                           @RequestParam(required = false) String status,
                                            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
-        Page<Course> found = catalog.searchCourses(query, categoryId, includeSubcategories, includeHidden, period,
+        Page<Course> found = catalog.searchCourses(query, categoryId, includeSubcategories, includeHidden, period, status,
                 PageRequests.of(page, size, Sort.by("fullName", "id")));
         Set<UUID> readOnly = catalog.readOnlyOf(found.getContent());
         return PageResponse.of(found.map(c -> CourseDto.of(c, readOnly.contains(c.getId()))));
