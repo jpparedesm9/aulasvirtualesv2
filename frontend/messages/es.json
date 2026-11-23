@@ -6387,5 +6387,32 @@
       "unavailable": "Guardar datos de facturación no está disponible en este momento.",
       "close": "Cerrar"
     }
+  },
+  "coursesAdmin": {
+    "title": "Gestión de cursos",
+    "description": "Gestiona los cursos de tu institución.",
+    "create": "Nuevo curso",
+    "search": "Buscar por nombre o código…",
+    "category": "Categoría",
+    "allCategories": "Todas las categorías",
+    "period": "Periodo",
+    "allPeriods": "Todos los periodos",
+    "status": "Estado",
+    "statusAll": "Todos los estados",
+    "statusVisible": "Visibles",
+    "statusHidden": "Ocultos",
+    "statusReadonly": "Solo lectura",
+    "clearFilters": "Limpiar filtros",
+    "found": "{count, plural, one {# curso encontrado} other {# cursos encontrados}}",
+    "listLabel": "Cursos de la institución",
+    "colCourse": "Curso",
+    "colCategory": "Categoría",
+    "colPeriod": "Periodo",
+    "colStatus": "Estado",
+    "badgeVisible": "Visible",
+    "badgeHidden": "Oculto",
+    "badgeReadonly": "Solo lectura",
+    "empty": "No hay cursos que mostrar",
+    "emptyBody": "Prueba con otra búsqueda o con otros filtros."
   }
 }

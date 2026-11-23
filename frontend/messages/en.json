@@ -6387,5 +6387,32 @@
       "unavailable": "Saving billing details is not available right now.",
       "close": "Close"
     }
+  },
+  "coursesAdmin": {
+    "title": "Course management",
+    "description": "Manage your institution's courses.",
+    "create": "New course",
+    "search": "Search by name or code…",
+    "category": "Category",
+    "allCategories": "All categories",
+    "period": "Period",
+    "allPeriods": "All periods",
+    "status": "Status",
+    "statusAll": "All statuses",
+    "statusVisible": "Visible",
+    "statusHidden": "Hidden",
+    "statusReadonly": "Read-only",
+    "clearFilters": "Clear filters",
+    "found": "{count, plural, one {# course found} other {# courses found}}",
+    "listLabel": "Institution courses",
+    "colCourse": "Course",
+    "colCategory": "Category",
+    "colPeriod": "Period",
+    "colStatus": "Status",
+    "badgeVisible": "Visible",
+    "badgeHidden": "Hidden",
+    "badgeReadonly": "Read-only",
+    "empty": "No courses to show",
+    "emptyBody": "Try another search or different filters."
   }
 }

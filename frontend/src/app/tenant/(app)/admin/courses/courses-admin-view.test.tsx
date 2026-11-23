@@ -1,0 +1,139 @@
+import type { CategoryDto, CourseDto, PageResponse } from '@/lib/api/types';
+import type { PeriodDto } from '@/lib/periods/types';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { expectStackedLabels } from '@/test/stacked-table';
+import { CoursesAdminView } from './courses-admin-view';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
+
+const course = (over: Partial<CourseDto>): CourseDto => ({ id: 'c1', categoryId: null, shortName: 'MAT101', fullName: 'Matemática 101', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false, ...over });
+const page = (content: CourseDto[]): PageResponse<CourseDto> => ({ content, totalElements: content.length, page: 0, size: 25 });
+const cats: CategoryDto[] = [{ id: 'k1', parentId: null, name: 'Ciencias', idNumber: null, description: '', visible: true, sortOrder: 0 }];
+const period = (over: Partial<PeriodDto>): PeriodDto => ({ id: 'p1', name: '2026-1', code: null, startsOn: null, endsOn: null, status: 'ACTIVE', courseCount: null, ...over });
+const periods: PeriodDto[] = [period({}), period({ id: 'p0', name: '2025-2', status: 'CLOSED' })];
+
+const initial = page([
+  course({ categoryId: 'k1', periodId: 'p1' }),
+  course({ id: 'c2', shortName: 'LIT1', fullName: 'Literatura', visible: false }),
+  course({ id: 'c3', shortName: 'OLD', fullName: 'Curso viejo', periodId: 'p0', readOnly: true }),
+]);
+
+/**
+ * Answers the periods with their list, unfiltered requests (no query, category or status; every period) with `unfiltered` and the rest
+ * with a single "Filtrado" course; returns the URLs asked for.
+ */
+function stubFetch(unfiltered: PageResponse<CourseDto> = initial) {
+  const urls: string[] = [];
+  const filtered = page([course({ id: 'c9', shortName: 'FIL', fullName: 'Filtrado' })]);
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const u = String(url);
+    urls.push(u);
+    if (u.includes('/periods')) return Response.json(periods);
+    return Response.json(/[?&](query|categoryId|status)=/.test(u) || !u.includes('period=all') ? filtered : unfiltered);
+  });
+  return urls;
+}
+const courseUrls = (urls: string[]) => urls.filter((u) => u.includes('tenant/courses'));
+const last = (urls: string[]) => courseUrls(urls).at(-1) ?? '';
+const view = (over: Partial<Parameters<typeof CoursesAdminView>[0]> = {}) =>
+  render(<CoursesAdminView initial={initial} categories={cats} periods={periods} canCreate canDelete {...over} />);
+
+describe('CoursesAdminView', () => {
+  beforeEach(() => { vi.restoreAllMocks(); stubFetch(); });
+
+  it('paints one row per course with name, code, category, period and status badge', () => {
+    view();
+    const [r0, r1, r2, ...rest] = screen.getAllByRole('row').slice(1) as [HTMLElement, HTMLElement, HTMLElement];
+    expect(rest).toHaveLength(0);
+    expect(screen.getByRole('link', { name: 'Matemática 101' })).toHaveAttribute('href', '/courses/c1');
+    expect(within(r0).getByText('MAT101')).toBeInTheDocument();
+    expect(within(r0).getByText('Ciencias')).toBeInTheDocument();
+    expect(within(r0).getByText('2026-1')).toBeInTheDocument();
+    expect(within(r0).getByText('Visible')).toBeInTheDocument();
+    expect(within(r1).getByText('Oculto')).toBeInTheDocument();
+    expect(within(r1).getAllByText('—')).toHaveLength(2);
+    expect(within(r2).getByText('Solo lectura')).toBeInTheDocument();
+    expectStackedLabels(screen.getByRole('table'));
+  });
+
+  it('starts with every period (period=all) and always asks for hidden courses', async () => {
+    const urls = stubFetch();
+    view({ initial: page([]) });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Buscar por nombre o código…' }), 'a');
+    await waitFor(() => expect(last(urls)).toContain('query=a'));
+    expect(last(urls)).toContain('period=all');
+    expect(last(urls)).toContain('includeHidden=true');
+    expect(last(urls)).not.toContain('status=');
+  });
+
+  it('typing in the search asks for query= and goes back to page 0', async () => {
+    const sixty = { ...initial, totalElements: 60 };
+    const urls = stubFetch(sixty);
+    view({ initial: sixty });
+    await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    await waitFor(() => expect(last(urls)).toContain('page=1'));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Buscar por nombre o código…' }), 'fil');
+    await waitFor(() => expect(last(urls)).toContain('query=fil'));
+    expect(last(urls)).toContain('page=0');
+    expect(await screen.findByRole('link', { name: 'Filtrado' })).toBeInTheDocument();
+  });
+
+  it('choosing the hidden status asks for status=hidden', async () => {
+    const urls = stubFetch();
+    view();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Estado' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Ocultos' }));
+    await waitFor(() => expect(last(urls)).toContain('status=hidden'));
+    expect(await screen.findByRole('link', { name: 'Filtrado' })).toBeInTheDocument();
+  });
+
+  it('«Limpiar filtros» only shows with a filter on and restores the unfiltered request', async () => {
+    const urls = stubFetch();
+    view();
+    expect(screen.queryByRole('button', { name: 'Limpiar filtros' })).toBeNull();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Estado' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Solo lectura' }));
+    await waitFor(() => expect(last(urls)).toContain('status=readonly'));
+    await userEvent.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    expect(screen.queryByRole('button', { name: 'Limpiar filtros' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Estado' })).toHaveTextContent('Todos los estados');
+    expect(await screen.findByRole('link', { name: 'Literatura' })).toBeInTheDocument();
+    const after = courseUrls(urls).slice(courseUrls(urls).findIndex((u) => u.includes('status=readonly')) + 1);
+    expect(after.filter((u) => u.includes('status=') || u.includes('query=') || u.includes('categoryId='))).toEqual([]);
+  });
+
+  it('filtering by category and period sends categoryId and period', async () => {
+    const urls = stubFetch();
+    view();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Categoría' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Ciencias' }));
+    await waitFor(() => expect(last(urls)).toContain('categoryId=k1'));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Periodo' }));
+    await userEvent.click(await screen.findByRole('option', { name: '2025-2 · Cerrado' }));
+    await waitFor(() => expect(last(urls)).toContain('period=p0'));
+  });
+
+  it('shows the empty state', () => {
+    view({ initial: page([]) });
+    expect(screen.getByText('No hay cursos que mostrar')).toBeInTheDocument();
+  });
+
+  it('has no cards/list switch', () => {
+    view();
+    expect(screen.queryByRole('button', { name: 'Tarjetas' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Lista' })).toBeNull();
+  });
+
+  it('only offers creating a course with course:create', () => {
+    const { rerender } = view({ canCreate: false });
+    expect(screen.queryByRole('button', { name: 'Nuevo curso' })).toBeNull();
+    rerender(<CoursesAdminView initial={initial} categories={cats} periods={periods} canCreate canDelete />);
+    expect(screen.getByRole('button', { name: 'Nuevo curso' })).toBeInTheDocument();
+  });
+
+  it('passes axe', async () => {
+    const { container } = view();
+    await expectNoA11yViolations(container);
+  });
+});
