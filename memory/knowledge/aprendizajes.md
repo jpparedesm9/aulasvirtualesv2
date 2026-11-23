@@ -1,12 +1,19 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-22
+actualizado: 2026-11-23
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## Pruebas inestables solo en la CI: había un planificador encendido (2026-11-23) — ver [[0142-ci-de-pruebas-en-github-actions]]
+- **Un `@Scheduled` nunca va en un bean que existe siempre.** Apagar las tareas quitando el `@EnableScheduling` propio no basta: una biblioteca puede traer el suyo (`spring-modulith-moments` lo trae en `MomentsAutoConfiguration`). El disparador va en un bean con `@ConditionalOnProperty(app.scheduling.enabled)` que delega en el trabajo; `SchedulingSwitchTest` falla si alguna tarea de `cloud.aulasvirtuales` queda registrada con las tareas apagadas.
+- **Antes de sospechar del orden o de los datos compartidos, contar los actores.** El síntoma «99 en vez de 100» parecía un límite global consumido por filas ajenas, pero eso habría dejado más pendientes, no menos. El mensaje de diagnóstico añadido a la aserción (`cancels sent: 621`, `pending of other tenants: 0`) lo resolvió en una sola ejecución roja: dos pasadas a la vez. Poner en la aserción los números que distinguen las hipótesis rinde más que repetir la prueba.
+- **Para reproducir una carrera con una tarea periódica, acelerar la tarea, no cargar la máquina.** Los intervalos son propiedades (`app.billing.cancel-retry-delay`, `app.billing.reconcile-delay`, `app.pagoplux.expiry-delay` y sus retrasos iniciales); Surefire pasa los `-D` de la línea de órdenes a la JVM de pruebas. Con `PT0.05S` lo que en GitHub fallaba una de cada tres veces falla a la primera en local. 40 repeticiones, CPU saturada y órdenes aleatorios no lo habían reproducido porque la ventana depende del reloj (minutos desde que arranca cada contexto), no de la carga.
+- **Un hilo con nombre `pool-N-thread-1` en el log de una prueba es una pista:** es el ejecutor por defecto de `ScheduledAnnotationBeanPostProcessor` cuando no hay `TaskScheduler`. Buscar en los informes de Surefire qué hilos escriben además de `main`.
+- **Sin `gh` en la máquina:** el log de un job se lee desde Chrome en `https://github.com/<repo>/commit/<sha>/checks/<job>/logs` (redirige a un texto plano) y se filtra con JavaScript en la página.
 
 ## Primer despliegue real por Actions: zonas del token y `wrangler deploy` parcial (2026-11-22) — ver [[0141-despliegue-con-github-actions]]
 - **El token de Cloudflare debe cubrir la zona de la ruta de cada Worker.** `scorm-worker/wrangler.jsonc` enruta `aulas-contenido.kiwikoders.com` (zona `kiwikoders.com`); un token solo con `aulasvirtuales.cloud` falló con «No access to the specified resource» en `/zones/<id>/workers/routes`. Antes de crear el token, leer `routes` de los cuatro `wrangler*.jsonc`.

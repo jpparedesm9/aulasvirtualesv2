@@ -5,6 +5,7 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- backend: `app.scheduling.enabled=false` apaga de verdad las tareas periódicas de cobros (sin migración ni variables nuevas): el repaso y el reintento de bajas de `BillingReconciler`, la búsqueda de reembolsos perdidos (`LostRefundRecovery`) y la tarea de PagoPlux (`IntentExpiryJob`) llevaban su `@Scheduled` en beans que existen siempre, y `spring-modulith-moments` trae su propio `@EnableScheduling`, así que corrían también en `platform-app` (perfil `platform`) y en todas las pruebas. Ahora los lanzan `BillingScheduler` e `IntentExpiryScheduler`, que solo existen con las tareas encendidas. En producción el único cambio es que `platform-app` deja de lanzarlas; las réplicas de `app` siguen igual (mismos intervalos y candados). Era la causa de las pruebas de cobros inestables en la CI (ADR [[0142-ci-de-pruebas-en-github-actions]]).
 - ci: nuevo workflow `.github/workflows/ci.yml` (pruebas en cada *push* a `main` y *pull request*, filtradas por carpeta, con caché de Maven y pnpm; resultado agregado `CI en verde`); runbook en `docs/deploy.md` §6.5.7, ADR [[0142-ci-de-pruebas-en-github-actions]]. Las e2e y la suite móvil quedan fuera.
 - frontend: `usePagoPluxCheckout` pulsa `#pay` antes de dar por vencido el tiempo de apertura (con la primera animación tardía ya no caía a «abrir a mano» sin pulsar); `csp.test.ts` usa Web Crypto en vez de `node:crypto` (lint en verde). Hay que redesplegar los Workers (sin migración ni variables).
 

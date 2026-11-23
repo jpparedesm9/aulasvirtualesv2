@@ -2,11 +2,17 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-11-22
+actualizado: 2026-11-23
 tags: [contexto, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc]
 ---
 
 # Estado actual
+
+## Pruebas de cobros inestables en la CI: causa encontrada y arreglada (2026-11-23, rama `claude/backend-flaky-tests-ci-6a21e0`, sin fusionar)
+
+**Causa:** el planificador de Spring estaba encendido en todas las pruebas (y en `platform-app`) aunque `app.scheduling.enabled=false`: `spring-modulith-moments` trae su propio `@EnableScheduling` y cuatro `@Scheduled` de cobros (`BillingReconciler.tick` y `retryCancels`, `LostRefundRecovery.tick`, `IntentExpiryJob.run`) vivían en beans que existen siempre. Un hilo de fondo por cada contexto de Spring en caché corría las mismas pasadas que las pruebas, contra la misma base y el mismo `FakePayPal`. Evidencia y detalle en [[0142-ci-de-pruebas-en-github-actions]] («Causa real…») y [[aprendizajes]].
+
+**Arreglo:** los disparadores pasan a `BillingScheduler` e `IntentExpiryScheduler` (condicionados a `app.scheduling.enabled`); `SchedulingSwitchTest`, `BillingSchedulerTest` e `IntentExpirySchedulerTest` lo cubren. En producción `platform-app` deja de lanzar esos tics; `app` no cambia (`CHANGELOG.md`, «Sin publicar»). **Verificado:** antes del arreglo, las clases afectadas fallan a la primera con los tics acelerados; después pasan con las mismas órdenes (105 pruebas en local; cinco repeticiones en orden aleatorio en el contenedor Linux de 2 CPU, 919 pruebas cada una). Suite completa en ese contenedor: 5274 pruebas, 0 fallos. **CI nº 8 (PR nº 6) en verde**, backend 39 min 56 s. **Pendiente:** fusionar el PR nº 6; la ejecución nº 7 de la CI (el *push* de la fusión del PR nº 5 a `main`) quedó roja por esta misma causa, así que `main` no tiene todavía una CI verde.
 
 ## CI de pruebas en GitHub Actions (2026-11-22, rama `claude/gracious-meitner-f76857`, sin fusionar)
 

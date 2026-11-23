@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
@@ -57,10 +56,10 @@ public class LostRefundRecovery {
     /**
      * Function: tick
      *
-     * Scheduled daily pass ({@code app.billing.lost-refunds-delay}, 24 h by default) under the session lock {@code billing:lost-refunds}:
-     * one replica at a time. A failure is logged and not propagated.
+     * Daily pass under the session lock {@code billing:lost-refunds}: one replica at a time. A failure is logged and not propagated.
+     * {@link BillingScheduler} runs it every {@code app.billing.lost-refunds-delay} (24 h by default) when
+     * {@code app.scheduling.enabled} is on.
      */
-    @Scheduled(fixedDelayString = "${app.billing.lost-refunds-delay:PT24H}", initialDelayString = "${app.billing.lost-refunds-initial-delay:PT30M}")
     void tick() {
         try {
             locks.runWithTryLock(LOCK, this::sweep);
