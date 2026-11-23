@@ -8,6 +8,10 @@ tags: [contexto, estado, documentacion, natural-docs, pagoplux, pasarela-local, 
 
 # Estado actual
 
+## v2.18.2 desplegada por Actions (2026-11-23)
+
+Primer despliegue con el flujo directo a `main` ([[0143-flujo-por-defecto-directo-a-main-y-despliegue-por-etiqueta]]) y la compuerta de CI. Etiqueta `v2.18.2` sobre `c69a2a9` (solo CHANGELOG sobre código ya probado por la CI nº 14; CI nº 17 en verde en 17 s), `approve v2.18.2 120` en el host y etiqueta empujada. Ejecución `Release` nº 4: 6 min 47 s (`meta` «CI en verde para v2.18.2», `image` 2 min, `backend` 1 min 31 s, `workers` 2 min 53 s). Sin migraciones; copia previa `pre-deploy-v2.18.2`. Comprobado: API *readiness* 200, landing 200, admin 302. Llega a producción: `platform-app` deja de lanzar las cuatro tareas de cobros y el arreglo del hook de PagoPlux (Workers redesplegados). **Ensayo `dry_run` de la compuerta** (ejecución nº 3, `v2.18.0`): correcto contra GitHub real. **No verificado:** el camino en que la compuerta bloquea (CI roja o ausente en un despliegue real) y el comportamiento de `platform-app` sin esas tareas en producción más allá del arranque sano.
+
 ## Flujo por defecto: directo a `main` y desplegar por etiqueta (2026-11-23)
 
 **Decisión del usuario:** el trabajo va **directo a `main`**, sin *pull request*, salvo que él pida otra cosa; la CI corre una sola vez (en `main`) en vez de dos. Los agentes fusionan y empujan a `main` sin preguntar al terminar. «Desplegar» = fusionar, empujar, esperar la CI verde de ese commit, el `approve` del usuario en el host y empujar la etiqueta `vX.Y.Z`; **empujar `main` no despliega**. Procedimiento: [[como-desplegar]]; decisión: [[0143-flujo-por-defecto-directo-a-main-y-despliegue-por-etiqueta]]. Cada *push* a `main` con cambios de backend gasta ~40 minutos de Actions (3000 al mes): agrupar commits.
