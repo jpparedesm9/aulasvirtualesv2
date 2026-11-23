@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-11-21
+actualizado: 2026-11-23
 tags: [memoria, indice]
 ---
 
@@ -19,6 +19,9 @@ tags: [memoria, indice]
 - Landing rediseñada sin adornos, con IA, seguridad y precios comparables (2026-11-19, rama sin fusionar): [[0127-rediseno-estrategico-de-la-landing-sin-adornos]]
 - [[objetivos]] — a dónde vamos
 - [[decisions/README|Decisiones (ADR)]]
+- [[0142-ci-de-pruebas-en-github-actions]] — CI de pruebas en un solo `ci.yml` filtrada por carpeta, resultado agregado `CI en verde`, compuerta de CI en `release.yml` y causas de las pruebas inestables (planificador de Spring encendido en las pruebas)
+- [[0143-flujo-por-defecto-directo-a-main-y-despliegue-por-etiqueta]] — por defecto se trabaja directo a `main` (sin PR, una sola espera de CI) y «desplegar» es fusionar, empujar, esperar la CI verde, `approve` en el host y etiqueta; procedimiento en [[como-desplegar]]
+- [[como-desplegar]] — **leer antes de fusionar o desplegar**: flujo por defecto directo a `main` y pasos de «desplegar» (agentes)
 - [[backlog]] — tareas pendientes
 - [[aprendizajes]] — conocimiento acumulado
 - [[didactica-analitica]] — reunión con Jessica (2026-10-19): marco de 6 componentes, alcance propuesto para Freddy y hoja de ruta; documento `docs/didactica-analitica-alcance-y-hoja-de-ruta.docx`

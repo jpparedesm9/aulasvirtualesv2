@@ -8,9 +8,13 @@ tags: [contexto, estado, documentacion, natural-docs, pagoplux, pasarela-local, 
 
 # Estado actual
 
-## Compuerta de CI en `release.yml` (2026-11-23, rama `docs/estado-actual-ci-fusionada`, PR pendiente)
+## Flujo por defecto: directo a `main` y desplegar por etiqueta (2026-11-23)
 
-**Hecho:** el job `meta` de `release.yml` ejecuta `infra/ci/check-ci-green.sh` y exige que el commit de la etiqueta tenga una ejecución de `ci.yml` en verde antes de construir la imagen (falla cerrada si la API falla; en ensayo solo avisa; `actions: read` en `meta`). 21 escenarios en `infra/ci/test/check-ci-green_test.sh`, añadidos al job `infra` de `ci.yml`; `actionlint` limpio. Documentado en `docs/deploy.md` §6.5.6 y §6.5.7, `CHANGELOG.md` y [[0142-ci-de-pruebas-en-github-actions]]. **No verificado contra GitHub real:** la consulta a la API solo se probó con un `gh` falso; el ensayo `workflow_dispatch` con `dry_run` después de fusionar lo ejerce. **Pendiente del usuario:** exigir `CI en verde` en el ruleset de `main` (sin «rama al día»).
+**Decisión del usuario:** el trabajo va **directo a `main`**, sin *pull request*, salvo que él pida otra cosa; la CI corre una sola vez (en `main`) en vez de dos. Los agentes fusionan y empujan a `main` sin preguntar al terminar. «Desplegar» = fusionar, empujar, esperar la CI verde de ese commit, el `approve` del usuario en el host y empujar la etiqueta `vX.Y.Z`; **empujar `main` no despliega**. Procedimiento: [[como-desplegar]]; decisión: [[0143-flujo-por-defecto-directo-a-main-y-despliegue-por-etiqueta]]. Cada *push* a `main` con cambios de backend gasta ~40 minutos de Actions (3000 al mes): agrupar commits.
+
+## Compuerta de CI en `release.yml` (2026-11-23, fusionada en `main` con el PR nº 7)
+
+**Hecho:** el job `meta` de `release.yml` ejecuta `infra/ci/check-ci-green.sh` y exige que el commit de la etiqueta tenga una ejecución de `ci.yml` en verde antes de construir la imagen (falla cerrada si la API falla; en ensayo solo avisa; `actions: read` en `meta`). 21 escenarios en `infra/ci/test/check-ci-green_test.sh`, añadidos al job `infra` de `ci.yml`; `actionlint` limpio. Documentado en `docs/deploy.md` §6.5.6 y §6.5.7, `CHANGELOG.md` y [[0142-ci-de-pruebas-en-github-actions]]. **No verificado contra GitHub real:** la consulta a la API solo se probó con un `gh` falso; el ensayo `workflow_dispatch` con `dry_run` después de fusionar lo ejerce. **`CI en verde` no se exige en el ruleset** (se trabaja directo a `main`, [[0143-flujo-por-defecto-directo-a-main-y-despliegue-por-etiqueta]]). Falta el ensayo `dry_run` contra GitHub real.
 
 ## Pruebas de cobros inestables en la CI: causa encontrada y arreglada (2026-11-23, PR nº 6 fusionado en `main`, commit `6a0e23fc`)
 

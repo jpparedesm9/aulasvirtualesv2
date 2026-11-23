@@ -17,8 +17,10 @@ en tu máquina, `backend/README.md` y `frontend/README.md`).
 3. Antes de abrir el *pull request*: **`make check`** (pruebas de backend y frontend, lint, typecheck y build del
    frontend, que incluye el presupuesto de bundle). Si no tienes JDK ni Node, `make test-docker` ejecuta las pruebas
    dentro de contenedores; el `lint`, el `typecheck` y el `build` siguen necesitando Node 24 (`make check`).
-4. Fusión a `main` con `git merge --no-ff feat/<tema>`: el historial conserva dónde empezó y terminó cada función.
-   La CI corre sola en el *pull request* (el resultado agregado es el job «CI en verde»); si una prueba falla en CI y
+4. Fusión a `main`. **Por defecto se trabaja directo a `main`, sin *pull request***, para que la CI corra una sola vez (en `main`);
+   un PR se abre solo si se pide. Con una rama de trabajo: `git fetch && git merge origin/main && git push origin HEAD:main`.
+   Qué hacer cuando se pide «desplegar»: `memory/knowledge/como-desplegar.md`. Si se usa un PR, `git merge --no-ff feat/<tema>` conserva
+   dónde empezó y terminó cada función. La CI corre sola en el *pull request* y en `main` (el resultado agregado es el job «CI en verde»); si una prueba falla en CI y
    pasa sola en tu máquina, no repitas hasta que pase: es una prueba inestable, arréglala (suele ser orden, reloj o
    estado compartido). Las pruebas e2e y la suite móvil (`make e2e-mobile`, Playwright) **no** están en la CI: córrelas
    antes de una versión.
