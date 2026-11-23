@@ -110,7 +110,7 @@ deploy.sh $TAG --dry-run: se muestran los pasos; no se ejecuta nada.
  8. docker compose up -d --no-deps --scale app=1 app; esperar readiness (tope ${WAIT_TIMEOUT}s)
     (la API no responde hasta que la JVM nueva esté lista: ~1-2 min; no interrumpir)
  9. docker compose up -d --scale app=$(app_replicas); esperar que todos estén healthy
-    (recrea también postgres y caddy si su definición cambió, p. ej. en el primer despliegue: reinicio breve de la base)
+    (recrea también caddy si su definición cambió; Postgres ya no está en este compose: vive en el CT 117, docs/deploy.md §6.13)
 10. humo de solo lectura: readiness de app y platform-app, jwks.json y, si hay APP_BASE_DOMAIN, readiness por Caddy
 11. si Caddyfile.api cambió (sha256 guardado en $ENV_DIR/.caddyfile.sha256): up -d --no-deps --force-recreate caddy
 12. resumen: versión anterior, nueva y Flyway antes/después

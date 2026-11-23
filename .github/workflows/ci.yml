@@ -243,6 +243,9 @@ jobs:
       - name: Pruebas de check-ci-green.sh
         run: bash infra/ci/test/check-ci-green_test.sh
 
+      - name: Pruebas de pg-ssh.sh (acceso a la base en su CT)
+        run: bash infra/bin/test/pg-ssh_test.sh
+
   ci-ok:
     name: CI en verde
     needs: [changes, backend, frontend, scorm, infra]

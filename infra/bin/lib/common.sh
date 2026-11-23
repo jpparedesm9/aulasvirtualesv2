@@ -7,6 +7,13 @@
 # lo apunta a un contenedor suelto).
 COMPOSE_FILE="${COMPOSE_FILE:-/opt/aulasvirtuales/infra/compose.prod.yml}"
 ENV_FILE="${ENV_FILE:-/opt/aulasvirtuales-env/.env}"
+# En producción Postgres vive en su propio CT (10.100.0.2): si existe /etc/aulasvirtuales/db-ssh.env, PG_EXEC es
+# lib/pg-ssh.sh, que ejecuta el mismo comando allí por SSH. Sin ese archivo (desarrollo, pruebas) se usa el servicio
+# `postgres` del compose, como siempre. Una PG_EXEC definida en el entorno gana sobre las dos.
+_COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -z "${PG_EXEC:-}" ] && [ -r "${DB_SSH_CONF:-/etc/aulasvirtuales/db-ssh.env}" ]; then
+  PG_EXEC="${_COMMON_DIR}/pg-ssh.sh"
+fi
 PG_EXEC="${PG_EXEC:-docker compose -f ${COMPOSE_FILE} --env-file ${ENV_FILE} exec -T postgres}"
 
 log() {

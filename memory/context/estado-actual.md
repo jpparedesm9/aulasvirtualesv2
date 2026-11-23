@@ -8,6 +8,15 @@ tags: [contexto, estado, documentacion, natural-docs, pagoplux, pasarela-local, 
 
 # Estado actual
 
+## Postgres en su propio CT (2026-11-23)
+
+La base de producción **ya no está en el CT 103**: vive en el **CT 117 `av-db`** (`10.100.0.2`, bridge interno `vmbr100`, sin IP pública; el CT 103 la alcanza por `10.100.0.3`). Decisión y detalle: [[0144-postgres-en-su-propio-ct]], `docs/deploy.md` §6.13. Aplicado en vivo con ~3 min de interrupción (respaldo cifrado `pre-db-ct` a R2 antes; mismas filas, RLS y permisos verificados; `backup.sh` y `restore-check.sh` correctos por la ruta nueva). El contenedor y el volumen `infra_pgdata` del CT 103 se borraron; `tiendita-postgres` (otra app del mismo CT) no se tocó.
+
+- **Para los agentes:** nada cambia en el flujo ([[como-desplegar]]). Los scripts de `infra/bin` usan `lib/pg-ssh.sh` como `PG_EXEC` si existe `/etc/aulasvirtuales/db-ssh.env`; en desarrollo y CI no existe y se usa el compose como siempre.
+- **Pendiente de publicar:** los cambios (`compose.prod.yml` sin `postgres`, `common.sh`, `pg-ssh.sh`, prueba `pg-ssh_test.sh`, docs) van a `main`, pero el servidor ya los tiene copiados a mano; la primera etiqueta posterior a `v2.18.2` los trae por `git checkout`. Hasta entonces no hay nada que hacer.
+- **Pendiente del dueño:** el CT 117 no está en ningún job de vzdump (la base se respalda lógicamente cada 6 h a R2). Borrar `CT117:/root/migracion-20261123/` cuando ya no haga falta.
+- **No hay réplica:** la base sigue siendo un punto único de fallo; lo ganado es independencia del backend (reconstruirlo o repartirlo en otras VMs sin tocarla).
+
 ## v2.18.2 desplegada por Actions (2026-11-23)
 
 Primer despliegue con el flujo directo a `main` ([[0143-flujo-por-defecto-directo-a-main-y-despliegue-por-etiqueta]]) y la compuerta de CI. Etiqueta `v2.18.2` sobre `c69a2a9` (solo CHANGELOG sobre código ya probado por la CI nº 14; CI nº 17 en verde en 17 s), `approve v2.18.2 120` en el host y etiqueta empujada. Ejecución `Release` nº 4: 6 min 47 s (`meta` «CI en verde para v2.18.2», `image` 2 min, `backend` 1 min 31 s, `workers` 2 min 53 s). Sin migraciones; copia previa `pre-deploy-v2.18.2`. Comprobado: API *readiness* 200, landing 200, admin 302. Llega a producción: `platform-app` deja de lanzar las cuatro tareas de cobros y el arreglo del hook de PagoPlux (Workers redesplegados). **Ensayo `dry_run` de la compuerta** (ejecución nº 3, `v2.18.0`): correcto contra GitHub real. **No verificado:** el camino en que la compuerta bloquea (CI roja o ausente en un despliegue real) y el comportamiento de `platform-app` sin esas tareas en producción más allá del arranque sano.

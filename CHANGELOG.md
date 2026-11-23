@@ -5,6 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- infra: **Postgres sale del servidor del backend** y pasa a un CT exclusivo (CT 117 `av-db`, `10.100.0.2`, red interna `vmbr100`, sin IP pública); aplicado el 2026-11-23, base restaurada con las mismas filas, RLS y permisos. `compose.prod.yml` ya no define `postgres` (`DB_HOST`, defecto `10.100.0.2`); los scripts de `infra/bin` llegan a la base por SSH con `lib/pg-ssh.sh` cuando existe `/etc/aulasvirtuales/db-ssh.env`. Para el equipo de desarrollo no cambia nada. `docs/deploy.md` §6.13, ADR [[0144-postgres-en-su-propio-ct]].
+
 ## v2.18.2 (2026-11-23)
 
 - despliegue: **desplegada el 2026-11-23 por GitHub Actions** (ejecución nº 4, 6 min 47 s: `meta` dijo «CI en verde para v2.18.2», `image` 2 min, `backend` 1 min 31 s de v2.18.1 a v2.18.2 con Flyway V64 sin migraciones y copia `pre-deploy-v2.18.2`, `workers` 2 min 53 s) tras `approve v2.18.2 120` en el host; API *readiness* 200, `https://aulasvirtuales.cloud/` 200, admin 302. Primer despliegue con el flujo directo a `main` y la compuerta de CI.

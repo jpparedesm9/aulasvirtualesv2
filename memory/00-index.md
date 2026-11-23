@@ -21,6 +21,7 @@ tags: [memoria, indice]
 - [[decisions/README|Decisiones (ADR)]]
 - [[0142-ci-de-pruebas-en-github-actions]] — CI de pruebas en un solo `ci.yml` filtrada por carpeta, resultado agregado `CI en verde`, compuerta de CI en `release.yml` y causas de las pruebas inestables (planificador de Spring encendido en las pruebas)
 - [[0143-flujo-por-defecto-directo-a-main-y-despliegue-por-etiqueta]] — por defecto se trabaja directo a `main` (sin PR, una sola espera de CI) y «desplegar» es fusionar, empujar, esperar la CI verde, `approve` en el host y etiqueta; procedimiento en [[como-desplegar]]
+- [[0144-postgres-en-su-propio-ct]] — Postgres sale del servidor del backend: CT 117 `av-db`, red interna `vmbr100` (`10.100.0.2`), sin IP pública; los scripts de `infra/bin` llegan por SSH (`lib/pg-ssh.sh`); detalle en `docs/deploy.md` §6.13
 - [[como-desplegar]] — **leer antes de fusionar o desplegar**: flujo por defecto directo a `main` y pasos de «desplegar» (agentes)
 - [[backlog]] — tareas pendientes
 - [[aprendizajes]] — conocimiento acumulado

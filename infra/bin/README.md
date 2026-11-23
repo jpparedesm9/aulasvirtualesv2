@@ -159,8 +159,8 @@ El script intenta dejar todo como estaba (reabre conexiones y, si hace falta, de
 `platform-app` parados):
 
 ```bash
-docker compose -f /opt/aulasvirtuales/infra/compose.prod.yml --env-file /opt/aulasvirtuales-env/.env \
-  exec postgres psql -U aulas -d postgres -c \
+# producción: la base vive en el CT 117 (docs/deploy.md §6.13); desde el CT 103 `lib/pg-ssh.sh` ejecuta el comando allí
+/opt/aulasvirtuales/infra/bin/lib/pg-ssh.sh psql -U aulas -d postgres -c \
   "SELECT datname, datallowconn FROM pg_database WHERE datname LIKE 'aulas%'"
 ```
 

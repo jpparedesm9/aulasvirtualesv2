@@ -1,5 +1,7 @@
 # Compose de producción del backend, desplegado POR ETIQUETA DE IMAGEN (aulasvirtuales/backend:<APP_VERSION>).
-# Topología Cloudflare: Caddy (solo api.<dominio-base>) -> app (N réplicas) -> postgres.
+# Topología Cloudflare: Caddy (solo api.<dominio-base>) -> app (N réplicas) -> Postgres en su propio CT.
+# Postgres NO corre aquí: vive en el CT 117 `av-db` (10.100.0.2, red interna vmbr100, sin IP pública). Este host lo alcanza por 10.100.0.3
+# (docs/deploy.md §6.13, ADR-0144). Host de la base: DB_HOST (defecto 10.100.0.2) o DB_URL/DB_MIGRATION_URL completas.
 # El frontend corre en Cloudflare Workers y el almacenamiento es Cloudflare R2 (S3_* se configuran después).
 # Dos procesos del mismo jar: `app` (API pública, N réplicas) y `platform-app` (portal superadmin, perfil `platform`, admin-api.<dominio-base>).
 # Uso: infra/bin/deploy.sh <etiqueta>  (construye la imagen en el servidor, la etiqueta y ejecuta
@@ -10,7 +12,7 @@
 # Solo Caddy publica puertos. Ver docs/deploy.md §6.
 
 # Mismo nombre de proyecto que antes de renombrar el fichero (el directorio es /opt/aulasvirtuales/infra): así el
-# volumen de producción (infra_pgdata) y los contenedores (infra-app-1...) no cambian.
+# volúmenes (caddy_data) y los contenedores (infra-app-1...) no cambian.
 name: infra
 
 services:
@@ -52,10 +54,10 @@ services:
       PORT: 8080
       PROXY_TRUSTED_HOPS: 1
       PROXY_TOKEN: ${PROXY_TOKEN:?PROXY_TOKEN es obligatoria}
-      DB_URL: ${DB_URL:-jdbc:postgresql://postgres:5432/aulas}
+      DB_URL: ${DB_URL:-jdbc:postgresql://${DB_HOST:-10.100.0.2}:5432/aulas}
       DB_USER: ${DB_USER:-aulas_app}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatoria}
-      DB_MIGRATION_URL: ${DB_MIGRATION_URL:-jdbc:postgresql://postgres:5432/aulas}
+      DB_MIGRATION_URL: ${DB_MIGRATION_URL:-jdbc:postgresql://${DB_HOST:-10.100.0.2}:5432/aulas}
       DB_MIGRATION_USER: ${DB_MIGRATION_USER:-aulas}
       DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?DB_MIGRATION_PASSWORD es obligatoria}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-8}
@@ -109,9 +111,6 @@ services:
       SCORM_SIGNING_KEY: ${SCORM_SIGNING_KEY:-}
       SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
       MAIL_LOG_BODY: ${MAIL_LOG_BODY:-false}
-    depends_on:
-      postgres:
-        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost:8080/actuator/health/readiness || exit 1"]
       interval: 15s
@@ -138,7 +137,7 @@ services:
       PROXY_TRUSTED_HOPS: 1
       ADMIN_PROXY_TOKEN: ${ADMIN_PROXY_TOKEN:?ADMIN_PROXY_TOKEN es obligatoria}
       ADMIN_PLATFORM_HOSTS: ${ADMIN_PLATFORM_HOSTS:-admin.${APP_BASE_DOMAIN}}
-      DB_URL: ${DB_URL:-jdbc:postgresql://postgres:5432/aulas}
+      DB_URL: ${DB_URL:-jdbc:postgresql://${DB_HOST:-10.100.0.2}:5432/aulas}
       DB_USER: ${DB_USER:-aulas_app}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatoria}
       DB_POOL_SIZE: ${DB_POOL_SIZE_ADMIN:-4}
@@ -180,33 +179,6 @@ services:
       retries: 10
       start_period: 60s
 
-  postgres:
-    image: postgres:17
-    restart: unless-stopped
-    # Tope de memoria (docs/deploy.md §55) y margen para el apagado: Postgres cierra con un checkpoint; si Docker lo mata a los 10 s
-    # arranca después con recuperación de fallos.
-    mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
-    stop_grace_period: 60s
-    logging:
-      driver: json-file
-      options:
-        max-size: "50m"
-        max-file: "5"
-    environment:
-      POSTGRES_DB: aulas
-      POSTGRES_USER: ${DB_MIGRATION_USER:-aulas}
-      POSTGRES_PASSWORD: ${DB_MIGRATION_PASSWORD:?DB_MIGRATION_PASSWORD es obligatoria}
-      APP_DB_USER: ${DB_USER:-aulas_app}
-      APP_DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatoria}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./postgres/init-prod:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_MIGRATION_USER:-aulas} -d aulas"]
-      interval: 5s
-      retries: 20
-
 volumes:
-  pgdata:
   caddy_data:
   caddy_config:
