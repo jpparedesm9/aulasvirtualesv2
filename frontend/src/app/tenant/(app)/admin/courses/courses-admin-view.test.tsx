@@ -164,6 +164,100 @@ describe('CoursesAdminView', () => {
     });
   });
 
+  describe('row actions', () => {
+    /** Answers the periods, the courses page and the DELETEs; returns the URLs and the DELETE targets. */
+    function serveActions(content: PageResponse<CourseDto>, deleteReply: () => Response = () => new Response(null, { status: 204 })) {
+      const deletes: string[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        const u = String(url);
+        if (init?.method === 'DELETE') { deletes.push(u); return deleteReply(); }
+        if (u.includes('/periods')) return Response.json(periods);
+        return Response.json(content);
+      });
+      return deletes;
+    }
+    const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
+
+    it('every row opens the course; closed-period rows offer neither «Editar» nor «Eliminar»', async () => {
+      view();
+      expect(within(rowOf('Matemática 101')).getByRole('link', { name: 'Abrir Matemática 101' })).toHaveAttribute('href', '/courses/c1');
+      expect(within(rowOf('Matemática 101')).getByRole('button', { name: 'Editar Matemática 101' })).toBeInTheDocument();
+      const old = rowOf('Curso viejo');
+      expect(within(old).getByRole('link', { name: 'Abrir Curso viejo' })).toBeInTheDocument();
+      expect(within(old).queryByRole('button', { name: /^Editar/ })).toBeNull();
+      expect(within(old).queryByRole('button', { name: /Más opciones/ })).toBeNull();
+    });
+
+    it('«Editar» opens the edit panel for that course', async () => {
+      view();
+      await userEvent.click(within(rowOf('Literatura')).getByRole('button', { name: 'Editar Literatura' }));
+      const sheet = await screen.findByRole('dialog', { name: 'Editar curso' });
+      expect(within(sheet).getByLabelText(/^Nombre completo/)).toHaveValue('Literatura');
+    });
+
+    it('without course:delete there is no «Eliminar» menu', () => {
+      view({ canDelete: false });
+      expect(screen.queryByRole('button', { name: /Más opciones/ })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Editar Literatura' })).toBeInTheDocument();
+    });
+
+    it('«Eliminar» asks for confirmation, then deletes the course and refreshes the list', async () => {
+      const deletes = serveActions(initial);
+      view();
+      await userEvent.click(within(rowOf('Literatura')).getByRole('button', { name: 'Más opciones de Literatura' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
+      const dialog = await screen.findByRole('alertdialog', { name: '¿Eliminar «Literatura»?' });
+      expect(deletes).toEqual([]);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }));
+      await waitFor(() => expect(deletes).toHaveLength(1));
+      expect(deletes[0]).toContain('tenant/courses/c2');
+      expect(await screen.findByText('Curso eliminado')).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    });
+
+    it('cancelling the confirmation deletes nothing', async () => {
+      const deletes = serveActions(initial);
+      view();
+      await userEvent.click(within(rowOf('Literatura')).getByRole('button', { name: 'Más opciones de Literatura' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }));
+      expect(deletes).toEqual([]);
+    });
+
+    it('deleting the only course of the last page goes back one page', async () => {
+      const lonely = { ...page([course({ id: 'c7', shortName: 'UNO', fullName: 'Solo uno' })]), totalElements: 26, page: 1 };
+      const urls: string[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        const u = String(url);
+        urls.push(`${init?.method ?? 'GET'} ${u}`);
+        if (init?.method === 'DELETE') return new Response(null, { status: 204 });
+        if (u.includes('/periods')) return Response.json(periods);
+        // After the delete the server has 25 courses left, so page 0 is the only page.
+        const deleted = urls.some((x) => x.startsWith('DELETE'));
+        return Response.json(u.includes('page=1') ? lonely : { ...initial, totalElements: deleted ? 25 : 26 });
+      });
+      view({ initial: { ...initial, totalElements: 26 } });
+      await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+      await userEvent.click(await within(await screen.findByRole('link', { name: 'Solo uno' }).then((l) => l.closest('tr') as HTMLElement)).findByRole('button', { name: 'Más opciones de Solo uno' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
+      expect(await screen.findByRole('link', { name: 'Literatura' })).toBeInTheDocument();
+      const afterDelete = urls.slice(urls.findIndex((u) => u.startsWith('DELETE')) + 1).filter((u) => u.includes('tenant/courses?'));
+      expect(afterDelete.some((u) => u.includes('page=0'))).toBe(true);
+    });
+
+    it('a failed delete keeps the dialog open and warns', async () => {
+      const problem = () => new Response(JSON.stringify({ status: 409, code: 'COURSE_READ_ONLY' }), { status: 409, headers: { 'content-type': 'application/problem+json' } });
+      serveActions(initial, problem);
+      view();
+      await userEvent.click(within(rowOf('Literatura')).getByRole('button', { name: 'Más opciones de Literatura' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
+      expect(await screen.findByText(/solo lectura/)).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    });
+  });
+
   it('shows the empty state', () => {
     view({ initial: page([]) });
     expect(screen.getByText('No hay cursos que mostrar')).toBeInTheDocument();

@@ -6414,6 +6414,11 @@
     "badgeReadonly": "Solo lectura",
     "empty": "No hay cursos que mostrar",
     "emptyBody": "Prueba con otra búsqueda o con otros filtros.",
-    "loadError": "No se pudieron cargar los cursos."
+    "loadError": "No se pudieron cargar los cursos.",
+    "open": "Abrir",
+    "openLabel": "Abrir {name}",
+    "editLabel": "Editar {name}",
+    "moreActions": "Más opciones de {name}",
+    "editTitle": "Editar curso"
   }
 }

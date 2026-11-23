@@ -32,7 +32,7 @@ export const ZONES = {
   app: { dir: 'app/tenant/(app)', namespaces: ['courses', 'design', 'nav', 'notifications', 'periods'] },
   admin: {
     dir: 'app/tenant/(app)/admin',
-    namespaces: ['admin', 'backups', 'categories', 'certificates', 'cohorts', 'gradebook', 'membership', 'profile', 'userImport'],
+    namespaces: ['admin', 'backups', 'categories', 'certificates', 'cohorts', 'coursesAdmin', 'gradebook', 'membership', 'profile', 'userImport'],
   },
   calendar: { dir: 'app/tenant/(app)/calendar', namespaces: ['calendar', 'community', 'material', 'units', 'videoKnowledge'] },
   profile: { dir: 'app/tenant/(app)/profile', namespaces: ['certificates', 'gamification', 'gradebook', 'membership', 'profile'] },

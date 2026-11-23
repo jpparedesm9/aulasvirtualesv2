@@ -6414,6 +6414,11 @@
     "badgeReadonly": "Read-only",
     "empty": "No courses to show",
     "emptyBody": "Try another search or different filters.",
-    "loadError": "The courses could not be loaded."
+    "loadError": "The courses could not be loaded.",
+    "open": "Open",
+    "openLabel": "Open {name}",
+    "editLabel": "Edit {name}",
+    "moreActions": "More options for {name}",
+    "editTitle": "Edit course"
   }
 }

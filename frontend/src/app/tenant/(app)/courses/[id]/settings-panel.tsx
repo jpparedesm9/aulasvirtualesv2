@@ -9,6 +9,7 @@ import { PeriodSelect } from '@/components/app/period-select';
 import { api } from '@/lib/api/hooks';
 import { isApiError } from '@/lib/api/problem';
 import type { CategoryDto, CourseDto } from '@/lib/api/types';
+import { periodChange } from '@/lib/courses/period-change';
 import { periodErrorMessage } from '@/lib/periods/errors';
 import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
 
@@ -22,9 +23,6 @@ function parseHours(text: string): number | null | undefined {
   return Number.isFinite(n) && n >= 0.5 && n <= 9999 && Number.isInteger(n * 2) ? n : undefined;
 }
 const hoursText = (h: number | null | undefined) => (h == null ? '' : String(h).replace('.', ','));
-
-/** Solo viaja si cambió: reenviar un periodo cerrado que el curso ya tenía daría `PERIOD_CLOSED`. */
-const periodChange = (current: string | null, next: string) => (next === (current ?? '') ? {} : next ? { periodId: next } : { clearPeriod: true });
 
 export function SettingsPanel({ course, categories, canDelete }: { course: CourseDto; categories: CategoryDto[]; canDelete: boolean }) {
   const t = useTranslations('courses');
