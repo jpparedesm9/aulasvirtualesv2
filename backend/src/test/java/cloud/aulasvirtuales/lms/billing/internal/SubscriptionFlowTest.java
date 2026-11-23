@@ -196,8 +196,9 @@ class SubscriptionFlowTest extends BillingTestSupport {
         SubscriptionStore.Sub second = service.reconcile(first);
         assertThat(first.status()).isEqualTo(SubscriptionStatus.ACTIVE);
         assertThat(second.status()).isEqualTo(SubscriptionStatus.ACTIVE);
-        assertThat(second.effectiveFrom()).isEqualTo(first.effectiveFrom());
-        assertThat(second.currentPeriodEnd()).isEqualTo(first.currentPeriodEnd());
+        // `first` comes from memory (nanoseconds on a Linux JDK) and `second` from the row (microseconds): compare at the column's precision.
+        assertThat(second.effectiveFrom()).isEqualTo(first.effectiveFrom().truncatedTo(ChronoUnit.MICROS));
+        assertThat(second.currentPeriodEnd()).isEqualTo(first.currentPeriodEnd().truncatedTo(ChronoUnit.MICROS));
     }
 
     @Test
