@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { buildCsp, PAYBOX_FRAME_ORIGINS, PAYBOX_INLINE_HANDLER_HASHES } from './csp';
 
 describe('buildCsp', () => {
@@ -105,10 +104,12 @@ describe('buildCsp', () => {
       expect(c).toContain("frame-ancestors 'none'");
     });
 
-    it('paymentPageAllowsOnlyTheHashedCloseHandlerOfThePaybox', () => {
+    it('paymentPageAllowsOnlyTheHashedCloseHandlerOfThePaybox', async () => {
       const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], paymentOrigins: PAY });
       // `<button onclick="Data.closeModal()">`: el hash es el del texto exacto del atributo, con 'unsafe-hashes'; nunca 'unsafe-inline'
-      const hash = `'sha256-${createHash('sha256').update('Data.closeModal()').digest('base64')}'`;
+      // Web Crypto, like production code: the `node:*` modules stay banned in src/ (they do not exist on the Workers runtime), tests included.
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('Data.closeModal()')));
+      const hash = `'sha256-${btoa(String.fromCharCode(...digest))}'`;
       expect(PAYBOX_INLINE_HANDLER_HASHES).toEqual([hash]);
       expect(directive(c, 'script-src-attr')).toBe(`script-src-attr 'unsafe-hashes' ${hash}`);
       expect(directive(c, 'script-src')).not.toContain('unsafe-inline');
