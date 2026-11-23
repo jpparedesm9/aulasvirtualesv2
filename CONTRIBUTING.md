@@ -1,6 +1,6 @@
 # Contribuir a Aulas Virtuales v2
 
-No hay integración continua por ahora: la puerta antes de integrar es `make check` y la disciplina es humana.
+Cada *pull request* y cada *push* a `main` ejecutan la CI de GitHub Actions (`.github/workflows/ci.yml`: backend, frontend, Worker de SCORM y scripts de infra, filtrados por carpeta; detalle en `docs/deploy.md` §6.5.7). Antes de abrir el PR sigue siendo útil `make check`; **no etiquetes** un commit cuya CI no esté en verde.
 
 ## Empezar
 
@@ -18,6 +18,10 @@ en tu máquina, `backend/README.md` y `frontend/README.md`).
    frontend, que incluye el presupuesto de bundle). Si no tienes JDK ni Node, `make test-docker` ejecuta las pruebas
    dentro de contenedores; el `lint`, el `typecheck` y el `build` siguen necesitando Node 24 (`make check`).
 4. Fusión a `main` con `git merge --no-ff feat/<tema>`: el historial conserva dónde empezó y terminó cada función.
+   La CI corre sola en el *pull request* (el resultado agregado es el job «CI en verde»); si una prueba falla en CI y
+   pasa sola en tu máquina, no repitas hasta que pase: es una prueba inestable, arréglala (suele ser orden, reloj o
+   estado compartido). Las pruebas e2e y la suite móvil (`make e2e-mobile`, Playwright) **no** están en la CI: córrelas
+   antes de una versión.
 5. Cuando el trabajo cambia lo que el proyecto sabe de sí mismo, actualiza la memoria (`memory/`, Obsidian):
    `context/estado-actual.md`, un ADR en `decisions/` por cada decisión relevante y `knowledge/aprendizajes.md`.
 

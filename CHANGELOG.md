@@ -5,7 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
-- (nada)
+- ci: nuevo workflow `.github/workflows/ci.yml` (pruebas en cada *push* a `main` y *pull request*, filtradas por carpeta, con caché de Maven y pnpm; resultado agregado `CI en verde`); runbook en `docs/deploy.md` §6.5.7, ADR [[0142-ci-de-pruebas-en-github-actions]]. Las e2e y la suite móvil quedan fuera.
+- frontend: `usePagoPluxCheckout` pulsa `#pay` antes de dar por vencido el tiempo de apertura (con la primera animación tardía ya no caía a «abrir a mano» sin pulsar); `csp.test.ts` usa Web Crypto en vez de `node:crypto` (lint en verde). Hay que redesplegar los Workers (sin migración ni variables).
 
 ## v2.18.1 (2026-11-22)
 

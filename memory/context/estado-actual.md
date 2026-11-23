@@ -8,6 +8,12 @@ tags: [contexto, estado, documentacion, natural-docs, pagoplux, pasarela-local, 
 
 # Estado actual
 
+## CI de pruebas en GitHub Actions (2026-11-22, rama `claude/gracious-meitner-f76857`, sin fusionar)
+
+**Hecho:** `.github/workflows/ci.yml` (backend, frontend, SCORM, infra y `ci-ok`; filtros por carpeta, caché, acciones por SHA), validado con `actionlint` y las tres pruebas de shell (56/393/140). Arreglados con evidencia: el hook de PagoPlux (pulsa `#pay` antes del veredicto del tiempo) y `BunnyWebhookFlowTest` (límite por IP compartido); `csp.test.ts` ya no usa `node:crypto` (lint y typecheck en verde). Documentado en `docs/deploy.md` §6.5.7, `CONTRIBUTING.md` y `CHANGELOG.md`. Decisión: [[0142-ci-de-pruebas-en-github-actions]].
+
+**Abierto:** `BillingReconcilerTest.stalePastDueSuspended…` no se reprodujo (hipótesis descartadas en el ADR); `SubscriptionServiceTest.aPendingCancelFreezesThePeriod…` falló una vez en una suite completa; `ci-ok` no está exigido en el ruleset de `main`; `release.yml` no comprueba que la CI esté en verde antes de desplegar. Ejecución real en GitHub: ver el último párrafo de esta sección cuando se haga.
+
 ## Despliegue con GitHub Actions: `v2.18.1` desplegada por Actions (2026-11-22); aprobación en el host verificada
 
 **Estado actual (2026-11-22, hora de Ecuador):** `v2.18.1` se desplegó por Actions (ejecución nº 2) tras `approve v2.18.1 120` en el host: `meta` 9 s, `image` 2 min 32 s, `backend` 1 min 34 s (v2.18.0 → v2.18.1, Flyway V64 → V64, copia `pre-deploy-v2.18.1`, `AV_DEPLOY_CI_EXIT=0`); `workers` falló la primera vez porque el token de Cloudflare no tenía la zona `kiwikoders.com` (ruta del Worker SCORM) y salió bien al reejecutar solo ese job. API 200, `aulasvirtuales.cloud/` 200, admin 302. Verificados además: el ensayo nº 1, las comprobaciones del host 1 a 7, los rulesets de etiquetas `v*` y de `main` activos con salto de administrador (verificado en este despliegue) y los cuatro secretos. **Abiertos:** el flujo de CI del repositorio sigue pendiente después de esto; riesgo residual de GHCR (PAT en el Environment sin hacer); un `rollback.sh` sin probar; confirmar la ruta del Worker SCORM más allá del éxito del job; permisos del token fuera de los cuatro Workers. Detalle en [[0141-despliegue-con-github-actions]] («Primer despliegue real 2026-11-22») y `docs/deploy.md` §6.5.6. Lo que sigue debajo es el estado previo al despliegue, conservado como contexto.
