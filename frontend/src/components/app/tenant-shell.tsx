@@ -18,7 +18,7 @@ import type { MeResponse } from '@/lib/tenant/types';
 
 const can = (me: MeResponse, c: string) => me.capabilities.includes(c);
 
-// Solo se monta si al cerrar sesión quedan respuestas de examen sin enviar: en su propio chunk, fuera del presupuesto de cada ruta.
+// Only mounted when signing out leaves unsent quiz answers: in its own chunk, outside every route's budget.
 const LogoutPendingAnswersDialog = lazy(() => import('./logout-pending-answers-dialog').then((m) => ({ default: m.LogoutPendingAnswersDialog })));
 
 export interface TenantShellProps {
@@ -26,14 +26,14 @@ export interface TenantShellProps {
   brand: { name: string; logoUrl?: string | null };
   navStyle: 'sidebar' | 'topbar';
   supportedLocales: readonly string[];
-  /** Idioma del usuario cuando aún no hay cookie `av_locale`: se publica una vez por sesión del navegador y se refresca. */
+  /** The user's language while there is no `av_locale` cookie yet: it is published once per browser session and refreshed. */
   initialLocale?: string;
-  /** Franja sobre el shell (aviso de mantenimiento para administradores). */
+  /** Strip above the shell (maintenance notice for administrators). */
   banner?: ReactNode;
   children: ReactNode;
 }
 
-/** El proveedor de navegación envuelve todo el shell: sobrevive a los diálogos, a la paleta y al cierre de sesión, que navegan y se desmontan. */
+/** The navigation provider wraps the whole shell: it outlives the dialogs, the palette and sign-out, which navigate and unmount. */
 export function TenantShell(props: TenantShellProps) {
   return <NavigateProvider><TenantShellContent {...props} /></NavigateProvider>;
 }
@@ -50,10 +50,10 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   useLocaleSeed(initialLocale, me.id);
   const [confirmLogout, setConfirmLogout] = useState(false);
 
-  // Aula del estudiante y reproductor SCORM: pantalla completa, sin AppShell. Se conservan la sesión (keep-alive) y el idioma (semilla de
-  // locale) porque viven aquí. Compromiso asumido: ahí NO hay campana de notificaciones, aviso de mantenimiento, NavigationFeedback, enlace
-  // «saltar al contenido» ni paleta de comandos (todo eso vive en AppShell); el aula ofrece su propia cabecera con «Volver al curso» y el
-  // reproductor, «Volver al aula».
+  // Student classroom and SCORM player: full screen, no AppShell. The session (keep-alive) and the language (locale seed) are kept because
+  // they live here. Accepted trade-off: there is NO notification bell, maintenance notice, NavigationFeedback, "skip to content" link or
+  // command palette there (all of that lives in AppShell); the classroom offers its own header with "Back to course" and the player,
+  // "Back to classroom".
   if (/^\/courses\/[^/]+\/(learn(\/|$)|scorm\/[^/]+\/?$)/.test(pathname)) return <>{children}</>;
 
   const institution: NavItemDef[] = [];
@@ -62,7 +62,7 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   if (can(me, 'tenant:domains:manage')) institution.push({ href: '/admin/domains', label: t('domains'), icon: Globe });
   if (can(me, 'billing:manage')) institution.push({ href: '/admin/billing', label: t('billing'), icon: CreditCard });
   if (can(me, 'membership:manage')) institution.push({ href: '/admin/membership', label: t('membership'), icon: UserPlus }, { href: '/admin/income', label: t('income'), icon: Wallet });
-  // «Retiros»: solo el administrador principal (capability `withdrawal:manage`), no los roles MANAGER personalizados.
+  // "Withdrawals": only the main administrator (capability `withdrawal:manage`), not the custom MANAGER roles.
   if (can(me, 'withdrawal:manage')) institution.push({ href: '/admin/withdrawals', label: t('withdrawals'), icon: Banknote });
   if (can(me, 'tenant:maintenance:manage')) institution.push({ href: '/admin/maintenance', label: t('maintenance'), icon: Wrench });
   if (can(me, 'backup:manage')) institution.push({ href: '/admin/backups', label: t('backups'), icon: DatabaseBackup });
@@ -75,13 +75,13 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   if (can(me, 'category:manage')) courses.push({ href: '/admin/categories', label: t('categories'), icon: FolderTree });
   if (can(me, 'period:manage')) courses.push({ href: '/admin/periods', label: t('periods'), icon: CalendarDays });
   if (can(me, 'certificate:manage')) courses.push({ href: '/admin/certificates', label: t('certificates'), icon: Award });
-  // Esquema y plantilla de calificación de la institución.
+  // The institution's grading scheme and template.
   if (can(me, 'tenant:settings:manage')) courses.push({ href: '/admin/grading', label: t('grading'), icon: GraduationCap });
   const appearance: NavItemDef[] = [];
   if (can(me, 'tenant:theme:manage')) appearance.push({ href: '/admin/theme', label: t('theme'), icon: Palette });
   if (can(me, 'tenant:site:manage')) appearance.push({ href: '/admin/site', label: t('site'), icon: LayoutTemplate });
   if (can(me, 'tenant:theme:manage')) appearance.push({ href: '/design', label: t('design'), icon: Shapes });
-  // Administración como en Moodle: una sección plegable con agrupadores plegables (Institución, Personas, Cursos, Apariencia).
+  // Administration as in Moodle: a collapsible section with collapsible groups (Institution, People, Courses, Appearance).
   const admin: NavEntry[] = [
     ...group('admin.institution', t('groupInstitution'), Building2, institution),
     ...group('admin.people', t('groupPeople'), Users, people),
@@ -90,24 +90,24 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   ];
   const workspace: NavItemDef[] = [{ href: '/', label: t('home'), icon: Home, exact: true }];
   if (can(me, 'course:browse')) workspace.push({ href: '/courses', label: t('courses'), icon: BookOpen });
-  workspace.push({ href: '/calendar', label: t('calendar'), icon: CalendarDays });   // para todos: cada uno ve sus cursos y la institución
+  workspace.push({ href: '/calendar', label: t('calendar'), icon: CalendarDays });   // for everyone: each sees their courses and the institution
   const nav: NavSection[] = [{ id: 'workspace', label: t('workspace'), items: workspace }];
   if (admin.length) nav.push({ id: 'admin', label: t('admin'), items: admin, collapsible: true });
 
   const signOut = async () => {
-    clearUploads();                                    // las subidas de vídeo no sobreviven a la sesión
-    clearAllQuizStorage(browserStorage());             // ni las respuestas de examen sin confirmar (equipos compartidos)
-    clearAllScormStorage(browserStorage());            // ni el avance SCORM sin confirmar
+    clearUploads();                                    // video uploads do not outlive the session
+    clearAllQuizStorage(browserStorage());             // nor do unconfirmed quiz answers (shared computers)
+    clearAllScormStorage(browserStorage());            // nor does unconfirmed SCORM progress
     await fetch('/bff/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
     navigate.replace('/login');
     router.refresh();
   };
-  // Cerrar sesión borra las respuestas de examen sin enviar (equipos compartidos): si quedan, se pide confirmación antes.
+  // Signing out deletes unsent quiz answers (shared computers): if any are left, confirmation is asked first.
   const logout = async () => {
     if (hasPendingQuizAnswers(browserStorage())) { setConfirmLogout(true); return; }
     await signOut();
   };
-  // Sincroniza la preferencia de idioma del usuario cuando puede editarse (PATCH exige users:manage; ver spec §8).
+  // Syncs the user's language preference when it can be edited (PATCH requires users:manage; see spec §8).
   const onLocaleChange = can(me, 'users:manage')
     ? async (l: string) => {
       try { await api.patch(`tenant/users/${me.id}`, { locale: l }); } catch { toast({ title: te('generic'), tone: 'danger' }); }

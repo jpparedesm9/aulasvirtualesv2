@@ -24,7 +24,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
-/** Categorías y cursos. La autorización depende del nodo de cada recurso, así que la comprueba el servicio. */
+/** Categories and courses. Authorization depends on each resource's node, so the service checks it. */
 @RestController
 @RequestMapping("/api/tenant")
 public class CatalogController {
@@ -68,7 +68,7 @@ public class CatalogController {
         this.messages = messages;
     }
 
-    // ---- categorías
+    // ---- categories
 
     @GetMapping("/categories")
     public List<CategoryDto> categories() {
@@ -86,7 +86,7 @@ public class CatalogController {
         return CategoryDto.of(catalog.updateCategory(id, b.name(), b.idNumber(), b.description(), b.visible(), b.sortOrder(), null, false));
     }
 
-    /** {@code parentId} nulo = mover a la raíz. */
+    /** A null {@code parentId} = move to the root. */
     @PostMapping("/categories/{id}/move")
     public CategoryDto moveCategory(@PathVariable UUID id, @RequestBody Move b) {
         return CategoryDto.of(catalog.updateCategory(id, null, null, null, null, null, b.parentId(), b.parentId() == null));
@@ -96,7 +96,7 @@ public class CatalogController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteCategory(@PathVariable UUID id) { catalog.deleteCategory(id); }
 
-    // ---- cursos
+    // ---- courses
 
     @GetMapping("/courses")
     public PageResponse<CourseDto> courses(@RequestParam(required = false) String query, @RequestParam(required = false) UUID categoryId,
@@ -136,7 +136,7 @@ public class CatalogController {
                 clearPeriod ? null : b.periodId(), clearPeriod, clearHours ? null : b.hours(), clearHours));
     }
 
-    /** {@code categoryId} nulo = sin categoría (cuelga de la raíz). */
+    /** A null {@code categoryId} = no category (hangs from the root). */
     @PostMapping("/courses/{id}/move")
     public CourseDto moveCourse(@PathVariable UUID id, @RequestBody MoveCourse b) {
         return dto(catalog.updateCourse(id, null, null, null, null, null, null, null, false, b.categoryId(), b.categoryId() == null,
@@ -147,7 +147,7 @@ public class CatalogController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteCourse(@PathVariable UUID id) { catalog.deleteCourse(id); }
 
-    /** Las horas van de media en media: {@code 7.5} sí, {@code 7.3} no (400). */
+    /** Hours go in steps of one half: {@code 7.5} is accepted, {@code 7.3} is not (400). */
     private void requireHalfHours(BigDecimal hours) {
         if (hours != null && hours.multiply(BigDecimal.valueOf(2)).stripTrailingZeros().scale() > 0) {
             throw new DomainException(ErrorCode.VALIDATION)

@@ -57,6 +57,19 @@ describe('CoursesAdminView', () => {
     expectStackedLabels(screen.getByRole('table'));
   });
 
+  it('read-only rows also show whether they are visible or hidden, to agree with the status filter', () => {
+    view({ initial: page([
+      course({ id: 'r1', shortName: 'RO1', fullName: 'Cerrado oculto', visible: false, readOnly: true }),
+      course({ id: 'r2', shortName: 'RO2', fullName: 'Cerrado visible', visible: true, readOnly: true }),
+    ]) });
+    const hidden = screen.getByRole('link', { name: 'Cerrado oculto' }).closest('tr') as HTMLElement;
+    const visible = screen.getByRole('link', { name: 'Cerrado visible' }).closest('tr') as HTMLElement;
+    expect(within(hidden).getByText('Oculto')).toBeInTheDocument();
+    expect(within(hidden).getByText('Solo lectura')).toBeInTheDocument();
+    expect(within(visible).getByText('Visible')).toBeInTheDocument();
+    expect(within(visible).getByText('Solo lectura')).toBeInTheDocument();
+  });
+
   it('starts with every period (period=all) and always asks for hidden courses', async () => {
     const urls = stubFetch();
     view({ initial: page([]) });

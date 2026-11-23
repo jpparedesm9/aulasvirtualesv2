@@ -23,7 +23,7 @@ function serve(patchReply: () => Response = () => Response.json(course)) {
   return { patches, moves };
 }
 const show = (c: CourseDto = course, onOpenChange = vi.fn()) => {
-  render(<EditCourseSheet course={c} categories={cats} open onOpenChange={onOpenChange} />);
+  render(<EditCourseSheet course={c} categories={cats} canCreate open onOpenChange={onOpenChange} />);
   return onOpenChange;
 };
 
@@ -56,7 +56,7 @@ describe('EditCourseSheet', () => {
 
   it('sends the new period (periodId) and, when it is cleared, clearPeriod', async () => {
     const { patches } = serve();
-    const { unmount } = render(<EditCourseSheet course={course} categories={cats} open onOpenChange={vi.fn()} />);
+    const { unmount } = render(<EditCourseSheet course={course} categories={cats} canCreate open onOpenChange={vi.fn()} />);
     await userEvent.click(await screen.findByRole('combobox', { name: 'Periodo' }));
     await userEvent.click(screen.getByRole('option', { name: '2026-1 · Activo' }));
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
@@ -65,7 +65,7 @@ describe('EditCourseSheet', () => {
     expect(patches[0]).not.toHaveProperty('clearPeriod');
     unmount();
 
-    render(<EditCourseSheet course={{ ...course, periodId: 'p1' }} categories={cats} open onOpenChange={vi.fn()} />);
+    render(<EditCourseSheet course={{ ...course, periodId: 'p1' }} categories={cats} canCreate open onOpenChange={vi.fn()} />);
     await userEvent.click(await screen.findByRole('combobox', { name: 'Periodo' }));
     await userEvent.click(screen.getByRole('option', { name: 'Sin periodo' }));
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
@@ -85,6 +85,18 @@ describe('EditCourseSheet', () => {
     expect(patches[0]).not.toHaveProperty('categoryId');
   });
 
+  it('without canCreate the category is locked (the move needs course:create) and a save only sends the PATCH', async () => {
+    const { patches, moves } = serve();
+    render(<EditCourseSheet course={{ ...course, categoryId: 'k1' }} categories={cats} canCreate={false} open onOpenChange={vi.fn()} />);
+    const category = screen.getByRole('combobox', { name: 'Categoría' });
+    expect(category).toBeDisabled();
+    expect(category).toHaveTextContent('Ciencias');
+    expect(screen.getByText('Necesitas el permiso para crear cursos para cambiar la categoría.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(moves).toHaveLength(0);
+  });
+
   it('shows the duplicate-code notice on 409 CONFLICT and stays open', async () => {
     serve(() => problem(409, 'CONFLICT'));
     const onOpenChange = show();
@@ -95,14 +107,14 @@ describe('EditCourseSheet', () => {
 
   it('explains a closed period (COURSE_READ_ONLY) and any other failure generically', async () => {
     serve(() => problem(409, 'COURSE_READ_ONLY'));
-    const { unmount } = render(<EditCourseSheet course={course} categories={cats} open onOpenChange={vi.fn()} />);
+    const { unmount } = render(<EditCourseSheet course={course} categories={cats} canCreate open onOpenChange={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText(/solo lectura/)).toBeInTheDocument();
     unmount();
 
     vi.restoreAllMocks();
     serve(() => problem(500, 'INTERNAL'));
-    render(<EditCourseSheet course={course} categories={cats} open onOpenChange={vi.fn()} />);
+    render(<EditCourseSheet course={course} categories={cats} canCreate open onOpenChange={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
   });

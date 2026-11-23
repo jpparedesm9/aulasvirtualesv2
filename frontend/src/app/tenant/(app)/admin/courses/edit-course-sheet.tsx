@@ -24,10 +24,11 @@ const ROOT = '__root';
  *
  *    course       - Course being edited.
  *    categories   - Category tree, for the category select.
+ *    canCreate    - Whether the user has `course:create`, which moving a course needs; without it the category is shown but locked.
  *    open         - Whether the panel is open.
  *    onOpenChange - Called with the new open state (false after saving or dismissing).
  */
-export function EditCourseSheet({ course, categories, open, onOpenChange }: { course: CourseDto; categories: CategoryDto[]; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function EditCourseSheet({ course, categories, canCreate, open, onOpenChange }: { course: CourseDto; categories: CategoryDto[]; canCreate: boolean; open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations('courses');
   const ta = useTranslations('coursesAdmin');
   const tc = useTranslations('common');
@@ -52,7 +53,7 @@ export function EditCourseSheet({ course, categories, open, onOpenChange }: { co
     try {
       await api.patch(`tenant/courses/${course.id}`, { fullName: fullName.trim(), shortName: shortName.trim(), visible, ...periodChange(course.periodId, period) });
       patched = true;
-      if (category !== (course.categoryId ?? ROOT)) await api.post(`tenant/courses/${course.id}/move`, { categoryId: category === ROOT ? null : category });
+      if (canCreate && category !== (course.categoryId ?? ROOT)) await api.post(`tenant/courses/${course.id}/move`, { categoryId: category === ROOT ? null : category });
       await qc.invalidateQueries({ queryKey: ['courses'] });
       toast({ title: t('saved'), tone: 'success' });
       onOpenChange(false);
@@ -72,8 +73,8 @@ export function EditCourseSheet({ course, categories, open, onOpenChange }: { co
           {error ? <Alert tone="danger">{error}</Alert> : null}
           <Field htmlFor="ec-full" label={t('fullName')} required requiredLabel={tc('required')}><Input id="ec-full" value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={255} /></Field>
           <Field htmlFor="ec-short" label={t('shortName')} help={t('shortNameHelp')} required requiredLabel={tc('required')}><Input id="ec-short" value={shortName} onChange={(e) => setShortName(e.target.value)} maxLength={100} /></Field>
-          <Field htmlFor="ec-category" label={t('category')}>
-            <Select id="ec-category" value={category} onValueChange={setCategory} options={[{ value: ROOT, label: t('noCategory') }, ...categories.map((c) => ({ value: c.id, label: c.name }))]} />
+          <Field htmlFor="ec-category" label={t('category')} help={canCreate ? undefined : ta('categoryLocked')}>
+            <Select id="ec-category" disabled={!canCreate} value={category} onValueChange={setCategory} options={[{ value: ROOT, label: t('noCategory') }, ...categories.map((c) => ({ value: c.id, label: c.name }))]} />
           </Field>
           <PeriodSelect id="ec-period" value={period} onChange={setPeriod} />
           <Checkbox id="ec-visible" checked={visible} onCheckedChange={setVisible} label={t('visible')} />

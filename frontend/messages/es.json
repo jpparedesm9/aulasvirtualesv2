@@ -6419,6 +6419,7 @@
     "openLabel": "Abrir {name}",
     "editLabel": "Editar {name}",
     "moreActions": "Más opciones de {name}",
-    "editTitle": "Editar curso"
+    "editTitle": "Editar curso",
+    "categoryLocked": "Necesitas el permiso para crear cursos para cambiar la categoría."
   }
 }

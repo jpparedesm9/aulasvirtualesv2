@@ -22,7 +22,7 @@ public interface CourseRepository extends JpaRepository<Course, UUID> {
     List<Course> findByVisibleTrueOrderByFullNameAsc();
     Optional<Course> findByIdNumber(String idNumber);
 
-    /** Con {@code lower} a los dos lados, como el índice único {@code course_short_name_idx}. */
+    /** With {@code lower} on both sides, like the unique index {@code course_short_name_idx}. */
     @Query("select c from Course c where lower(c.shortName) = lower(:shortName)")
     Optional<Course> findByShortNameIgnoringCase(@Param("shortName") String shortName);
 

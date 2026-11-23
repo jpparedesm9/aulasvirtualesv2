@@ -1,16 +1,16 @@
 import type { AbstractIntlMessages } from 'next-intl';
 
 /**
- * Zonas de mensajes (ADR-0128). El catálogo de traducciones entero (más de 300 KB) viajaba en el HTML de cada página; ahora cada zona
- * envía al navegador solo los espacios de nombres que usan sus componentes de cliente. Una zona es un directorio de `src/app` con un
- * `layout.tsx` que envuelve lo que devuelve en `<ZoneMessages>` con la clave de la zona; la raíz los pasa a `<Providers>` en `app/layout.tsx`.
+ * Message zones (ADR-0128). The whole translation catalogue (over 300 KB) used to travel in the HTML of every page; now each zone sends
+ * the browser only the namespaces its client components use. A zone is a `src/app` directory with a `layout.tsx` that wraps what it
+ * returns in `<ZoneMessages>` with the zone's key; the root passes them to `<Providers>` in `app/layout.tsx`.
  *
- * Cada zona lista solo lo que AÑADE a las zonas que la contienen: el navegador une los mensajes de la cadena (`ZoneMessagesClient`).
- * Los componentes de servidor no dependen de esto: traducen con el catálogo completo.
+ * Each zone lists only what it ADDS to the zones that contain it: the browser merges the messages of the chain (`ZoneMessagesClient`).
+ * Server components do not depend on this: they translate with the full catalogue.
  *
- * No se edita a ojo. `src/i18n/zones.test.ts` calcula las listas a partir del código y falla si no coinciden: al usar un espacio de
- * nombres nuevo en un componente de cliente, la prueba muestra la lista esperada y se copia aquí. Para una zona nueva (un directorio
- * cuyas traducciones no deben cargar las demás páginas): añadirla aquí con `namespaces: []`, crear su `layout.tsx` y copiar la lista.
+ * Do not edit by eye. `src/i18n/zones.test.ts` computes the lists from the code and fails if they do not match: when a client component
+ * uses a new namespace, the test shows the expected list and it is copied here. For a new zone (a directory whose translations must not
+ * load on the other pages): add it here with `namespaces: []`, create its `layout.tsx` and copy the list.
  */
 interface ZoneDef { dir: string; namespaces: readonly string[] }
 

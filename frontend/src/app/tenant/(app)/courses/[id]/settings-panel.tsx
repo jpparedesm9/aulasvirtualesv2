@@ -15,7 +15,7 @@ import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
 
 const ROOT = '__root';
 
-/** Horas del curso: vacío = sin horas; si no, múltiplos de 0,5 entre 0,5 y 9999 (coma o punto decimal). `undefined` = no válido. */
+/** Course hours: empty = no hours; otherwise multiples of 0.5 between 0.5 and 9999 (comma or dot as decimal separator). `undefined` = invalid. */
 function parseHours(text: string): number | null | undefined {
   const raw = text.trim().replace(',', '.');
   if (!raw) return null;
@@ -47,7 +47,7 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  // Los 409 del periodo: elegir uno cerrado, o que el del curso se cerrara con esta pantalla abierta.
+  // The period 409s: picking a closed one, or the course's own period closing while this screen was open.
   const periodError = (e: unknown) => (isApiError(e) && (e.code === 'PERIOD_CLOSED' || e.code === 'COURSE_READ_ONLY') ? periodErrorMessage(e, tp, te('generic')) : null);
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();

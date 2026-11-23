@@ -78,8 +78,13 @@ export function CoursesAdminView({ initial, categories, periods: initialPeriods,
   const clear = () => { setQuery(''); setCategory(ALL); setPeriod(ALL_PERIODS); setStatus(ALL); setPage(0); };
   const categoryName = (id: string | null) => categories.find((c) => c.id === id)?.name ?? '—';
   const periodName = (id: string | null) => periods.find((p) => p.id === id)?.name ?? '—';
-  const badge = (c: CourseDto) => c.readOnly ? <Badge tone="neutral">{t('badgeReadonly')}</Badge>
-    : c.visible ? <Badge tone="success">{t('badgeVisible')}</Badge> : <Badge tone="warning">{t('badgeHidden')}</Badge>;
+  // Visibility always shows; "read-only" is added next to it so the badges agree with the status filter, which treats them as independent.
+  const badge = (c: CourseDto) => (
+    <div className="flex flex-wrap gap-2">
+      {c.visible ? <Badge tone="success">{t('badgeVisible')}</Badge> : <Badge tone="warning">{t('badgeHidden')}</Badge>}
+      {c.readOnly ? <Badge tone="neutral">{t('badgeReadonly')}</Badge> : null}
+    </div>
+  );
   const edit = (c: CourseDto) => { setEditing(c); setOpened((n) => n + 1); setEditOpen(true); };
   /** Deletes the course; when it was the only row of a page after the first one, steps back so the table does not land on an empty page. */
   const remove = async (c: CourseDto) => {
@@ -160,7 +165,7 @@ export function CoursesAdminView({ initial, categories, periods: initialPeriods,
         ) : null}
       </section>
       {canCreate && mounted ? <LazyCreateCourseDialog open={creating} onOpenChange={setCreating} categories={categories} /> : null}
-      {editing ? <LazyEditCourseSheet key={`${editing.id}:${opened}`} course={editing} categories={categories} open={editOpen} onOpenChange={setEditOpen} /> : null}
+      {editing ? <LazyEditCourseSheet key={`${editing.id}:${opened}`} course={editing} categories={categories} canCreate={canCreate} open={editOpen} onOpenChange={setEditOpen} /> : null}
       <AlertDialog open={deleting !== null} onOpenChange={(o) => { if (!o) setDeleting(null); }}>
         {deleting ? (
           <AlertDialogContent title={tcourses('deleteConfirm', { name: deleting.fullName })} description={tcourses('deleteBody')} confirmLabel={tc('delete')} cancelLabel={tc('cancel')} tone="danger"
