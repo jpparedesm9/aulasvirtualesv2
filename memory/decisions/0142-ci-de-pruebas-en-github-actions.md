@@ -32,7 +32,9 @@ Antes de etiquetar `v2.18.1` hubo que correr a mano las suites completas y repet
 - **`csp.test.ts`:** no importa `node:crypto`; calcula el hash con Web Crypto. La regla `no-restricted-imports` de `node:*` se queda como está porque protege al runtime de los Workers.
 
 ## Consecuencias
-- Una etiqueta `vX.Y.Z` debe ir sobre un commit de `main` cuya CI esté en verde; `release.yml` no lo comprueba (posible mejora: que `meta` lo exija).
+- Una etiqueta `vX.Y.Z` debe ir sobre un commit de `main` cuya CI esté en verde. **Decidido y hecho el 2026-11-23:** el job `meta` de `release.yml` lo exige con `infra/ci/check-ci-green.sh` (consulta `actions/workflows/ci.yml/runs?head_sha=<commit de la etiqueta>` y exige una ejecución `completed success`; en rojo, en curso, ausente o con la API caída **falla cerrada**; en `dry_run` solo avisa). Necesita `actions: read` en `meta`. Probado con un `gh` falso (21 escenarios, parte del job `infra`). La regla vale aunque alguien salte el ruleset de `main`.
+- **Decidido el 2026-11-23:** exigir el check `CI en verde` (job `ci-ok`) en el ruleset de `main`, sin «rama al día» (obligaría a repetir 28 a 40 min de backend); se conserva el salto de administrador para urgencias. La activación es un cambio de configuración en GitHub (`docs/deploy.md` §6.5.7).
+- La CI no acorta el despliegue (`release.yml` nunca corrió pruebas; `image` ~2,5 min y `backend` ~1,5 min); da confianza de que lo etiquetado ya se probó.
 - El job de backend es el más caro en minutos; los filtros evitan gastarlos en cambios sin backend.
 
 ### Enfoques descartados
