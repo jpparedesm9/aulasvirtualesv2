@@ -591,7 +591,8 @@ describe('CheckoutView', () => {
     await screen.findByText(/Procesando el pago/);
     expect(unloadBlocked()).toBe(true);    // reclamado y sin resultado final
     await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/);
-    expect(unloadBlocked()).toBe(false);   // se dejó de esperar
+    // The listener is removed by a passive effect that can run a moment after the text appears (slow CI runners), so wait for it.
+    await vi.waitFor(() => expect(unloadBlocked()).toBe(false));   // se dejó de esperar
     first.unmount();
 
     vi.restoreAllMocks();
@@ -600,7 +601,7 @@ describe('CheckoutView', () => {
     const second = renderView();
     await authorize(await startPaybox(), payboxSucceeded('tx-2'));
     await screen.findByText('Pago confirmado');
-    expect(unloadBlocked()).toBe(false);   // resultado final
+    await vi.waitFor(() => expect(unloadBlocked()).toBe(false));   // resultado final (same passive-effect timing as above)
     second.unmount();
     expect(unloadBlocked()).toBe(false);   // y el oyente no sobrevive al desmontaje
   });
