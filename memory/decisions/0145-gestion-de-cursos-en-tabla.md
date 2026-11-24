@@ -34,6 +34,10 @@ El catálogo de cursos se mostraba solo como **tarjetas** (`/courses`), pensadas
   - **`status=readonly` exige `period=all`** (o el id del período cerrado); la interfaz lo resuelve sola, pero quien llame a la API tiene que saberlo.
 - `/courses` (tarjetas) no cambia para nadie.
 
+## Ajuste posterior (2026-11-23): `/courses` es «Mis cursos» para quien gestiona
+
+La primera entrega dejó `/courses` intacta y el administrador sin matrículas aún veía en «Todos» el mismo catálogo que la tabla, solo que sin acciones: dos vistas de lo mismo. El usuario pidió que el administrador use solo `/admin/courses` (opción 2 de dos): con `course:update`, la entrada de menú se llama «Mis cursos» y `/courses` muestra solo sus cursos matriculados (`mineOnly` en `CoursesView`; sin «Todos», sin selector de período, sin «Nuevo curso»). Sin `course:update` nada cambia. Se descartó ocultar «Cursos» y redirigir a `/admin/courses` (opción 1) porque el administrador que también enseña perdería su acceso rápido a sus cursos.
+
 ## Enfoques descartados
 - **Tabla dentro de `/courses`, solo para administradores:** mezcla dos pantallas con objetivos distintos en una ruta y complica la prueba de permisos; una ruta propia deja `/courses` intacta.
 - **Tarjetas compactas con más datos:** no resuelven comparar ni ordenar por columnas.

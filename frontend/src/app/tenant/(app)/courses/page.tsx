@@ -11,5 +11,7 @@ export default async function CoursesPage() {
     // Alimenta el selector de periodo sin que el navegador tenga que pedirlos al pintar; si falla, el selector no sale.
     serverApi<PeriodDto[]>('/api/tenant/periods', access).catch(() => [] as PeriodDto[]),
   ]));
-  return <CoursesView initial={courses} categories={categories} mine={mine} periods={periods} canCreate={hasCapability(me, 'course:create')} />;
+  // Course managers (course:update) administer from /admin/courses; here they see only their own courses and the create button is not repeated.
+  const manager = hasCapability(me, 'course:update');
+  return <CoursesView initial={courses} categories={categories} mine={mine} periods={periods} canCreate={!manager && hasCapability(me, 'course:create')} mineOnly={manager} />;
 }

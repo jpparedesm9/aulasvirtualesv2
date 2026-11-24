@@ -89,7 +89,8 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
     ...group('admin.appearance', t('groupAppearance'), Palette, appearance),
   ];
   const workspace: NavItemDef[] = [{ href: '/', label: t('home'), icon: Home, exact: true }];
-  if (can(me, 'course:browse')) workspace.push({ href: '/courses', label: t('courses'), icon: BookOpen });
+  // Course managers administer from «Gestión de cursos»; here they only see the courses they are enrolled in.
+  if (can(me, 'course:browse')) workspace.push({ href: '/courses', label: can(me, 'course:update') ? t('myCourses') : t('courses'), icon: BookOpen });
   workspace.push({ href: '/calendar', label: t('calendar'), icon: CalendarDays });   // for everyone: each sees their courses and the institution
   const nav: NavSection[] = [{ id: 'workspace', label: t('workspace'), items: workspace }];
   if (admin.length) nav.push({ id: 'admin', label: t('admin'), items: admin, collapsible: true });

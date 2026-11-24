@@ -25,12 +25,15 @@ const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCas
  * Catálogo de cursos: UNA sola lista. Quien tiene cursos propios empieza en «Mis cursos» (todos, filtrados aquí mismo) y pasa a «Todos»
  * (el catálogo de la institución, paginado en el servidor); la búsqueda y la categoría valen para las dos vistas y un curso propio lleva su
  * rol como etiqueta en cualquiera de ellas, así que nunca aparece repetido.
+ *
+ * `mineOnly` (quien gestiona cursos, `course:update`): solo «Mis cursos». El catálogo completo con acciones vive en `/admin/courses`, así que
+ * aquí no hay selector de alcance, ni petición al catálogo, ni caída al catálogo cuando no hay matrículas.
  */
-export function CoursesView({ initial, categories, mine, periods: initialPeriods, canCreate }: { initial: PageResponse<CourseDto>; categories: CategoryDto[]; mine: MyCourse[]; periods: PeriodDto[]; canCreate: boolean }) {
+export function CoursesView({ initial, categories, mine, periods: initialPeriods, canCreate, mineOnly = false }: { initial: PageResponse<CourseDto>; categories: CategoryDto[]; mine: MyCourse[]; periods: PeriodDto[]; canCreate: boolean; mineOnly?: boolean }) {
   const t = useTranslations('courses');
   const tc = useTranslations('common');
   const tp = useTranslations('periods');
-  const [scope, setScope] = useState<Scope>(mine.length > 0 ? 'mine' : 'all');
+  const [scope, setScope] = useState<Scope>(mineOnly || mine.length > 0 ? 'mine' : 'all');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState(ALL);
   const [period, setPeriod] = useState(CURRENT);
@@ -69,13 +72,13 @@ export function CoursesView({ initial, categories, mine, periods: initialPeriods
 
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title={t('title')} description={t('description')}
+      <PageHeader title={mineOnly ? t('myCourses') : t('title')} description={mineOnly ? t('descriptionMine') : t('description')}
         actions={canCreate ? <Button onClick={() => { setMounted(true); setCreating(true); }}>{t('create')}</Button> : null} />
 
       <section aria-labelledby="courses-list" className="flex flex-col gap-6">
         <h2 id="courses-list" className="sr-only">{scope === 'mine' ? t('myCourses') : t('scopeAll')}</h2>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-          {mine.length > 0 ? (
+          {!mineOnly && mine.length > 0 ? (
             <div role="group" aria-label={t('scopeLabel')} className="flex h-control w-fit max-w-full items-center gap-2 rounded-md bg-fill-subtle p-2">
               {scopes.map((s) => (
                 <button key={s.value} type="button" aria-pressed={scope === s.value} onClick={() => choose(s.value)}
@@ -95,7 +98,7 @@ export function CoursesView({ initial, categories, mine, periods: initialPeriods
                 ...periods.map((p) => ({ value: p.id, label: `${p.name} · ${tp(`status.${p.status}`)}` }))]} />
           ) : null}
         </div>
-        {cards.length === 0 ? <EmptyState title={t('empty')} description={t('emptyBody')} /> : current.length > 0 ? grid(current) : null}
+        {cards.length === 0 ? (mineOnly && mine.length === 0 ? <EmptyState title={t('myCoursesEmpty')} /> : <EmptyState title={t('empty')} description={t('emptyBody')} />) : current.length > 0 ? grid(current) : null}
         {previous.length > 0 ? (
           <section aria-labelledby="courses-previous" className="flex flex-col gap-5">
             <h2 id="courses-previous" className="ds-overline">{t('previous')}</h2>

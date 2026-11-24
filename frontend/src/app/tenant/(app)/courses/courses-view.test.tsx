@@ -57,6 +57,27 @@ describe('CoursesView', () => {
     expect(screen.getByText('No hay cursos que mostrar')).toBeInTheDocument();
   });
 
+  describe('mineOnly (course managers)', () => {
+    it('lists only my courses: no catalogue switch, no catalogue request, title «Mis cursos»', async () => {
+      const urls = stubFetch(page([course({ id: 'c2', shortName: 'LIT1', fullName: 'Literatura' })]));
+      render(<CoursesView initial={page([course({ id: 'c2', shortName: 'LIT1', fullName: 'Literatura' })])} categories={cats} mine={mine} canCreate={false} periods={periods} mineOnly />);
+      expect(screen.getByRole('heading', { level: 1, name: 'Mis cursos' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Matemática 101/ })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Literatura/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Todos los cursos' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Mis cursos \(/ })).toBeNull();
+      expect(screen.queryByRole('combobox', { name: 'Periodo' })).toBeNull();
+      await userEvent.type(screen.getByRole('textbox', { name: 'Buscar cursos' }), 'mat');
+      expect(courseUrls(urls)).toHaveLength(0);
+    });
+
+    it('without enrolments says so instead of falling back to the catalogue', () => {
+      render(<CoursesView initial={page([course({})])} categories={[]} mine={[]} canCreate={false} periods={[]} mineOnly />);
+      expect(screen.getByText('Todavía no estás matriculado en ningún curso.')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Matemática 101/ })).toBeNull();
+    });
+  });
+
   it('without courses of my own there is no switch and the list is the catalogue', () => {
     render(<CoursesView initial={page([course({})])} categories={[]} mine={[]} canCreate={false} periods={[]} />);
     expect(screen.queryByRole('group', { name: 'Mostrar' })).toBeNull();

@@ -5,6 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- frontend: quien tiene `course:update` ya no ve el catálogo completo en `/courses`: la entrada del menú pasa a llamarse «Mis cursos», la página muestra solo sus cursos matriculados (sin la pestaña «Todos los cursos», sin selector de período y sin «Nuevo curso», que queda en `/admin/courses`) y sin matrículas dice «Todavía no estás matriculado en ningún curso.»; estudiantes y docentes no cambian. Hay que redesplegar los Workers (sin migración ni variables nuevas). ADR [[0145-gestion-de-cursos-en-tabla]].
+
 ## v2.19.0 (2026-11-23)
 
 - despliegue: **desplegada el 2026-11-23 por GitHub Actions** (ejecución `Release` nº 5, 7 min 15 s: `meta` 8 s, `image` 2 min 27 s, `backend` 1 min 36 s, `workers` 2 min 50 s; etiqueta anotada sobre `ff69457c`, CI nº 21 en verde y `approve v2.19.0 120` en el host). Sin migraciones ni variables nuevas.

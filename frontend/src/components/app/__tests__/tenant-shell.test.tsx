@@ -69,6 +69,15 @@ describe('TenantShell navigation', () => {
     expect(names.indexOf('Calendario')).toBe(names.indexOf('Cursos') + 1);
   });
 
+  it('labels the workspace entry «Mis cursos» for course managers (they manage in Gestión de cursos) and «Cursos» otherwise', () => {
+    const { unmount } = render(shell(me(['course:browse'])));
+    expect(screen.getByRole('link', { name: 'Cursos', hidden: true })).toHaveAttribute('href', '/courses');
+    unmount();
+    render(shell(me(['course:browse', 'course:update'])));
+    expect(screen.getByRole('link', { name: 'Mis cursos', hidden: true })).toHaveAttribute('href', '/courses');
+    expect(screen.queryByRole('link', { name: 'Cursos', hidden: true })).toBeNull();
+  });
+
   it('builds the admin section from capabilities', () => {
     render(shell(me(['users:view', 'tenant:domains:manage'])));
     const names = linkNames();
@@ -376,9 +385,9 @@ describe('TenantShell course management entry', () => {
     expect(names.indexOf('Gestión de cursos')).toBe(names.indexOf('Categorías') - 1);
   });
 
-  it('keeps the workspace «Cursos» entry pointing to /courses', () => {
+  it('keeps the workspace entry (renamed «Mis cursos» for managers) pointing to /courses', () => {
     render(shell(me(['course:browse', 'course:update'])));
-    expect(screen.getByRole('link', { name: 'Cursos', hidden: true })).toHaveAttribute('href', '/courses');
+    expect(screen.getByRole('link', { name: 'Mis cursos', hidden: true })).toHaveAttribute('href', '/courses');
     expect(screen.getByRole('link', { name: 'Gestión de cursos', hidden: true })).toHaveAttribute('href', '/admin/courses');
   });
 });
