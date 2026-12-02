@@ -133,6 +133,21 @@ class VideoServiceUploadFlowTest extends VideoServiceFlowSupport {
         assertThat(videoBytesUsed()).isZero();
     }
 
+    /** ComputeHub blocks (suspended, turned off, cap reached) reach the teacher by name, and still leave nothing behind. */
+    @Test
+    void hubBlocksOnCreateAreReportedAndLeaveNothingBehind() {
+        String s = section("Vídeos");
+        for (var t : new Object[][] {{402, "TENANT_SUSPENDED", 503, "VIDEO_SERVICE_SUSPENDED"}, {403, "SERVICE_DISABLED", 503, "VIDEO_SERVICE_DISABLED"},
+                {429, "BUDGET_EXCEEDED", 429, "VIDEO_SERVICE_BUDGET_EXCEEDED"}}) {
+            service.clearFailures();
+            service.failWith("POST", "/v1/videos", (Integer) t[0], (String) t[1]);
+            assertThat(requestServiceVideo(teacher, s, "clase.mp4", 10)).as("%s", t[1]).hasStatus((Integer) t[2])
+                    .bodyJson().extractingPath("$.code").isEqualTo(t[3]);
+        }
+        assertThat(itemTitles(teacher, s)).isEmpty();
+        assertThat(videoBytesUsed()).isZero();
+    }
+
     @Test
     void txFailureAfterCreateDeletesRemote() {
         String s = section("Vídeos");

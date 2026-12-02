@@ -13,6 +13,7 @@ import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.HubBlocks;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceClients;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigProvider;
@@ -531,7 +532,9 @@ public class MediaService implements Videos {
 
     private static DomainException providerError(VideoServiceException e) {
         log.warn("El servicio de vídeo falló: {} {}", e.status(), e.code());
-        return new DomainException(ErrorCode.MEDIA_PROVIDER_ERROR, e.status());
+        // a ComputeHub block (suspended, turned off, cap reached) is named for the user instead of a generic provider failure
+        return HubBlocks.errorFor(e).map(code -> new DomainException(code))
+                .orElseGet(() -> new DomainException(ErrorCode.MEDIA_PROVIDER_ERROR, e.status()));
     }
 
     @Override

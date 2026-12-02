@@ -210,6 +210,16 @@ class VideoAnalysisRequestTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void suspendedOrDisabledServiceIsReportedAsSuch() {
+        Seeded s = seed("READY");
+        fake.rejectAnalysisRequest(402, "TENANT_SUSPENDED");
+        assertThat(errorOf(s.id(), false)).isEqualTo(ErrorCode.VIDEO_SERVICE_SUSPENDED);
+        fake.rejectAnalysisRequest(403, "SERVICE_DISABLED");
+        assertThat(errorOf(s.id(), false)).isEqualTo(ErrorCode.VIDEO_SERVICE_DISABLED);
+        assertThat(row(s.id())).containsEntry("analysis_status", "none");
+    }
+
+    @Test
     void everythingElseIsAProviderError() {
         Seeded s = seed("READY");
         for (int[] st : new int[][] {{429}, {404}, {500}, {503}}) {
