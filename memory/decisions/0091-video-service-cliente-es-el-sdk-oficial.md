@@ -39,6 +39,9 @@ Se borraron `VideoServiceHttpClient` (+ test), la excepción propia, `VideoServi
 - **Nombre de archivo de 255 caracteres UTF-16**: el SDK cuenta unidades UTF-16 y `safeFilename` trunca a 255 puntos de código; un nombre con caracteres astrales puede dar error de proveedor (`VALIDATION_ERROR`) antes de enviar, donde antes lo rechazaba el servicio con 400.
 
 ## El jar viaja en el repositorio
+> [!note] Superado por [[0147-video-sdk-desde-maven-central]]
+> Desde el 2026-12-02 el SDK (0.6.0) se descarga de Maven Central y `backend/libs-repo` ya no existe; el texto de abajo es el original.
+
 El SDK aún no está en un registro público. Se vendoriza en `backend/libs-repo` (repositorio Maven de archivo, `file://${project.basedir}/libs-repo` en el `pom.xml`) y **se versiona**: el `Dockerfile` hace `COPY libs-repo libs-repo` porque el build de Docker no tiene credenciales de ningún registro. Fuente: `VideoProcessor`, etiqueta `sdk-java-0.1.1`, commit `14bb808`.
 
 ## Consecuencias
