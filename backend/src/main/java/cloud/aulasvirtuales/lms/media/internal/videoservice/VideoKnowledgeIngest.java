@@ -71,7 +71,7 @@ public class VideoKnowledgeIngest {
         try {
             found = clients.call(c, client -> client.findAnalysis(externalId, arev));      // 404 y 409 ANALYSIS_NOT_READY → vacío
         } catch (VideoServiceException e) {
-            throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code(), e.isTransient());
+            throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code(), waits(e));
         }
         if (found.isEmpty()) return Optional.empty();
         Analysis a = found.get();
@@ -97,6 +97,16 @@ public class VideoKnowledgeIngest {
     }
 
     /**
+     * Function: waits
+     *
+     * A failure that does not count towards the ingest failure budget: transient for the SDK (network, 5xx, 429) or a ComputeHub
+     * block that is lifted from the hub (project suspended, video service turned off).
+     */
+    private static boolean waits(VideoServiceException e) {
+        return e.isTransient() || HubBlocks.waitsForTheHub(e);
+    }
+
+    /**
      * Descarga cruda con el SDK (sin credenciales, política de destino y plazo total {@code knowledge.downloadTimeout} del cliente, tope {@code max}
      * por llamada). {@code ARTIFACT_URL_*} y {@code ARTIFACT_TOO_LARGE} son definitivos; red, plazo, interrupción y {@code ARTIFACT_HTTP_<5xx|429>} (por el estado), transitorios.
      */
@@ -104,7 +114,7 @@ public class VideoKnowledgeIngest {
         try {
             return clients.call(c, client -> client.downloadArtifact(analysis, kind, max));
         } catch (VideoServiceException e) {
-            throw new IngestException(name + ": " + e.status() + " " + e.code(), e.isTransient());    // nunca el mensaje: código y estado bastan
+            throw new IngestException(name + ": " + e.status() + " " + e.code(), waits(e));    // never the message: status and code are enough
         }
     }
 
