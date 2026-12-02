@@ -363,7 +363,7 @@ Qué hace, en orden (cada paso aborta sin tocar el siguiente):
 6. Comprueba que la imagen construida es `amd64`.
 7. `docker push` e imprime el resumen (*digest*) y el comando de despliegue.
 
-**La imagen va en capas.** `backend/Dockerfile` extrae el jar en sus capas de Spring Boot: las dependencias (~100 MB) en una capa y el código propio en otra (unos pocos MB). Con `project.build.outputTimestamp` fijo en `backend/pom.xml` y las fechas de los archivos extraídos fijadas, el mismo `pom.xml` produce siempre la misma capa de dependencias. Por eso, mientras no cambien las dependencias, `make release` sube y el servidor descarga solo la capa del código; el registro y el disco del servidor guardan las dependencias una sola vez. Una versión que cambia `pom.xml` o `libs-repo` vuelve a subir la capa entera.
+**La imagen va en capas.** `backend/Dockerfile` extrae el jar en sus capas de Spring Boot: las dependencias (~100 MB) en una capa y el código propio en otra (unos pocos MB). Con `project.build.outputTimestamp` fijo en `backend/pom.xml` y las fechas de los archivos extraídos fijadas, el mismo `pom.xml` produce siempre la misma capa de dependencias. Por eso, mientras no cambien las dependencias, `make release` sube y el servidor descarga solo la capa del código; el registro y el disco del servidor guardan las dependencias una sola vez. Una versión que cambia `pom.xml` vuelve a subir la capa entera.
 
 Si hubo que publicar mal una etiqueta y de verdad hay que pisarla, `FORCE=1` lo permite:
 

@@ -918,7 +918,7 @@ Spec `docs/superpowers/specs/2026-10-27-proveedor-video-service-diseno.md` §13 
 - Subida multiparte reanudable cuando el servicio la ofrezca.
 
 ### Seguimientos tras implementar (2026-10-27)
-- Publicar el SDK `video-sdk` en GitHub Packages o Maven Central y quitar `backend/libs-repo` (más su `COPY` en el `Dockerfile` y el repositorio `file://` del `pom.xml`) · [[0091-video-service-cliente-es-el-sdk-oficial]]. Fusionar `feat/video-service-sdk`.
+- ~~Publicar el SDK `video-sdk` en GitHub Packages o Maven Central y quitar `backend/libs-repo` (más su `COPY` en el `Dockerfile` y el repositorio `file://` del `pom.xml`) · [[0091-video-service-cliente-es-el-sdk-oficial]]. Fusionar `feat/video-service-sdk`.~~ **Hecho el 2026-12-02:** [[0147-video-sdk-desde-maven-central]]
 Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[0090-video-service-barrido-de-abandonados-ampliado]] y [[aprendizajes]].
 - ✅ (ola de correcciones final) `docs/deploy.md` §33 documenta el cerrojo de sesión `media-knowledge:<tenant>`; un `chunks.jsonl` con contenido y 0 líneas válidas cuenta como fallo y conserva el `arev` anterior; los fallos pasajeros (red, plazo, 5xx, 429) ya no cuentan para `INGEST_FAILED` (ruling R14); descarga de artefactos con política anti-SSRF; `pollDelay`/`originsSyncDelay` muertos fuera de `VideoServiceProperties`; la consola lee los dominios propios una vez por GET.
 - Ingesta: el sufijo del id de trozo no se valida. ~~Un JSON de análisis mal formado o un id `vid_` inválido salen como fallo de red (status 0) y se tratan como pasajeros~~ — **resuelto** en `feat/video-service-sdk`: el JSON mal formado es `INVALID_RESPONSE` (definitivo) y un id inválido recibe 404 → vacío; ver [[0091-video-service-cliente-es-el-sdk-oficial]].
@@ -939,7 +939,7 @@ Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[00
 
 ## Subtítulos y transcripción bajo demanda: pendientes (2026-10-28)
 - Ejecutar y actualizar el e2e de `material-video-service` (no se ha corrido en la rama `feat/video-subtitulos-sdk-0.2.0`).
-- Publicar el SDK 0.2.0 en GitHub Packages o Maven Central y quitar `backend/libs-repo` (ya anotado tras [[0091-video-service-cliente-es-el-sdk-oficial]]).
+- ~~Publicar el SDK 0.2.0 en GitHub Packages o Maven Central y quitar `backend/libs-repo` (ya anotado tras [[0091-video-service-cliente-es-el-sdk-oficial]]).~~ **Hecho el 2026-12-02:** [[0147-video-sdk-desde-maven-central]]
 - Refrescar `analysis_status` local ante `409 ANALYSIS_EXISTS` en la petición de transcripción.
 - La vista de alumno (docente en vista de estudiante) no autoactualiza «Transcrito».
 - Presupuesto de bundle: `/tenant/courses/[id]` a 318/318 KB, sin margen; y aviso de Next 16.4.0 sin resolver.
@@ -953,7 +953,7 @@ Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[00
 ## SDK 0.3.1: pendientes (2026-10-30)
 - Distinguir en «Transcribir» el techo de la plataforma del del proyecto con `budgetScope()`/`budgetWindow()` (hoy el `429 BUDGET_EXCEEDED` da un único mensaje; exige código y texto nuevos). Ver [[0094-video-sdk-0-3-limites-ayudas-y-descargas-en-el-sdk]].
 - Probar contra el servicio real las descargas de artefactos y el tamaño de un análisis frente al tope de 256 KB.
-- Publicar la SDK 0.3.1 (hoy solo en `backend/libs-repo`, tag `sdk-java-0.3.1`).
+- ~~Publicar la SDK 0.3.1 (hoy solo en `backend/libs-repo`, tag `sdk-java-0.3.1`).~~ **Hecho el 2026-12-02:** [[0147-video-sdk-desde-maven-central]]
 - `VideoServiceTransport.headStatus` usa `request-timeout` directamente (no pasa por el SDK).
 - A mencionar a VideoProcessor: `RESOLVER_THREADS` del SDK es un pool de plataforma en caché (sin tope), así que una resolución DNS colgada puede acumular hilos del SO. Y `VideoServiceTransport.headStatus` sigue usando `request-timeout` a través del cliente del JDK.
 
