@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.media.internal.web;
 
 import cloud.aulasvirtuales.lms.media.internal.MediaService;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.HubBlocks;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.SyncResult;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceClients;
@@ -109,14 +110,16 @@ public class PlatformVideoServiceController {
         return r;
     }
 
-    /** «Sincronizar orígenes ahora» (spec §3.8). Un fallo del servicio se devuelve como 502 (solo el código HTTP, nunca el cuerpo). */
+    /** "Sync origins now" (spec §3.8). A service failure comes back as 502 (HTTP status only, never the body); a ComputeHub block by its own code. */
     @PostMapping("/sync-origins")
     public SyncResult syncOrigins() {
         try {
             return originsSync.sync();
         } catch (VideoServiceException e) {
             log.warn("No se pudieron sincronizar los orígenes del servicio de vídeo: {} {}", e.status(), e.code());
-            throw new DomainException(ErrorCode.MEDIA_PROVIDER_ERROR, e.status());
+            // a ComputeHub block (video service turned off) is named for the platform admin instead of a generic provider failure
+            throw HubBlocks.errorFor(e).map(code -> new DomainException(code))
+                    .orElseGet(() -> new DomainException(ErrorCode.MEDIA_PROVIDER_ERROR, e.status()));
         }
     }
 

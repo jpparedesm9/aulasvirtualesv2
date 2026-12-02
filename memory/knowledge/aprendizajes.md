@@ -1261,3 +1261,11 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **`const { data = initial } = useApiQuery(...)` enseña la página inicial sin filtrar mientras carga una clave nueva (2026-11-23):** el valor de respaldo deja de ser cierto en cuanto cambian filtros o página. Usar `initialData` solo para la clave intacta y `placeholderData` (filas anteriores) para paginar y filtrar; `useApiQuery` ya lo acepta.
 - **Una insignia que muestra UN estado mientras el filtro trata los estados como independientes hace que las listas filtradas parezcan equivocadas (2026-11-23):** en la tabla de cursos, «Solo lectura» ocultaba «Oculto» y el filtro «Oculto» devolvía filas sin esa insignia. Mostrar todos los estados independientes (varias insignias) o hacer los filtros excluyentes; revisarlo al diseñar el filtro, no al revisar la lista.
 - **`cat >> archivo` sin *heredoc* se queda esperando la entrada estándar y cuelga la herramienta de shell (2026-11-23):** en este entorno escribir con la herramienta de edición, o con un *heredoc* completo.
+
+## 2026-12-01 — ComputeHub: qué corta cada bloqueo del gateway de vídeo ([[0146-video-service-errores-de-computehub]])
+
+- `402 TENANT_SUSPENDED` y `429 BUDGET_EXCEEDED` (tope del hub) cortan **solo el trabajo nuevo**: lecturas, borrados, reproducción y webhook siguen. Por eso «Probar conexión», que lee, no ve una suspensión.
+- `403 SERVICE_DISABLED` cierra **toda** la API de vídeo, lecturas incluidas: cualquier trabajo de fondo que trate un `403` como definitivo acaba marcando cosas como fallidas aunque el servicio vuelva.
+- El tope del hub y el presupuesto local del gateway usan el mismo `429 BUDGET_EXCEEDED`: AulasVirtuales no puede distinguirlos ni lo necesita.
+- En esta máquina Testcontainers no conecta con Ryuk (`Can not connect to Ryuk`, la clase de prueba muere en su inicializador estático): correr con `TESTCONTAINERS_RYUK_DISABLED=true`.
+

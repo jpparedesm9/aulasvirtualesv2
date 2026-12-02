@@ -55,6 +55,12 @@ describe('video errors', () => {
     expect(materialErrorMessage(new ApiError(502, 'MEDIA_PROVIDER_ERROR', 'x'), t, 'f')).toBe('videoProviderError');
   });
 
+  it('names ComputeHub blocks of the video service on upload', () => {
+    expect(uploadErrorText('VIDEO_SERVICE_SUSPENDED', t)).toBe('videoServiceSuspended');
+    expect(uploadErrorText('VIDEO_SERVICE_DISABLED', t)).toBe('videoServiceDisabled');
+    expect(uploadErrorText('VIDEO_SERVICE_BUDGET_EXCEEDED', t)).toBe('videoServiceBudget');
+  });
+
   it('turns upload task codes into messages', () => {
     expect(uploadErrorText('MEDIA_NOT_CONFIGURED', t)).toBe('videoUnavailable');
     expect(uploadErrorText('QUOTA_EXCEEDED', t)).toBe('videoQuotaFull');

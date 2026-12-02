@@ -6,6 +6,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 ## Sin publicar
 
 - frontend: quien tiene `course:update` ya no ve el catálogo completo en `/courses`: la entrada del menú pasa a llamarse «Mis cursos», la página muestra solo sus cursos matriculados (sin la pestaña «Todos los cursos», sin selector de período y sin «Nuevo curso», que queda en `/admin/courses`) y sin matrículas dice «Todavía no estás matriculado en ningún curso.»; estudiantes y docentes no cambian. Hay que redesplegar los Workers (sin migración ni variables nuevas). ADR [[0145-gestion-de-cursos-en-tabla]].
+- backend: errores de ComputeHub en el servicio de vídeo (ADR-0146; sin migración ni variables; el SDK no cambia): con el proyecto suspendido, el servicio `video` apagado o el tope del mes alcanzado en el hub, subir o pedir un análisis da `503 VIDEO_SERVICE_SUSPENDED`, `503 VIDEO_SERVICE_DISABLED` o `429 VIDEO_SERVICE_BUDGET_EXCEEDED` en vez de `502 MEDIA_PROVIDER_ERROR`; la ingesta del conocimiento espera sin contar fallos mientras el proyecto está suspendido o apagado; «Probar conexión» nombra esos bloqueos y `KEY_SERVICE_MISMATCH`, y «Sincronizar orígenes» da `503 VIDEO_SERVICE_DISABLED` con el servicio apagado. Puerta de pruebas (2026-12-01): backend `mvnw verify` 5275 pruebas con 1 error (`MailDispatcherTest.closeWaitsNoLongerThanShutdownWait`, inestable: pasa sola 3 de 3); frontend 5695 de 5696 (`usePagoPluxCheckout › opensThePayboxWithoutASecondClick`, pasa sola 2 de 2), typecheck limpio. Sin efecto hasta que el proyecto se enlace en ComputeHub.
+- frontend: el diálogo de subida traduce `VIDEO_SERVICE_SUSPENDED`, `VIDEO_SERVICE_DISABLED` y `VIDEO_SERVICE_BUDGET_EXCEEDED` (ADR-0146; hay que redesplegar los Workers junto con el backend).
 
 ## v2.19.0 (2026-11-23)
 
