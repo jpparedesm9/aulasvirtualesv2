@@ -32,9 +32,12 @@ public class VideoKnowledgeIngest {
     private static final int MAX_LANG = 32;
 
     /**
-     * Fallo de la ingesta. Mensaje fijo, sin URLs. {@link #transientFailure()} (ruling R14, desvío del literal de §3.9): red, plazo agotado,
-     * HTTP 5xx o 429 del servicio o del almacén de artefactos → NO cuenta para {@code analysis_ingest_failures} (una caída de unos minutos
-     * no debe dar por imposible la ingesta); validación, topes, URL rechazada y el resto de 4xx sí cuentan.
+     * Class: IngestException
+     *
+     * Ingest failure. Fixed message, no URLs. {@link #transientFailure()} (ruling R14, a deviation from the letter of §3.9): network,
+     * timeout, HTTP 5xx or 429 from the service or the artifact store, and the ComputeHub blocks {@code 402 TENANT_SUSPENDED} and
+     * {@code 403 SERVICE_DISABLED} do NOT count towards {@code analysis_ingest_failures} (an outage or a suspension must not make the
+     * ingest impossible); validation, caps, a rejected URL and every other 4xx do count.
      */
     public static final class IngestException extends RuntimeException {
         private final boolean transientFailure;
@@ -71,7 +74,7 @@ public class VideoKnowledgeIngest {
         try {
             found = clients.call(c, client -> client.findAnalysis(externalId, arev));      // 404 y 409 ANALYSIS_NOT_READY → vacío
         } catch (VideoServiceException e) {
-            throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code(), e.isTransient());
+            throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code(), waits(e));
         }
         if (found.isEmpty()) return Optional.empty();
         Analysis a = found.get();
@@ -97,6 +100,22 @@ public class VideoKnowledgeIngest {
     }
 
     /**
+     * Function: waits
+     *
+     * A failure that does not count towards the ingest failure budget: transient for the SDK (network, 5xx, 429) or a ComputeHub
+     * block that is lifted from the hub (project suspended, video service turned off).
+     *
+     * Parameters:
+     *   e - a failure from the video service SDK.
+     *
+     * Returns:
+     *   True when the ingest should try again on a later tick without counting a failure.
+     */
+    private static boolean waits(VideoServiceException e) {
+        return e.isTransient() || HubBlocks.waitsForTheHub(e);
+    }
+
+    /**
      * Descarga cruda con el SDK (sin credenciales, política de destino y plazo total {@code knowledge.downloadTimeout} del cliente, tope {@code max}
      * por llamada). {@code ARTIFACT_URL_*} y {@code ARTIFACT_TOO_LARGE} son definitivos; red, plazo, interrupción y {@code ARTIFACT_HTTP_<5xx|429>} (por el estado), transitorios.
      */
@@ -104,7 +123,7 @@ public class VideoKnowledgeIngest {
         try {
             return clients.call(c, client -> client.downloadArtifact(analysis, kind, max));
         } catch (VideoServiceException e) {
-            throw new IngestException(name + ": " + e.status() + " " + e.code(), e.isTransient());    // nunca el mensaje: código y estado bastan
+            throw new IngestException(name + ": " + e.status() + " " + e.code(), waits(e));    // never the message: status and code are enough
         }
     }
 

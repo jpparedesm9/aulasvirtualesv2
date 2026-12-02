@@ -57,6 +57,14 @@ public class VideoServiceConnectionTester {
      * prudencia: aunque desde el SDK 0.3.0 los mensajes de error locales son constantes, el de una respuesta del servidor no es nuestro.
      */
     static String describe(VideoServiceException e) {
+        // ComputeHub blocks first: a 403 from the hub is not a rejected key
+        switch (e.status() + " " + e.code()) {
+            case "402 TENANT_SUSPENDED" -> { return "El proyecto está suspendido en ComputeHub: no acepta vídeos ni análisis nuevos (HTTP 402)"; }
+            case "403 SERVICE_DISABLED" -> { return "El servicio de vídeo está desactivado en ComputeHub para este proyecto (HTTP 403)"; }
+            case "403 KEY_SERVICE_MISMATCH" -> { return "La clave API no tiene permiso para el servicio de vídeo: crea en ComputeHub una clave para «video» (HTTP 403)"; }
+            case "429 BUDGET_EXCEEDED" -> { return "Se alcanzó el tope de gasto del mes del servicio de vídeo (HTTP 429)"; }
+            default -> { }
+        }
         return switch (e.status()) {
             case 401, 403 -> "El servicio de vídeo rechazó la clave API (HTTP " + e.status() + ")";
             case 404 -> "El servicio de vídeo no encontró el recurso (HTTP 404)";

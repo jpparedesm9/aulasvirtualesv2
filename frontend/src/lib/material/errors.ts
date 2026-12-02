@@ -43,6 +43,9 @@ export function uploadErrorText(code: string | undefined, t: T): string {
     case 'QUOTA_EXCEEDED': return t('videoQuotaFull');
     case 'UPLOAD_TOO_LARGE': return t('videoTooLargeShort');
     case 'MEDIA_PROVIDER_ERROR': return t('videoProviderError');
+    case 'VIDEO_SERVICE_SUSPENDED': return t('videoServiceSuspended');
+    case 'VIDEO_SERVICE_DISABLED': return t('videoServiceDisabled');
+    case 'VIDEO_SERVICE_BUDGET_EXCEEDED': return t('videoServiceBudget');
     case 'VIDEO_FORMAT_UNSUPPORTED': return t('videoFormatUnsupported');
     case 'ASSET_INVALID': return t('assetInvalid');
     case 'PROCESSING_FAILED': return t('videoFailedBody');

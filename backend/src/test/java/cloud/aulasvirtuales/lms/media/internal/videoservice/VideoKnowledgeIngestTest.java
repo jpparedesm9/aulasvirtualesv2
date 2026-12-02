@@ -553,6 +553,26 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
         assertThat(TenantContext.runAs(tenant, () -> knowledge.hasKnowledge(s.id()))).isTrue();
     }
 
+    /** A project suspended or with its video service turned off in ComputeHub waits: no failure is counted, and ingest resumes after. */
+    @Test
+    void hubBlocksNeverCountTowardsIngestFailed() {
+        Seeded s = seed(tenant, 1);
+        publish(s, 1);
+        for (int i = 0; i < 12; i++) {
+            fake.clearFailures();
+            fake.failWith("GET", analysisPath(s), i % 2 == 0 ? 403 : 402, i % 2 == 0 ? "SERVICE_DISABLED" : "TENANT_SUSPENDED");
+            tick(tenant);
+        }
+        MediaVideo v = row(tenant, s.id());
+        assertThat(v.getAnalysisIngestFailures()).isZero();
+        assertThat(v.getAnalysisStatus()).isEqualTo("ready");
+        assertThat(v.getAnalysisError()).isNull();
+
+        fake.clearFailures();
+        tick(tenant);
+        assertThat(TenantContext.runAs(tenant, () -> knowledge.hasKnowledge(s.id()))).isTrue();
+    }
+
     @Test
     void validationFailuresDoCountTowardsIngestFailed() {
         Seeded s = seed(tenant, 1);
