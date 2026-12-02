@@ -253,6 +253,15 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         assertThat(settings.recentAudit(10)).anyMatch(e -> "videoservice.origins.sync".equals(e.action()) && e.detail().contains("changed=false"));
     }
 
+    /** The video service turned off in ComputeHub is named for the platform admin, not reported as a generic provider failure. */
+    @Test
+    void syncOriginsNamesAServiceTurnedOffInComputeHub() {
+        VideoServiceTestSettings.configure(settings, rootId, fake.baseUrl());
+        fake.failWith("GET", "/v1/allowed-origins", 403, "SERVICE_DISABLED");
+        assertThat(send("POST", BASE + "/sync-origins", "", "203.0.113.22")).hasStatus(503)
+                .bodyJson().extractingPath("$.code").isEqualTo("VIDEO_SERVICE_DISABLED");
+    }
+
     @Test
     void syncOriginsWithoutConfigurationIsRejected() {
         assertThat(send("POST", BASE + "/sync-origins", "", "203.0.113.21")).hasStatus(409);

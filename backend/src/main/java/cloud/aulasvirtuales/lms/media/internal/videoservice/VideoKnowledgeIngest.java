@@ -32,9 +32,12 @@ public class VideoKnowledgeIngest {
     private static final int MAX_LANG = 32;
 
     /**
-     * Fallo de la ingesta. Mensaje fijo, sin URLs. {@link #transientFailure()} (ruling R14, desvío del literal de §3.9): red, plazo agotado,
-     * HTTP 5xx o 429 del servicio o del almacén de artefactos → NO cuenta para {@code analysis_ingest_failures} (una caída de unos minutos
-     * no debe dar por imposible la ingesta); validación, topes, URL rechazada y el resto de 4xx sí cuentan.
+     * Class: IngestException
+     *
+     * Ingest failure. Fixed message, no URLs. {@link #transientFailure()} (ruling R14, a deviation from the letter of §3.9): network,
+     * timeout, HTTP 5xx or 429 from the service or the artifact store, and the ComputeHub blocks {@code 402 TENANT_SUSPENDED} and
+     * {@code 403 SERVICE_DISABLED} do NOT count towards {@code analysis_ingest_failures} (an outage or a suspension must not make the
+     * ingest impossible); validation, caps, a rejected URL and every other 4xx do count.
      */
     public static final class IngestException extends RuntimeException {
         private final boolean transientFailure;
@@ -101,6 +104,12 @@ public class VideoKnowledgeIngest {
      *
      * A failure that does not count towards the ingest failure budget: transient for the SDK (network, 5xx, 429) or a ComputeHub
      * block that is lifted from the hub (project suspended, video service turned off).
+     *
+     * Parameters:
+     *   e - a failure from the video service SDK.
+     *
+     * Returns:
+     *   True when the ingest should try again on a later tick without counting a failure.
      */
     private static boolean waits(VideoServiceException e) {
         return e.isTransient() || HubBlocks.waitsForTheHub(e);
