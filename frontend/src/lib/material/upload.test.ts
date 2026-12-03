@@ -1,12 +1,14 @@
 import { UnsupportedFileTypeError } from './errors';
 import { putWithProgress, uploadMaterialFile } from './upload';
+import { UploadNetworkError, UploadRejectedError } from './upload-errors';
 
 class FakeXhr {
   static last: FakeXhr | null = null;
   static status = 200;
   static hang = false;
   static afterLoad: (() => void) | null = null;
-  upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
+  static network = false;
+  upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null; onload: (() => void) | null } = { onprogress: null, onload: null };
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
   onabort: (() => void) | null = null;
@@ -21,13 +23,18 @@ class FakeXhr {
     this.body = body;
     FakeXhr.last = this;
     if (FakeXhr.hang) return;
-    queueMicrotask(() => { this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 }); this.status = FakeXhr.status; this.onload?.(); FakeXhr.afterLoad?.(); });
+    queueMicrotask(() => {
+      this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 });
+      this.upload.onload?.();
+      if (FakeXhr.network) { this.onerror?.(); return; }
+      this.status = FakeXhr.status; this.onload?.(); FakeXhr.afterLoad?.();
+    });
   }
   abort() { this.onabort?.(); }
 }
 
 describe('material upload', () => {
-  beforeEach(() => { vi.restoreAllMocks(); vi.stubGlobal('XMLHttpRequest', FakeXhr); FakeXhr.status = 200; FakeXhr.hang = false; FakeXhr.afterLoad = null; });
+  beforeEach(() => { vi.restoreAllMocks(); vi.stubGlobal('XMLHttpRequest', FakeXhr); FakeXhr.status = 200; FakeXhr.hang = false; FakeXhr.afterLoad = null; FakeXhr.network = false; });
   afterEach(() => vi.unstubAllGlobals());
 
   it('PUTs straight to storage with every signed header and reports progress', async () => {
@@ -43,43 +50,40 @@ describe('material upload', () => {
     await expect(putWithProgress('https://s3.test/put', {}, new Blob(['x']))).rejects.toThrow('403');
   });
 
-  describe('stalled transfers', () => {
+  describe('no time limit', () => {
     beforeEach(() => { vi.useFakeTimers(); FakeXhr.hang = true; });
     afterEach(() => vi.useRealTimers());
 
-    it('fails with a stall error when no bytes move for the whole window', async () => {
-      const pending = putWithProgress('https://s3.test/put', {}, new Blob(['x']), undefined, undefined, 60_000);
-      const caught = pending.catch((e: Error) => e);
-      await vi.advanceTimersByTimeAsync(59_999);
-      expect(FakeXhr.last).not.toBeNull();
-      await vi.advanceTimersByTimeAsync(1);
-      expect(String(await caught)).toContain('stalled');
+    it('never gives up on time: after 30 minutes without progress it still resolves when storage answers', async () => {
+      const pending = putWithProgress('https://s3.test/put', {}, new Blob(['x']));
+      let outcome = 'pending';
+      void pending.then(() => { outcome = 'ok'; }, () => { outcome = 'failed'; });
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      expect(outcome).toBe('pending');
+      FakeXhr.last!.status = 200;
+      FakeXhr.last!.onload?.();
+      await pending;
+      expect(outcome).toBe('ok');
     });
+  });
 
-    it('keeps waiting while progress keeps arriving, and stalls only after the last one', async () => {
-      const pending = putWithProgress('https://s3.test/put', {}, new Blob(['x']), undefined, undefined, 60_000);
-      const caught = pending.then(() => 'ok', (e: Error) => e.message);
-      await vi.advanceTimersByTimeAsync(50_000);
-      FakeXhr.last!.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 10 });
-      await vi.advanceTimersByTimeAsync(50_000);                     // 100 s en total pero solo 50 s desde el último avance
-      FakeXhr.last!.upload.onprogress?.({ lengthComputable: true, loaded: 2, total: 10 });
-      await vi.advanceTimersByTimeAsync(59_999);
-      let settled = false;
-      void caught.then(() => { settled = true; });
-      await Promise.resolve();
-      expect(settled).toBe(false);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(await caught).toContain('stalled');
-    });
+  it('a network failure rejects with UploadNetworkError', async () => {
+    FakeXhr.network = true;
+    await expect(putWithProgress('https://s3.test/put', {}, new Blob(['x']))).rejects.toBeInstanceOf(UploadNetworkError);
+  });
 
-    it('a user abort is still an abort, not a stall, and stops the timer', async () => {
-      const ctrl = new AbortController();
-      const pending = putWithProgress('https://s3.test/put', {}, new Blob(['x']), undefined, ctrl.signal, 60_000);
-      const caught = pending.catch((e: DOMException) => e.name);
-      ctrl.abort();
-      expect(await caught).toBe('AbortError');
-      await vi.advanceTimersByTimeAsync(120_000);                    // no queda ningún temporizador vivo que rechace de nuevo
-    });
+  it('a refusal from storage rejects with UploadRejectedError carrying the status', async () => {
+    FakeXhr.status = 403;
+    const e = await putWithProgress('https://s3.test/put', {}, new Blob(['x'])).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(UploadRejectedError);
+    expect((e as UploadRejectedError).status).toBe(403);
+  });
+
+  it('reports onSent once every byte has been handed over, before the answer', async () => {
+    const order: string[] = [];
+    FakeXhr.afterLoad = () => order.push('answer');
+    await putWithProgress('https://s3.test/put', {}, new Blob(['x']), undefined, undefined, () => order.push('sent'));
+    expect(order).toEqual(['sent', 'answer']);
   });
 
   it('aborts the transfer when the signal fires', async () => {
@@ -113,6 +117,27 @@ describe('material upload', () => {
     expect(calls[0]).toEqual({ url: '/bff/tenant/courses/c1/material/uploads', body: { filename: 'Guía_1.pdf', contentType: 'application/pdf', sizeBytes: 4 } });
     expect(calls[1]).toEqual({ url: '/bff/tenant/sections/s1/items', body: { kind: 'FILE', assetId: 'as1', title: 'Guía 1' } });
     expect(progress.at(-1)).toBe(100);
+  });
+
+  it('a lost answer after the PUT still creates the item: the backend checks the object (HEAD) and decides', async () => {
+    FakeXhr.network = true;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/material/uploads')) return Response.json({ assetId: 'as1', uploadUrl: 'https://s3.test/put', headers: {}, expiresAt: '2026-01-01T00:00:00Z' });
+      return Response.json({ id: 'i1', kind: 'FILE', title: 'Guía 1' }, { status: 201 });
+    });
+    const created = await uploadMaterialFile({ courseId: 'c1', sectionId: 's1', file: new File(['%PDF'], 'Guía_1.pdf', { type: 'application/pdf' }) });
+    expect(created.id).toBe('i1');
+  });
+
+  it('a lost answer whose object is missing fails with the network error, not the backend code', async () => {
+    FakeXhr.network = true;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/material/uploads')) return Response.json({ assetId: 'as1', uploadUrl: 'https://s3.test/put', headers: {}, expiresAt: '2026-01-01T00:00:00Z' });
+      return Response.json({ status: 422, code: 'ASSET_INVALID', detail: 'x' }, { status: 422, headers: { 'content-type': 'application/problem+json' } });
+    });
+    await expect(uploadMaterialFile({ courseId: 'c1', sectionId: 's1', file: new File(['%PDF'], 'Guía_1.pdf', { type: 'application/pdf' }) })).rejects.toBeInstanceOf(UploadNetworkError);
   });
 
   it('creates the FILE item in the given block', async () => {

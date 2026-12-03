@@ -1,5 +1,6 @@
 import type { S3VideoUploadTicket } from '@/lib/api/types';
 import { createVideoUploadTask, isDirectVideoFile, type UploadState, type UploadTask } from './upload-task';
+import { UploadNetworkError } from './upload-errors';
 
 const { put } = vi.hoisted(() => ({ put: vi.fn() }));
 vi.mock('./upload', () => ({ putWithProgress: put }));
@@ -49,7 +50,7 @@ describe('createVideoUploadTask — S3', () => {
     const seen = track(task);
     await vi.waitFor(() => expect(task.state).toBe('done'));
     expect(seen).toEqual(['queued', 'uploading', 'done']);
-    expect(put).toHaveBeenCalledWith('https://s3.test/put/i1', { 'Content-Type': 'video/mp4', 'If-None-Match': '*' }, task.file, expect.any(Function), expect.any(AbortSignal));
+    expect(put).toHaveBeenCalledWith('https://s3.test/put/i1', { 'Content-Type': 'video/mp4', 'If-None-Match': '*' }, task.file, expect.any(Function), expect.any(AbortSignal), expect.any(Function));
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /bff/tenant/courses/c1/material/video-uploads', 'POST /bff/tenant/items/i1/video-upload/complete']);
     expect(task.progress).toBe(1);
     expect(task.resumable).toBe(false);
@@ -70,6 +71,24 @@ describe('createVideoUploadTask — S3', () => {
     expect(signal.aborted).toBe(true);
     await vi.waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/i1', method: 'DELETE', body: undefined }));
     expect(calls.some((c) => c.url.endsWith('/video-upload/complete'))).toBe(false);
+  });
+
+  it('a lost answer after the PUT is verified with complete: the object is there, so the video is done', async () => {
+    put.mockRejectedValue(new UploadNetworkError());
+    const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(s3Ticket(), { status: 201 })
+      : url.endsWith('/video-upload/complete') ? Response.json({ id: 'i1' }) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await vi.waitFor(() => expect(task.state).toBe('done'));
+    expect(calls.filter((c) => c.url.endsWith('/video-upload/complete'))).toHaveLength(1);
+  });
+
+  it('a lost answer whose object is missing fails with UPLOAD_FAILED (not the completion code)', async () => {
+    put.mockRejectedValue(new UploadNetworkError());
+    mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(s3Ticket(), { status: 201 })
+      : url.endsWith('/video-upload/complete') ? problem(422, 'ASSET_INVALID') : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await vi.waitFor(() => expect(task.state).toBe('failed'));
+    expect(task.error).toBe('UPLOAD_FAILED');
   });
 
   it('a failed PUT is retried with a new item and the old one is deleted', async () => {

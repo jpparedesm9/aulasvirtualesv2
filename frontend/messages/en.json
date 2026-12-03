@@ -2704,6 +2704,7 @@
   "videoProcessingPlayable": "The video is still being processed. You can watch it now; quality will improve in a few minutes.",
   "videoFailedBody": "The video could not be processed. Delete it and upload it again.",
   "videoProcessingTimeout": "The video is still being processed. Reload the page later to see its status.",
+  "uploadWaitingConnection": "No connection. The upload will be checked as soon as it is back.",
   "videoPlaybackError": "The player could not be loaded. Please try again.",
   "videoFormatUnsupported": "This video format cannot be uploaded. Convert it to MP4 (H.264 and AAC) or WebM, or ask for Bunny Stream to be enabled for your institution.",
   "videoPreparing": "Preparing the video…",

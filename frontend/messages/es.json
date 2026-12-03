@@ -2704,6 +2704,7 @@
   "videoProcessingPlayable": "El vídeo aún se está procesando. Puedes verlo ya; la calidad mejorará en unos minutos.",
   "videoFailedBody": "No se pudo procesar el vídeo. Elimínalo y vuelve a subirlo.",
   "videoProcessingTimeout": "El vídeo sigue procesándose. Recarga la página más tarde para ver su estado.",
+  "uploadWaitingConnection": "Sin conexión. La subida se comprobará en cuanto vuelva.",
   "videoPlaybackError": "No se pudo cargar el reproductor. Vuelve a intentarlo.",
   "videoFormatUnsupported": "Este formato de vídeo no se puede subir. Conviértelo a MP4 (H.264 y AAC) o WebM, o pide que activen Bunny Stream para tu institución.",
   "videoPreparing": "Preparando el vídeo…",

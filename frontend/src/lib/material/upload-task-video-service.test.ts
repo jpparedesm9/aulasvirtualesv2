@@ -1,5 +1,6 @@
 import type { VideoServiceVideoUploadTicket } from '@/lib/api/types';
 import { createVideoUploadTask, videoContentType, type UploadState, type UploadTask } from './upload-task';
+import { UploadNetworkError, UploadRejectedError } from './upload-errors';
 
 const { put } = vi.hoisted(() => ({ put: vi.fn() }));
 vi.mock('./upload', () => ({ putWithProgress: put }));
@@ -145,7 +146,7 @@ describe('createVideoUploadTask — VIDEO_SERVICE', () => {
       : url.endsWith('/video-upload/complete') ? Response.json(itemView('PROCESSING')) : undefined));
     const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video('Clase.MOV', 'video/QuickTime'), durationSeconds: 754 });
     await settle();
-    expect(put).toHaveBeenCalledWith(SIGNED, { 'Content-Type': 'video/quicktime' }, task.file, expect.any(Function), expect.any(AbortSignal));
+    expect(put).toHaveBeenCalledWith(SIGNED, { 'Content-Type': 'video/quicktime' }, task.file, expect.any(Function), expect.any(AbortSignal), expect.any(Function));
     expect(Object.keys(put.mock.calls[0]![1] as object)).toEqual(['Content-Type']);
     expect(calls[0]!.body).toEqual({ sectionId: 's1', title: 'Clase', filename: 'Clase.MOV', sizeBytes: 10, contentType: 'video/quicktime', durationSeconds: 754 });
     expect(completes(calls)[0]!.body).toEqual({ durationSeconds: 754 });
@@ -190,6 +191,81 @@ describe('createVideoUploadTask — VIDEO_SERVICE', () => {
     await settle();
     expect(task.state).toBe('canceled');
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+  });
+
+  it('a lost answer after the PUT is verified with complete: the object is there, so it goes on to processing', async () => {
+    put.mockRejectedValue(new UploadNetworkError());
+    const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(ticket(), { status: 201 })
+      : url.endsWith('/video-upload/complete') ? Response.json(itemView('PROCESSING')) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    const seen = track(task);
+    await settle();
+    expect(task.state).toBe('processing');
+    expect(task.error).toBeUndefined();
+    expect(seen).not.toContain('failed');
+    expect(completes(calls)).toHaveLength(1);
+  });
+
+  it('a network error whose object never reached the bucket fails with UPLOAD_FAILED, and retry uploads again', async () => {
+    put.mockRejectedValueOnce(new UploadNetworkError()).mockResolvedValueOnce(undefined);
+    let tickets = 0;
+    const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(ticket({ itemId: ++tickets === 1 ? 'i1' : 'i2' }), { status: 201 })
+      : url.endsWith('/items/i1/video-upload/complete') ? problem(409, 'VIDEO_UPLOAD_NOT_VISIBLE')
+        : url.endsWith('/items/i2/video-upload/complete') ? Response.json(itemView('PROCESSING', 'i2')) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await settle();
+    for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(3_000);
+    expect(task.state).toBe('failed');
+    expect(task.error).toBe('UPLOAD_FAILED');
+    expect(completes(calls).length).toBeGreaterThanOrEqual(2);       // verificó antes de mostrar el error
+    task.retry();
+    await settle();
+    expect(task.state).toBe('processing');
+    expect(task.itemId).toBe('i2');
+    expect(put).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refusal from storage fails at once, without asking complete', async () => {
+    put.mockRejectedValue(new UploadRejectedError(403));
+    const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(ticket(), { status: 201 }) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await settle();
+    expect(task.state).toBe('failed');
+    expect(task.error).toBe('UPLOAD_FAILED');
+    expect(completes(calls)).toHaveLength(0);
+  });
+
+  it('offline when the PUT breaks: it keeps uploading state until the connection returns, then verifies', async () => {
+    put.mockRejectedValue(new UploadNetworkError());
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(ticket(), { status: 201 })
+      : url.endsWith('/video-upload/complete') ? Response.json(itemView('PROCESSING')) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await settle();
+    expect(task.state).toBe('uploading');
+    expect(task.error).toBe('WAITING_CONNECTION');
+    expect(completes(calls)).toHaveLength(0);
+    online.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    await settle();
+    expect(task.state).toBe('processing');
+    expect(task.error).toBeUndefined();
+    expect(completes(calls)).toHaveLength(1);
+  });
+
+  it('progress reaches 1 once every byte is sent, before the answer', async () => {
+    let progressAtAnswer = -1;
+    let taskRef: UploadTask | null = null;
+    put.mockImplementation(async (_u: string, _h: Record<string, string>, _b: Blob, onProgress?: (p: number) => void, _s?: AbortSignal, onSent?: () => void) => {
+      onProgress?.(100);
+      onSent?.();
+      progressAtAnswer = taskRef!.progress;
+    });
+    mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(ticket(), { status: 201 })
+      : url.endsWith('/video-upload/complete') ? Response.json(itemView('PROCESSING')) : undefined));
+    taskRef = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await settle();
+    expect(progressAtAnswer).toBe(1);
   });
 
   it('retry after a failed PUT deletes the item and starts again', async () => {

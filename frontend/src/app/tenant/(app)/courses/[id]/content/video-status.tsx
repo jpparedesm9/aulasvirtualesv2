@@ -28,8 +28,10 @@ export function ItemUpload({ task, title, onDismissed }: { task: UploadTask; tit
   const t = useTranslations('material');
   const snap = useUploadTaskState(task);
   if (!snap) return null;
-  // En `processing` el único aviso posible es PROCESSING_TIMEOUT («sigue procesándose, recarga más tarde»).
-  const error = snap.state === 'failed' || (snap.state === 'processing' && snap.error) ? uploadErrorText(snap.error, t) : undefined;
+  // En `processing` el único aviso posible es PROCESSING_TIMEOUT («sigue procesándose, recarga más tarde»); en `uploading`,
+  // WAITING_CONNECTION (la conexión se cortó: la subida se verifica al volver, no es un error).
+  const notice = (snap.state === 'processing' || snap.state === 'uploading') && snap.error;
+  const error = snap.state === 'failed' || notice ? uploadErrorText(snap.error, t) : undefined;
   return (
     <UploadRow name={task.file.name} state={snap.state} progress={snap.progress} error={error}
       labels={{ state: t(STATE_KEY[snap.state]), progress: t('uploadProgress', { title }), pause: t('uploadPause', { title }),

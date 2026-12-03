@@ -36,7 +36,7 @@ export function materialErrorMessage(e: unknown, t: T, fallback: string): string
   }
 }
 
-/** Texto para `UploadTask.error` (código de la API o de la propia subida: UPLOAD_FAILED, PROCESSING_FAILED, PROCESSING_TIMEOUT). */
+/** Texto para `UploadTask.error` (código de la API o de la propia subida: UPLOAD_FAILED, PROCESSING_FAILED, PROCESSING_TIMEOUT, WAITING_CONNECTION). */
 export function uploadErrorText(code: string | undefined, t: T): string {
   switch (code) {
     case 'MEDIA_NOT_CONFIGURED': return t('videoUnavailable');
@@ -50,6 +50,7 @@ export function uploadErrorText(code: string | undefined, t: T): string {
     case 'ASSET_INVALID': return t('assetInvalid');
     case 'PROCESSING_FAILED': return t('videoFailedBody');
     case 'PROCESSING_TIMEOUT': return t('videoProcessingTimeout');
+    case 'WAITING_CONNECTION': return t('uploadWaitingConnection');
     case 'FORBIDDEN': return t('forbidden');
     default: return t('uploadFailed');
   }

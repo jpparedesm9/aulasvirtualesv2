@@ -3,6 +3,7 @@ import { isApiError } from '@/lib/api/problem';
 import type { CourseMaterialDto, ItemBlock, MaterialItemDto, S3VideoUploadTicket, VideoServiceVideoUploadTicket, VideoUploadResponse, VideoUploadTicket } from '@/lib/api/types';
 import { extensionOf, titleFromFilename } from './files';
 import { putWithProgress } from './upload';
+import { UploadNetworkError } from './upload-errors';
 
 export type UploadState = 'queued' | 'uploading' | 'paused' | 'processing' | 'done' | 'failed' | 'canceled';
 
@@ -28,6 +29,9 @@ export type UploadState = 'queued' | 'uploading' | 'paused' | 'processing' | 'do
  *   se borra antes de pedir el ticket).
  * - VIDEO_SERVICE: PUT al bucket del servicio con las cabeceras exactas del ticket (renovado antes si le quedan menos de 5 min),
  *   «completar» (reintenta 409 VIDEO_UPLOAD_NOT_VISIBLE) y después `processing` + sondeo del material hasta READY/FAILED.
+ * - PUT (S3 y VIDEO_SERVICE) sin límite de tiempo: solo falla ante un fallo real. Si la conexión se corta o la respuesta no llega
+ *   (`UploadNetworkError`), el objeto puede estar guardado igual: se verifica con «completar» antes de dar error; sin conexión,
+ *   espera en `uploading` con `error: 'WAITING_CONNECTION'` hasta que vuelva. Un rechazo del almacenamiento falla al instante.
  * - La firma (ticket) solo vive en memoria mientras hace falta: se suelta al pasar a `processing` (y por tanto en
  *   `done`), al cancelar y cuando Bunny la rechaza; en `failed` se conserva solo si sigue sirviendo para `retry()`.
  */
@@ -51,6 +55,8 @@ const POLL_MAX_FAILURES = 5;
 /** VIDEO_SERVICE: reintentos de «completar» mientras el objeto aún no se ve en el bucket (409 VIDEO_UPLOAD_NOT_VISIBLE), y su espera. */
 const COMPLETE_RETRIES = 5;
 const COMPLETE_RETRY_DELAY_MS = 3000;
+/** Tras perder la respuesta del PUT: reintentos de «completar» con 409 VIDEO_UPLOAD_NOT_VISIBLE antes de concluir que no se subió. */
+const VERIFY_RETRIES = 2;
 /** Errores tras los que repetir «completar» no sirve: hay que volver a subir el archivo en un ítem nuevo. */
 const REUPLOAD_ERRORS: ReadonlySet<string> = new Set(['ASSET_INVALID', 'NOT_FOUND', 'PROCESSING_FAILED', 'VIDEO_UPLOAD_EXPIRED', 'VIDEO_UPLOAD_NOT_PENDING']);
 
@@ -110,6 +116,10 @@ class VideoUploadTask implements UploadTask {
   /** S3/VIDEO_SERVICE: ticket vigente y si el PUT ya terminó (entonces un fallo posterior de «completar» no obliga a subir el archivo otra vez). */
   #s3Ticket: PutTicket | null = null;
   #putDone = false;
+  /** El último fallo fue una respuesta perdida sin verificar del todo: `retry()` vuelve a verificar antes de subir otra vez. */
+  #verifiable = false;
+  /** Quitar la espera de conexión pendiente (evento `online`). */
+  #stopWaiting: (() => void) | null = null;
   /** Bunny ya tiene todos los bytes: cancelar a partir de aquí no borra el ítem ni termina el upload TUS. */
   #uploaded = false;
   /** Hay que crear ítem y vídeo nuevos (el anterior falló al codificarse); el ítem viejo se borra al llegar el ticket nuevo. */
@@ -175,6 +185,7 @@ class VideoUploadTask implements UploadTask {
     if (this.#state === 'done' || this.#state === 'canceled') return;
     this.#gen++;
     this.#stopPolling();
+    this.#stopWaiting?.();
     this.#s3?.abort();
     this.#s3 = null;
     const upload = this.#upload;
@@ -194,6 +205,11 @@ class VideoUploadTask implements UploadTask {
     if (!this.#itemId) { void this.#begin(gen); return; }
     if (this.#provider === 'S3' || this.#provider === 'VIDEO_SERVICE') {
       const ticket = this.#s3Ticket;
+      if (!this.#putDone && this.#verifiable && ticket) {
+        this.#set({ state: 'uploading', error: undefined });     // respuesta perdida: antes de subir otra vez, ¿ya está en el bucket?
+        this.#verify(gen, ticket);
+        return;
+      }
       if (this.#putDone && ticket && !REUPLOAD_ERRORS.has(this.#error ?? '')) {
         this.#set({ state: 'uploading', error: undefined });     // el objeto ya está en el bucket: solo se repite «completar» (idempotente)
         void (ticket.provider === 'S3' ? this.#finishS3(gen, ticket) : this.#finishService(gen, ticket, 0));
@@ -297,10 +313,13 @@ class VideoUploadTask implements UploadTask {
       }
       await putWithProgress(ticket.uploadUrl, ticket.headers, this.file, (percent) => {
         if (gen === this.#gen && this.#state === 'uploading') this.#set({ progress: Math.min(0.99, percent / 100) });
-      }, controller.signal);
+      }, controller.signal, () => {
+        if (gen === this.#gen && this.#state === 'uploading') this.#set({ progress: 1 });  // todo enviado: falta la respuesta
+      });
     } catch (e) {
       if (gen !== this.#gen) return;
       this.#s3 = null;
+      if (e instanceof UploadNetworkError) { this.#verify(gen, ticket); return; }  // ¿llegó igual? lo dice el servidor
       this.#fail(e);
       return;
     }
@@ -311,21 +330,50 @@ class VideoUploadTask implements UploadTask {
   }
 
   /**
+   * Tras perder la respuesta del PUT: sin conexión espera a que vuelva (en `uploading`, `error: 'WAITING_CONNECTION'`); con
+   * conexión pregunta al servidor con «completar» si el objeto está. Si está, sigue como una subida normal; si no, UPLOAD_FAILED y
+   * `retry()` sube de nuevo. Un fallo que no aclara nada (red, 5xx) deja `#verifiable` para que `retry()` vuelva a preguntar.
+   */
+  #verify(gen: number, ticket: PutTicket) {
+    this.#verifiable = true;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.#set({ state: 'uploading', error: 'WAITING_CONNECTION' });
+      const onOnline = () => {
+        this.#stopWaiting?.();
+        if (gen === this.#gen) this.#verify(gen, ticket);
+      };
+      window.addEventListener('online', onOnline);
+      this.#stopWaiting = () => { window.removeEventListener('online', onOnline); this.#stopWaiting = null; };
+      return;
+    }
+    this.#set({ state: 'uploading', error: undefined });
+    if (ticket.provider === 'S3') void this.#finishS3(gen, ticket, true);
+    else void this.#finishService(gen, ticket, 0, true);
+  }
+
+  /** El objeto no está en el bucket: fallo real, y `retry()` sube el archivo otra vez en un ítem nuevo. */
+  #notUploaded() {
+    this.#verifiable = false;
+    this.#fail(new Error('UPLOAD_FAILED'));
+  }
+
+  /**
    * «Completar» en el servicio de vídeo. 409 VIDEO_UPLOAD_NOT_VISIBLE (el objeto aún no se ve en el bucket) se reintenta hasta
    * COMPLETE_RETRIES veces cada COMPLETE_RETRY_DELAY_MS; agotados, la tarea pasa igualmente a `processing` (el cron del servicio
    * completa solo y llega el webhook). Los errores finales llegan como 200 con `video.status === 'FAILED'` → PROCESSING_FAILED.
    */
-  async #finishService(gen: number, ticket: VideoServiceVideoUploadTicket, attempt: number) {
+  async #finishService(gen: number, ticket: VideoServiceVideoUploadTicket, attempt: number, verifying = false) {
     let view: MaterialItemDto | null = null;
     try {
       view = await api.post<MaterialItemDto>(`tenant/items/${enc(ticket.itemId)}/video-upload/complete`, this.#durationSeconds !== undefined ? { durationSeconds: this.#durationSeconds } : undefined);
     } catch (e) {
       if (gen !== this.#gen) return;
       if (isApiError(e) && e.code === 'VIDEO_UPLOAD_NOT_VISIBLE') {
-        if (attempt < COMPLETE_RETRIES) {
-          this.#pollTimer = setTimeout(() => { this.#pollTimer = null; if (gen === this.#gen) void this.#finishService(gen, ticket, attempt + 1); }, COMPLETE_RETRY_DELAY_MS);
+        if (attempt < (verifying ? VERIFY_RETRIES : COMPLETE_RETRIES)) {
+          this.#pollTimer = setTimeout(() => { this.#pollTimer = null; if (gen === this.#gen) void this.#finishService(gen, ticket, attempt + 1, verifying); }, COMPLETE_RETRY_DELAY_MS);
           return;
         }
+        if (verifying) { this.#s3 = null; this.#notUploaded(); return; }
       } else {
         this.#s3 = null;
         this.#fail(e);
@@ -334,6 +382,8 @@ class VideoUploadTask implements UploadTask {
     }
     if (gen !== this.#gen) return;
     this.#s3 = null;
+    this.#putDone = true;
+    this.#verifiable = false;
     if (view?.video?.status === 'FAILED') { this.#fail(new Error('PROCESSING_FAILED')); return; }
     this.#s3Ticket = null;                                       // la URL firmada ya no hace falta
     this.#uploaded = true;                                       // el vídeo ya está en el servicio: cancelar solo deja de seguirlo
@@ -344,15 +394,19 @@ class VideoUploadTask implements UploadTask {
   }
 
   /** «Completar»: el backend comprueba el objeto real y deja el vídeo READY. Se puede repetir sin volver a subir el archivo. */
-  async #finishS3(gen: number, ticket: S3VideoUploadTicket) {
+  async #finishS3(gen: number, ticket: S3VideoUploadTicket, verifying = false) {
     try {
       await api.post<unknown>(`tenant/items/${enc(ticket.itemId)}/video-upload/complete`, this.#durationSeconds !== undefined ? { durationSeconds: this.#durationSeconds } : undefined);
       if (gen !== this.#gen) return;
       this.#s3 = null;
+      this.#putDone = true;
+      this.#verifiable = false;
       this.#set({ state: 'done', progress: 1 });
     } catch (e) {
       if (gen !== this.#gen) return;
       this.#s3 = null;
+      // Verificando, un 4xx dice que el objeto no está (o no vale): hay que subirlo otra vez. Red o 5xx no aclaran nada.
+      if (verifying && isApiError(e) && e.status >= 400 && e.status < 500) { this.#notUploaded(); return; }
       this.#fail(e);
     }
   }
