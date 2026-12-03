@@ -96,6 +96,17 @@ public interface PlatformSettings {
     void update(UUID actor, Map<String, String> values);
 
     /**
+     * Function: updateBySystem
+     *
+     * Like {@link #update} for a change no administrator made (a background job): no audit entry, since the audit requires a user.
+     *
+     * Parameters:
+     *
+     *    values - Key to new value.
+     */
+    void updateBySystem(Map<String, String> values);
+
+    /**
      * Function: clear
      *
      * Deletes a setting (also a secret), bumps the global version and audits it.

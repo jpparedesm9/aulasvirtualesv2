@@ -35,31 +35,29 @@ public final class VideoServiceSettingsDtos {
      */
     public record VideoServiceView(List<SettingView> fields, boolean configured, boolean playbackReady, boolean webhookReady, String webhookUrl,
                                    String deliveryOrigin, List<String> desiredOrigins, int desiredTotal, boolean desiredOverflow,
-                                   OriginsStatus origins, String corsRuleJson) { }
+                                   OriginsStatus origins, String corsRuleJson, String projectId, String deliveryBaseUrl,
+                                   boolean webhookRegistered) { }
 
-    /** Ausente = sin cambio; en blanco = borrar (no secretos) o conservar (secretos), como el almacenamiento. */
-    public record VideoServiceUpdate(@Size(max = 512) String apiBaseUrl, @Size(max = 512) String deliveryBaseUrl, @Size(max = 64) String projectId,
-                                     @Size(max = 300) String apiKey, @Size(max = 128) String playbackSecret, @Size(max = 300) String webhookSecret,
-                                     @Size(max = 100) String profile, @Size(max = 8) String analysis, @Size(max = 16) String analysisLanguage) {
+    /**
+     * Lo único que se escribe: la clave y, en «Avanzado», URL del gateway, perfil y análisis. Ausente = sin cambio; en blanco = borrar
+     * (no secretos) o conservar (la clave). El proyecto, la entrega y los secretos los entrega el servicio.
+     */
+    public record VideoServiceUpdate(@Size(max = 512) String apiBaseUrl, @Size(max = 300) String apiKey, @Size(max = 100) String profile,
+                                     @Size(max = 8) String analysis, @Size(max = 16) String analysisLanguage) {
 
         public Map<String, String> toValues() {
             Map<String, String> m = new LinkedHashMap<>();
             if (apiBaseUrl != null) m.put(SettingKeys.VIDEO_SERVICE_API_BASE_URL, apiBaseUrl);
-            if (deliveryBaseUrl != null) m.put(SettingKeys.VIDEO_SERVICE_DELIVERY_BASE_URL, deliveryBaseUrl);
-            if (projectId != null) m.put(SettingKeys.VIDEO_SERVICE_PROJECT_ID, projectId);
             if (apiKey != null) m.put(SettingKeys.VIDEO_SERVICE_API_KEY, apiKey);
-            if (playbackSecret != null) m.put(SettingKeys.VIDEO_SERVICE_PLAYBACK_SECRET, playbackSecret);
-            if (webhookSecret != null) m.put(SettingKeys.VIDEO_SERVICE_WEBHOOK_SECRET, webhookSecret);
             if (profile != null) m.put(SettingKeys.VIDEO_SERVICE_PROFILE, profile);
             if (analysis != null) m.put(SettingKeys.VIDEO_SERVICE_ANALYSIS, analysis);
             if (analysisLanguage != null) m.put(SettingKeys.VIDEO_SERVICE_ANALYSIS_LANGUAGE, analysisLanguage);
             return m;
         }
 
-        /** Lo propuesto no vacío sobre lo vigente (para «Probar conexión» antes de guardar). */
+        /** Lo propuesto no vacío sobre lo vigente. */
         public VideoServiceConfig applyTo(VideoServiceConfig current) {
-            return current.withProposed(new VideoServiceConfig(apiBaseUrl, deliveryBaseUrl, projectId, apiKey, playbackSecret, webhookSecret,
-                    profile, analysis, analysisLanguage));
+            return current.withProposed(new VideoServiceConfig(apiBaseUrl, "", "", apiKey, "", "", profile, analysis, analysisLanguage));
         }
     }
 }

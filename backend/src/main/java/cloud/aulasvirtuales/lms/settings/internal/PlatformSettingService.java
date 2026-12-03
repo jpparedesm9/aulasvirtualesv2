@@ -143,7 +143,16 @@ public class PlatformSettingService implements PlatformSettings {
     }
 
     @Override
+    public void updateBySystem(Map<String, String> values) {
+        write(null, values);
+    }
+
+    @Override
     public void update(UUID actor, Map<String, String> values) {
+        write(java.util.Objects.requireNonNull(actor), values);
+    }
+
+    private void write(UUID actor, Map<String, String> values) {
         List<String> changed = new ArrayList<>();
         tx.executeWithoutResult(status -> {
             for (Map.Entry<String, String> e : new TreeMap<>(values).entrySet()) {
@@ -163,7 +172,7 @@ public class PlatformSettingService implements PlatformSettings {
             }
             if (changed.isEmpty()) return;
             bumpVersion();
-            insertAudit(actor, "setting.update", null, "keys=" + String.join(",", changed));
+            if (actor != null) insertAudit(actor, "setting.update", null, "keys=" + String.join(",", changed));
         });
         if (!changed.isEmpty()) invalidate();
     }

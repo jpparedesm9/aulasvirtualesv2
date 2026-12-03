@@ -1,11 +1,14 @@
 package cloud.aulasvirtuales.lms.media.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConnector;
+import com.kiwikoders.video.VideoServiceException;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
@@ -84,13 +87,17 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         return req.contentType(MediaType.APPLICATION_JSON).content(json).exchange();
     }
 
-    String all() { return all(FakeVideoService.PROJECT_ID, FakeVideoService.API_KEY); }
+    String all() { return all(FakeVideoService.API_KEY); }
 
-    String all(String project, String apiKey) {
-        return ("{\"apiBaseUrl\":\"%s\",\"deliveryBaseUrl\":\"%s/delivery\",\"projectId\":\"%s\",\"apiKey\":\"%s\","
-                + "\"playbackSecret\":\"%s\",\"webhookSecret\":\"%s\"}")
-                .formatted(fake.baseUrl(), fake.baseUrl(), project, apiKey, FakeVideoService.PLAYBACK_SECRET, FakeVideoService.WEBHOOK_SECRET);
+    String all(String apiKey) {
+        return "{\"apiBaseUrl\":\"%s\",\"apiKey\":\"%s\"}".formatted(fake.baseUrl(), apiKey);
     }
+
+    MvcTestResult disconnect() {
+        return mvc.delete().uri(BASE + "/connection").header("Host", HOST).header("Authorization", "Bearer " + root).exchange();
+    }
+
+    String stored(String key) { return settings.fresh().values().get("media.videoservice." + key); }
 
     void insertVideoServiceVideo(TestFixtures.ProvisionedTenant t) {
         withVideo = t;
@@ -116,7 +123,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         var r = get();
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
         assertThat(r).bodyJson().extractingPath("$.webhookUrl").isEqualTo("https://api.aulasvirtuales.cloud/api/webhooks/video-service");
-        assertThat(r).bodyJson().extractingPath("$.fields.length()").isEqualTo(9);
+        assertThat(r).bodyJson().extractingPath("$.fields.length()").isEqualTo(11);
     }
 
     @Test
@@ -132,47 +139,121 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         String body = g.getResponse().getContentAsString();
         assertThat(body).doesNotContain(FakeVideoService.API_KEY).doesNotContain(FakeVideoService.PLAYBACK_SECRET)
                 .doesNotContain(FakeVideoService.WEBHOOK_SECRET);
-        assertThat(send("PUT", BASE, "{\"projectId\":\"abc\"}")).hasStatus(422);
         assertThat(send("PUT", BASE, "{\"apiBaseUrl\":\"http://evil.example\"}")).hasStatus(422);
         assertThat(send("PUT", BASE, "{\"analysis\":\"maybe\"}")).hasStatus(422);
     }
 
     @Test
-    void partialUpdatesKeepSecretsAndBlankNonSecretsAreCleared() {
-        send("PUT", BASE, all());
-        var kept = send("PUT", BASE, "{\"apiKey\":\"\"}");
-        assertThat(kept).hasStatusOk().bodyJson().extractingPath("$.fields[?(@.key=='media.videoservice.api_key')].last4").isEqualTo(List.of("AAAA"));
-        assertThat(send("PUT", BASE, "{\"projectId\":\"\"}")).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+    void savingOnlyTheKeyStoresEverythingTheServiceGives() {
+        var r = send("PUT", BASE, all());
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.projectId").isEqualTo(FakeVideoService.PROJECT_ID);
+        assertThat(r).bodyJson().extractingPath("$.deliveryBaseUrl").isEqualTo(fake.baseUrl() + "/delivery");
+        assertThat(r).bodyJson().extractingPath("$.webhookRegistered").isEqualTo(true);
+        assertThat(stored("playback_secret")).isEqualTo(FakeVideoService.PLAYBACK_SECRET);
+        assertThat(stored("webhook_secret")).isEqualTo(FakeVideoService.WEBHOOK_SECRET);
+        assertThat(stored("secrets_version")).isEqualTo("a".repeat(64));
+        assertThat(fake.webhookUrl()).isEqualTo("https://api.aulasvirtuales.cloud/api/webhooks/video-service");
     }
 
     @Test
-    void changingTheProjectWhileVideoServiceVideosExistIsRejected() {
+    void aFailingConnectionSavesNothing() {
+        fake.failWith("POST", "/v1/integration/connect", 500, "INTERNAL");
+        assertThat(send("PUT", BASE, all())).hasStatus(422);
+        assertThat(get()).bodyJson().extractingPath("$.configured").isEqualTo(false);
+        assertThat(stored("api_key")).isNull();
+    }
+
+    @Test
+    void aGatewayWithoutTheRouteSavesNothing() {
+        fake.failWith("GET", "/v1/integration", 404, "NOT_FOUND");
+        assertThat(send("PUT", BASE, all())).hasStatus(422);
+        assertThat(stored("api_key")).isNull();
+    }
+
+    @Test
+    void aRejectedWebhookUrlStillConnects() {
+        fake.rejectWebhookUrl();
+        var r = send("PUT", BASE, all());
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.webhookRegistered").isEqualTo(false);
+    }
+
+    @Test
+    void advancedOptionsAreSavedWithTheGatewayDown() {
+        assertThat(send("PUT", BASE, all())).hasStatusOk();
+        fake.failWith("GET", "/v1/integration", 503, "UNAVAILABLE");
+        assertThat(send("PUT", BASE, "{\"analysis\":\"off\",\"apiKey\":\"\"}")).hasStatusOk();
+        assertThat(stored("analysis")).isEqualTo("off");
+        assertThat(stored("api_key")).isEqualTo(FakeVideoService.API_KEY);
+    }
+
+    @Test
+    void aTypedProjectIdChangesNothing() {
+        assertThat(send("PUT", BASE, all())).hasStatusOk();
+        send("PUT", BASE, "{\"projectId\":\"" + OTHER_PROJECT + "\"}");
+        assertThat(stored("project_id")).isEqualTo(FakeVideoService.PROJECT_ID);
+    }
+
+    @Test
+    void aKeyOfAnotherProjectIsRejectedWhileVideosExist() {
         assertThat(send("PUT", BASE, all())).hasStatusOk();
         insertVideoServiceVideo(fixtures.provision("vsprj"));
-        var other = send("PUT", BASE, "{\"projectId\":\"" + OTHER_PROJECT + "\"}");
-        assertThat(other).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
-        assertThat(other).bodyJson().extractingPath("$.detail").asString().contains("proyecto").contains("vídeos");
-        assertThat(get()).bodyJson().extractingPath("$.fields[?(@.key=='media.videoservice.project_id')].value")
-                .isEqualTo(List.of(FakeVideoService.PROJECT_ID));
-        // dejarlo en blanco tampoco: el proyecto original no se podría restaurar
-        assertThat(send("PUT", BASE, "{\"projectId\":\"\"}")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
-        assertThat(get()).bodyJson().extractingPath("$.fields[?(@.key=='media.videoservice.project_id')].value")
-                .isEqualTo(List.of(FakeVideoService.PROJECT_ID));
-        // la misma sí; y cambiar la clave API no bloquea
-        assertThat(send("PUT", BASE, "{\"projectId\":\"" + FakeVideoService.PROJECT_ID + "\"}")).hasStatusOk();
-        assertThat(send("PUT", BASE, "{\"apiKey\":\"vp_otra_clave_distinta_BBBBBBBBBBBB\"}")).hasStatusOk();
+        // otra forma de la misma URL obliga a reconectar sin cambiar de clave
+        String reconnect = "{\"apiBaseUrl\":\"" + fake.baseUrl() + "/\"}";
+        assertThat(send("PUT", BASE, reconnect)).hasStatusOk();   // mismo proyecto: permitido
+        fake.setProjectId(OTHER_PROJECT);
+        long connects = fake.count("POST", "/v1/integration/connect");
+        var other = send("PUT", BASE, "{\"apiBaseUrl\":\"" + fake.baseUrl() + "\"}");
+        assertThat(other).hasStatus(422).bodyJson().extractingPath("$.detail").asString().contains("proyecto").contains("vídeos");
+        assertThat(fake.count("POST", "/v1/integration/connect")).isEqualTo(connects);
+        assertThat(stored("project_id")).isEqualTo(FakeVideoService.PROJECT_ID);
+        assertThat(disconnect()).hasStatus(422);
+        assertThat(stored("api_key")).isEqualTo(FakeVideoService.API_KEY);
     }
 
     @Test
-    void blankingTheProjectWithoutVideosIsAllowed() {
+    void disconnectingWithoutVideosLeavesTheServiceUnconfigured() {
         assertThat(send("PUT", BASE, all())).hasStatusOk();
-        assertThat(send("PUT", BASE, "{\"projectId\":\"\"}")).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+        assertThat(disconnect()).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+        assertThat(stored("api_key")).isNull();
+        assertThat(stored("playback_secret")).isNull();
+    }
+
+    @Autowired VideoServiceConnector connector;
+
+    @Test
+    void refreshPicksUpARotatedSecretWithoutTouchingTheWebhookUrl() {
+        assertThat(send("PUT", BASE, all())).hasStatusOk();
+        long connects = fake.count("POST", "/v1/integration/connect");
+        connector.refresh();
+        assertThat(fake.count("POST", "/v1/integration/connect")).isEqualTo(connects);
+        String rotated = "f".repeat(64);
+        fake.rotatePlayback(rotated);
+        connector.refresh();
+        assertThat(stored("playback_secret")).isEqualTo(rotated);
+        assertThat(stored("secrets_version")).isEqualTo("b".repeat(64));
+        assertThat(fake.requests().getLast().body()).isEqualTo("{}");
     }
 
     @Test
-    void changingTheProjectWithoutVideosIsAllowed() {
+    void refreshStoresTheVersionOfAnExistingInstallation() {
+        VideoServiceTestSettings.configure(settings, rootId, fake.baseUrl());
+        connector.refresh();
+        assertThat(stored("secrets_version")).isEqualTo("a".repeat(64));
+        assertThat(stored("playback_secret")).isEqualTo(FakeVideoService.PLAYBACK_SECRET);
+    }
+
+    @Test
+    void refreshNeverChangesTheProjectAndSurvivesAnOutage() {
         assertThat(send("PUT", BASE, all())).hasStatusOk();
-        assertThat(send("PUT", BASE, "{\"projectId\":\"" + OTHER_PROJECT + "\"}")).hasStatusOk();
+        fake.rotatePlayback("f".repeat(64));
+        fake.setProjectId(OTHER_PROJECT);
+        connector.refresh();
+        assertThat(stored("playback_secret")).isEqualTo(FakeVideoService.PLAYBACK_SECRET);
+        fake.setProjectId(FakeVideoService.PROJECT_ID);
+        fake.failWith("GET", "/v1/integration", 503, "UNAVAILABLE");
+        assertThatThrownBy(connector::refresh).isInstanceOf(VideoServiceException.class);
+        assertThat(stored("playback_secret")).isEqualTo(FakeVideoService.PLAYBACK_SECRET);
     }
 
     @Test
@@ -180,7 +261,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         var ok = send("POST", BASE + "/test", all());
         assertThat(ok).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
         assertThat(ok).bodyJson().extractingPath("$.step").isEqualTo("delivery");
-        assertThat(fake.count("GET", "/v1/allowed-origins")).isEqualTo(1);
+        assertThat(fake.count("GET", "/v1/integration")).isEqualTo(1);
         assertThat(fake.count("HEAD", "/delivery/assets/player.js")).isEqualTo(1);
         assertThat(fake.count("GET", "/v1/storage-profiles")).isZero();   // sin perfil configurado no se consulta
         assertThat(settings.recentAudit(10)).anyMatch(e -> "videoservice.test".equals(e.action()) && e.detail().contains("ok=true"));
@@ -188,7 +269,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
 
     @Test
     void testConnectionReportsTheFailingStepWithoutLeakingSecrets() throws Exception {
-        fake.failWith("GET", "/v1/allowed-origins", 401, "UNAUTHORIZED");
+        fake.failWith("GET", "/v1/integration", 401, "UNAUTHORIZED");
         var bad = send("POST", BASE + "/test", all());
         assertThat(bad).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(false);
         assertThat(bad).bodyJson().extractingPath("$.step").isEqualTo("auth");
@@ -234,7 +315,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
 
     @Test
     void testConnectionRejectsInvalidValues() {
-        assertThat(send("POST", BASE + "/test", "{\"projectId\":\"abc\"}")).hasStatus(422);
+        assertThat(send("POST", BASE + "/test", "{\"analysis\":\"maybe\"}")).hasStatus(422);
     }
 
     @Test
@@ -283,8 +364,8 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         assertThat(r).bodyJson().extractingPath("$.origins.syncedAt").isNotNull();
         assertThat(r).bodyJson().extractingPath("$.corsRuleJson").asString().contains("\"https://aulasvirtuales.cloud\"")
                 .contains("\"" + WILDCARD + "\"").contains("\"AllowedMethods\":[\"PUT\",\"GET\",\"HEAD\"]");
-        // un PUT que deja el servicio sin configurar no sincroniza
-        assertThat(send("PUT", BASE, "{\"projectId\":\"\"}")).hasStatusOk();
+        // desconectar no sincroniza
+        assertThat(disconnect()).hasStatusOk();
         assertThat(fake.count("GET", "/v1/allowed-origins")).isEqualTo(1);
     }
 

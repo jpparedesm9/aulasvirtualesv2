@@ -94,6 +94,8 @@ final class SettingRegistry {
             def(SettingKeys.VIDEO_SERVICE_PROFILE, false, v -> VS_PROFILE.matcher(v).matches() ? null : "nombre de perfil no válido (1 a 100 caracteres sin control)"),
             def(SettingKeys.VIDEO_SERVICE_ANALYSIS, false, v -> v.equals("on") || v.equals("off") ? null : "valor no válido (on u off)"),
             def(SettingKeys.VIDEO_SERVICE_ANALYSIS_LANGUAGE, false, v -> VS_ANALYSIS_LANGUAGE.matcher(v).matches() ? null : "idioma no válido (p. ej. es o pt-BR)"),
+            def(SettingKeys.VIDEO_SERVICE_SECRETS_VERSION, false, v -> v.matches("[0-9a-f]{64}") ? null : "huella no válida"),
+            def(SettingKeys.VIDEO_SERVICE_REGISTERED_WEBHOOK_URL, false, v -> v.length() <= 4096 ? null : "URL demasiado larga"),
             def(SettingKeys.AI_BEDROCK_REGION, false, v -> AWS_REGION.matcher(v).matches() ? null : "región de AWS no válida (p. ej. us-east-1)"),
             def(SettingKeys.AI_BEDROCK_ACCESS_KEY, true, v -> AWS_KEY.matcher(v).matches() ? null : "access key no válida"),
             def(SettingKeys.AI_BEDROCK_SECRET_KEY, true, v -> AWS_KEY.matcher(v).matches() ? null : "secret key no válida"),

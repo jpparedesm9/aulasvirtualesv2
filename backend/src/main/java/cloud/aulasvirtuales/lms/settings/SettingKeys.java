@@ -50,9 +50,13 @@ public final class SettingKeys {
     public static final String VIDEO_SERVICE_ANALYSIS = "media.videoservice.analysis";                   // on|off; ausente = on
     public static final String VIDEO_SERVICE_ANALYSIS_LANGUAGE = "media.videoservice.analysis_language"; // speech language (optional)
 
+    // Written by the connection itself (never typed): what the stored secrets correspond to and the webhook URL registered.
+    public static final String VIDEO_SERVICE_SECRETS_VERSION = "media.videoservice.secrets_version";
+    public static final String VIDEO_SERVICE_REGISTERED_WEBHOOK_URL = "media.videoservice.registered_webhook_url";
+
     public static final List<String> VIDEO_SERVICE = List.of(VIDEO_SERVICE_API_BASE_URL, VIDEO_SERVICE_DELIVERY_BASE_URL, VIDEO_SERVICE_PROJECT_ID,
             VIDEO_SERVICE_API_KEY, VIDEO_SERVICE_PLAYBACK_SECRET, VIDEO_SERVICE_WEBHOOK_SECRET, VIDEO_SERVICE_PROFILE, VIDEO_SERVICE_ANALYSIS,
-            VIDEO_SERVICE_ANALYSIS_LANGUAGE);
+            VIDEO_SERVICE_ANALYSIS_LANGUAGE, VIDEO_SERVICE_SECRETS_VERSION, VIDEO_SERVICE_REGISTERED_WEBHOOK_URL);
 
     // AI module (spec 2026-10-10 §4): per-provider credentials and queue/cache parameters.
     public static final String AI_BEDROCK_REGION = "ai.bedrock.region";

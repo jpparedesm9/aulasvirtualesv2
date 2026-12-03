@@ -2,13 +2,14 @@ package cloud.aulasvirtuales.lms.media.internal.videoservice;
 
 import com.kiwikoders.video.VideoServiceClient;
 import com.kiwikoders.video.VideoServiceException;
+import com.kiwikoders.video.model.Integration;
 import com.kiwikoders.video.model.StorageProfile;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
 
 /**
- * «Probar conexión» (spec §3.1): {@code auth} = {@code GET /v1/allowed-origins}, {@code profile} (solo si hay perfil) = que exista en
+ * «Probar conexión» (spec §3.1): {@code auth} = {@code GET /v1/integration}, {@code profile} (solo si hay perfil) = que exista en
  * {@code GET /v1/storage-profiles}, {@code delivery} = {@code HEAD <entrega>/assets/player.js} con 200. Sin guardar nada; los mensajes
  * nunca llevan la clave ni las URLs.
  */
@@ -19,17 +20,21 @@ public class VideoServiceConnectionTester {
 
     private final VideoServiceClients clients;
     private final VideoServiceTransport transport;
+    private final VideoServiceProperties props;
 
-    public VideoServiceConnectionTester(VideoServiceClients clients, VideoServiceTransport transport) {
+    public VideoServiceConnectionTester(VideoServiceClients clients, VideoServiceTransport transport, VideoServiceProperties props) {
         this.clients = clients;
         this.transport = transport;
+        this.props = props;
     }
 
-    public TestResult test(VideoServiceConfig c) {
+    public TestResult test(VideoServiceConfig proposed) {
         long t0 = System.nanoTime();
-        if (!c.isConfigured()) return new TestResult(false, "config", "Faltan la URL del gateway o de la entrega, el proyecto, la clave API o el secreto de reproducción", 0);
+        if (proposed.apiKey().isEmpty()) return new TestResult(false, "config", "Falta la clave API del servicio de vídeo", 0);
+        VideoServiceConfig c = VideoServiceConnector.withBaseUrl(proposed);
+        Integration view;
         try {
-            clients.call(c, VideoServiceClient::getAllowedOrigins);
+            view = clients.call(c, client -> client.getIntegration());
         } catch (VideoServiceException e) {
             return new TestResult(false, "auth", describe(e), ms(t0));
         }
@@ -44,12 +49,19 @@ public class VideoServiceConnectionTester {
             }
         }
         try {
-            int status = transport.headStatus(c.deliveryBaseUrl().replaceAll("/+$", "") + "/assets/player.js");
+            int status = transport.headStatus(view.deliveryBaseUrl().replaceAll("/+$", "") + "/assets/player.js");
             if (status != 200) return new TestResult(false, "delivery", "La entrega respondió HTTP " + status + " al pedir el reproductor", ms(t0));
         } catch (VideoServiceException e) {
             return new TestResult(false, "delivery", describe(e), ms(t0));
         }
-        return new TestResult(true, "delivery", "Conexión correcta: API, perfil y entrega responden", ms(t0));
+        StringBuilder message = new StringBuilder("Conexión correcta: API, perfil y entrega responden");
+        if (!c.projectId().isEmpty() && !c.projectId().equals(view.projectId())) {
+            message.append(". Aviso: la clave es de un proyecto distinto del conectado");
+        }
+        if (view.webhook().url() != null && !view.webhook().url().equals(props.webhookUrl())) {
+            message.append(". Aviso: los webhooks del proyecto van a otra instalación");
+        }
+        return new TestResult(true, "delivery", message.toString(), ms(t0));
     }
 
     /**

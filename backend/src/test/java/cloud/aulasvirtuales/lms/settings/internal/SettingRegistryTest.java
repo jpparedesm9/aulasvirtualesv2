@@ -114,7 +114,8 @@ class SettingRegistryTest {
         assertThat(SettingKeys.VIDEO_SERVICE).containsExactly(SettingKeys.VIDEO_SERVICE_API_BASE_URL, SettingKeys.VIDEO_SERVICE_DELIVERY_BASE_URL,
                 SettingKeys.VIDEO_SERVICE_PROJECT_ID, SettingKeys.VIDEO_SERVICE_API_KEY, SettingKeys.VIDEO_SERVICE_PLAYBACK_SECRET,
                 SettingKeys.VIDEO_SERVICE_WEBHOOK_SECRET, SettingKeys.VIDEO_SERVICE_PROFILE, SettingKeys.VIDEO_SERVICE_ANALYSIS,
-                SettingKeys.VIDEO_SERVICE_ANALYSIS_LANGUAGE);
+                SettingKeys.VIDEO_SERVICE_ANALYSIS_LANGUAGE, SettingKeys.VIDEO_SERVICE_SECRETS_VERSION,
+                SettingKeys.VIDEO_SERVICE_REGISTERED_WEBHOOK_URL);
         assertThat(SettingKeys.VIDEO_SERVICE_API_KEY).isEqualTo("media.videoservice.api_key");
         for (String k : SettingKeys.VIDEO_SERVICE) {
             boolean secret = k.endsWith(".api_key") || k.endsWith(".playback_secret") || k.endsWith(".webhook_secret");

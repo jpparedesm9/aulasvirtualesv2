@@ -129,6 +129,25 @@ public final class FakeVideoService {
         server.start();
     }
 
+    private volatile String projectId = PROJECT_ID;
+    private volatile String playbackSecret = PLAYBACK_SECRET;
+    private volatile String secretsVersion = "a".repeat(64);
+    private volatile String webhookUrl;
+    private volatile boolean rejectWebhookUrl;
+
+    /** La clave pasa a ser de otro proyecto. */
+    public void setProjectId(String id) { projectId = id; }
+
+    /** Como una rotación en la consola: secreto de reproducción nuevo y huella nueva. */
+    public void rotatePlayback(String secret) {
+        playbackSecret = secret;
+        secretsVersion = "b".repeat(64);
+    }
+
+    public void rejectWebhookUrl() { rejectWebhookUrl = true; }
+
+    public String webhookUrl() { return webhookUrl; }
+
     public static FakeVideoService get() { return INSTANCE; }
 
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
@@ -140,6 +159,11 @@ public final class FakeVideoService {
         requests.clear();
         origins = List.of();
         profiles = List.of("r2-test");
+        projectId = PROJECT_ID;
+        playbackSecret = PLAYBACK_SECRET;
+        secretsVersion = "a".repeat(64);
+        webhookUrl = null;
+        rejectWebhookUrl = false;
         analysisRejection = null;
         analysisRequestRejection = null;
         acceptedStatus = "queued";
@@ -403,6 +427,30 @@ public final class FakeVideoService {
                 videos.remove(v.id);
                 reply(ex, 200, "{\"deleted\":true,\"filesDeleted\":" + (query != null && query.contains("deleteFiles=true")) + "}");
             } else error(ex, 404, "NOT_FOUND", "ruta desconocida");
+            return;
+        }
+        if (path.equals("/v1/integration") && method.equals("GET")) {
+            Map<String, Object> webhook = new java.util.HashMap<>();
+            webhook.put("url", webhookUrl);
+            webhook.put("hasSecret", true);
+            reply(ex, 200, json.writeValueAsString(Map.of("projectId", projectId, "deliveryBaseUrl", baseUrl() + "/delivery",
+                    "webhook", webhook, "playback", Map.of("hasPlaybackSecret", true), "secretsVersion", secretsVersion)));
+            return;
+        }
+        if (path.equals("/v1/integration/connect") && method.equals("POST")) {
+            JsonNode n = json.readTree(body);
+            if (n.has("webhookUrl")) {
+                if (rejectWebhookUrl) {
+                    error(ex, 400, "VALIDATION_ERROR", "url no válida");
+                    return;
+                }
+                webhookUrl = n.path("webhookUrl").asString("");
+            }
+            Map<String, Object> webhook = new java.util.HashMap<>();
+            webhook.put("url", webhookUrl);
+            webhook.put("secret", WEBHOOK_SECRET);
+            reply(ex, 200, json.writeValueAsString(Map.of("projectId", projectId, "deliveryBaseUrl", baseUrl() + "/delivery",
+                    "webhook", webhook, "playback", Map.of("secret", playbackSecret), "secretsVersion", secretsVersion)));
             return;
         }
         if (path.equals("/v1/allowed-origins")) {
