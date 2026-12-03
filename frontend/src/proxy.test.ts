@@ -227,6 +227,21 @@ describe('proxy', () => {
     }
   });
 
+  it('adds VIDEO_UPLOAD_ORIGINS (strict https) only to connect-src: the browser PUT to the video bucket, never img, frame, media or script', async () => {
+    try {
+      process.env.VIDEO_UPLOAD_ORIGINS = 'https://s3.bhs.example.test, http://inseguro.example https://b.example.test/ruta;basura';
+      const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
+      const directive = (name: string) => csp.split('; ').find((d) => d.startsWith(`${name} `)) ?? '';
+      expect(directive('connect-src')).toContain('https://s3.bhs.example.test');
+      expect(directive('connect-src')).toContain('https://b.example.test');
+      for (const name of ['img-src', 'frame-src', 'media-src', 'script-src']) expect(directive(name)).not.toContain('s3.bhs.example.test');
+      expect(csp).not.toContain('inseguro');
+      expect(csp).not.toContain('basura');
+    } finally {
+      delete process.env.VIDEO_UPLOAD_ORIGINS;
+    }
+  });
+
   it('frameSrcIncludesTheScormContentOrigin', async () => {
     const cookie = `av_at=${jwt(future())}; av_kind=USER`;
     const directive = (csp: string, name: string) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
