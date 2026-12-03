@@ -31,8 +31,7 @@ test.beforeAll(async () => {
   service = await startFakeVideoServiceApi();
   // http solo vale en loopback (el validador lo admite); la entrega es https y el spec la sirve con page.route. Sin análisis.
   const view = await platform<{ configured: boolean; deliveryOrigin: string }>('PUT', '/api/platform/settings/video-service', {
-    apiBaseUrl: service.url, deliveryBaseUrl: VIDEO_SERVICE.deliveryOrigin, projectId: VIDEO_SERVICE.projectId, apiKey: VIDEO_SERVICE.apiKey,
-    playbackSecret: VIDEO_SERVICE.playbackSecret, webhookSecret: VIDEO_SERVICE.webhookSecret, analysis: 'off',
+    apiBaseUrl: service.url, apiKey: VIDEO_SERVICE.apiKey, analysis: 'off',
   });
   expect(view.configured).toBe(true);
   expect(view.deliveryOrigin).toBe(VIDEO_SERVICE.deliveryOrigin);
@@ -42,7 +41,7 @@ test.afterAll(async () => {
   try {
     // Sin URLs el servicio queda «sin configurar» y el destino por defecto vuelve a S3 para los demás specs. Los secretos en blanco se
     // conservan (así es la API) y el project_id no se puede vaciar con vídeos VIDEO_SERVICE creados: se deja (es una constante de prueba).
-    const view = await platform<{ configured: boolean }>('PUT', '/api/platform/settings/video-service', { apiBaseUrl: '', deliveryBaseUrl: '', analysis: '' });
+    const view = await platform<{ configured: boolean }>('PUT', '/api/platform/settings/video-service', { apiBaseUrl: '', analysis: '' });
     expect(view.configured).toBe(false);
   } finally {
     await service?.close();

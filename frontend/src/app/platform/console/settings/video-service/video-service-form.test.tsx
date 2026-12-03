@@ -12,6 +12,7 @@ const initial: VideoServiceSettings = {
   desiredOrigins: ['https://*.aulasvirtuales.cloud', 'https://aulas.acme.edu'], desiredTotal: 2, desiredOverflow: false,
   origins: { known: true, count: 2, max: 50, overflow: false, failed: false, syncedAt: '2026-10-27T10:00:00Z' },
   corsRuleJson: '[{"AllowedMethods":["PUT"]}]',
+  projectId: 'prj_01HZX0000000000000000000AA', deliveryBaseUrl: 'https://video.kiwikoders.com', webhookRegistered: false,
   fields: [
     { key: 'media.videoservice.api_base_url', secret: false, set: true, value: 'https://video-api.kiwikoders.com', last4: null },
     { key: 'media.videoservice.delivery_base_url', secret: false, set: true, value: 'https://video.kiwikoders.com', last4: null },
@@ -24,33 +25,43 @@ const initial: VideoServiceSettings = {
     { key: 'media.videoservice.analysis_language', secret: false, set: false, value: null, last4: null },
   ],
 };
-const SECRETS = [/^Clave API/, /^Secreto de reproducción/, /^Secreto de webhooks/];
+const unconfigured: VideoServiceSettings = {
+  ...initial, configured: false, playbackReady: false, projectId: '', deliveryBaseUrl: '', deliveryOrigin: '',
+  fields: initial.fields.map((f) => ({ ...f, set: false, value: null, last4: null })),
+  origins: { ...initial.origins, known: false, syncedAt: null },
+};
 
 describe('VideoServiceForm', () => {
   beforeEach(() => { vi.restoreAllMocks(); refresh.mockClear(); });
 
-  it('masks saved secrets with the last four characters and never renders their value', async () => {
+  it('asks only for the API key, masked, and never renders a saved value', async () => {
     const leaky: VideoServiceSettings = { ...initial, fields: initial.fields.map((f) => (f.key.endsWith('api_key') ? { ...f, value: 'leaked-secret-value' } : f)) };
     const { container } = render(<VideoServiceForm initial={leaky} />);
-    for (const name of SECRETS) {
-      const input = screen.getByLabelText(name);
-      expect(input).toHaveAttribute('type', 'password');
-      expect(input).toHaveAttribute('autocomplete', 'new-password');
-      expect(input).toHaveValue('');
-    }
-    expect(screen.getByLabelText(/^Clave API/)).toHaveAttribute('placeholder', '••••0000');
-    expect(screen.getByLabelText(/^Secreto de reproducción/)).toHaveAttribute('placeholder', '••••1111');
-    expect(screen.getByLabelText(/^Secreto de webhooks/)).toHaveAttribute('placeholder', '');
+    const key = screen.getByLabelText(/^Clave API/);
+    expect(key).toHaveAttribute('type', 'password');
+    expect(key).toHaveAttribute('autocomplete', 'new-password');
+    expect(key).toHaveValue('');
+    expect(key).toHaveAttribute('placeholder', '••••0000');
+    for (const gone of [/Id del proyecto/, /URL de entrega/, /Secreto de reproducción/, /Secreto de webhooks/]) expect(screen.queryByLabelText(gone)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Avanzado' })).toHaveAttribute('aria-expanded', 'false');
     expect(container.innerHTML).not.toContain('leaked-secret-value');
-    expect(screen.getByLabelText(/^Id del proyecto/)).toHaveValue('prj_01HZX0000000000000000000AA');
     await expectNoA11yViolations(container);
+  });
+
+  it('offers to connect when there is no connection, with the public gateway as the default URL', () => {
+    render(<VideoServiceForm initial={unconfigured} />);
+    expect(screen.getByRole('button', { name: 'Conectar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Desconectar' })).toBeNull();
+    expect(screen.getByLabelText(/^URL del servicio/)).toHaveValue('https://video-api.kiwikoders.com');
   });
 
   it('shows status, webhook URL, desired origins, CORS rule, the analysis cost and the custom domain delay', () => {
     render(<VideoServiceForm initial={initial} />);
     const status = screen.getByRole('list', { name: 'Estado' });
     expect(status).toHaveTextContent('Servicio configurado');
-    expect(status).toHaveTextContent(/Falta el secreto de webhooks/);
+    expect(status).toHaveTextContent('prj_01HZX0000000000000000000AA');
+    expect(status).toHaveTextContent('https://video.kiwikoders.com');
+    expect(status).toHaveTextContent(/Webhook sin registrar/);
     expect(status).toHaveTextContent(/Orígenes sincronizados: 2 de 50/);
     expect(screen.getByRole('group', { name: 'URL del webhook' })).toHaveTextContent('https://api.aulasvirtuales.cloud/api/webhooks/video-service');
     expect(screen.getByRole('group', { name: 'Orígenes que se registrarán' })).toHaveTextContent('https://*.aulasvirtuales.cloud, https://aulas.acme.edu');
@@ -77,24 +88,21 @@ describe('VideoServiceForm', () => {
     expect(screen.getByRole('list', { name: 'Estado' })).toHaveTextContent('Orígenes aún sin sincronizar');
   });
 
-  it('saves the plain fields and omits secrets that were not typed', async () => {
+  it('saves only the five editable fields and omits the key when not typed', async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => { bodies.push(JSON.parse(String(init?.body))); return Response.json(initial); });
     render(<VideoServiceForm initial={initial} />);
-    await userEvent.type(screen.getByLabelText(/^Secreto de webhooks/), 'w'.repeat(32));
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({
-      apiBaseUrl: 'https://video-api.kiwikoders.com', deliveryBaseUrl: 'https://video.kiwikoders.com', projectId: 'prj_01HZX0000000000000000000AA',
-      profile: '', analysis: '', analysisLanguage: '', webhookSecret: 'w'.repeat(32),
-    });
-    expect(bodies[0]).not.toHaveProperty('apiKey');
-    expect(bodies[0]).not.toHaveProperty('playbackSecret');
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
-    expect(screen.getByLabelText(/^Secreto de webhooks/)).toHaveValue('');
+    expect(bodies[0]).toEqual({ apiBaseUrl: 'https://video-api.kiwikoders.com', profile: '', analysis: '', analysisLanguage: '' });
+    await userEvent.type(screen.getByLabelText(/^Clave API/), 'vp_otra-clave-1234567890');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ apiKey: 'vp_otra-clave-1234567890' });
+    await waitFor(() => expect(screen.getByLabelText(/^Clave API/)).toHaveValue(''));
   });
 
-  it('shows the backend message when the project id is in use', async () => {
+  it('shows the backend message when the project is in use', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(
       { status: 422, code: 'error.media.project-in-use', detail: 'No se puede cambiar el proyecto mientras haya vídeos en el servicio' },
       { status: 422, headers: { 'content-type': 'application/problem+json' } }));
@@ -102,6 +110,20 @@ describe('VideoServiceForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText(/No se puede cambiar el proyecto mientras haya vídeos/)).toBeInTheDocument();
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('disconnects after confirming, and shows why it could not', async () => {
+    const calls: { url: string; method?: string }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (u, init) => {
+      calls.push({ url: String(u), method: init?.method });
+      return Response.json({ status: 422, code: 'VALIDATION', detail: 'Hay vídeos en el servicio' }, { status: 422, headers: { 'content-type': 'application/problem+json' } });
+    });
+    render(<VideoServiceForm initial={initial} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Desconectar' }));
+    expect(calls).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Sí, desconectar' }));
+    expect(await screen.findByText(/Hay vídeos en el servicio/)).toBeInTheDocument();
+    expect(calls).toEqual([{ url: '/bff/platform/settings/video-service/connection', method: 'DELETE' }]);
   });
 
   it('tests the connection with the proposed values and shows the step on failure', async () => {
@@ -124,7 +146,7 @@ describe('VideoServiceForm', () => {
     render(<VideoServiceForm initial={initial} />);
     await userEvent.click(screen.getByRole('button', { name: 'Probar conexión' }));
     expect(await screen.findByText(/Conexión correcta \(120 ms\): Entrega accesible/)).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText(/^Id del proyecto/), '9');
+    await userEvent.type(screen.getByLabelText(/^Clave API/), '9');
     await waitFor(() => expect(screen.queryByText(/Conexión correcta/)).not.toBeInTheDocument());
   });
 

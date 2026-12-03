@@ -196,7 +196,8 @@ export interface SsoTestResult { ok: boolean; detail: string }
 export interface OriginsStatus { known: boolean; count: number; max: number; overflow: boolean; failed: boolean; syncedAt: string | null }
 export interface VideoServiceSettings {
   fields: SettingView[]; configured: boolean; playbackReady: boolean; webhookReady: boolean; webhookUrl: string; deliveryOrigin: string;
-  desiredOrigins: string[]; desiredTotal: number; desiredOverflow: boolean; origins: OriginsStatus; corsRuleJson: string }
+  desiredOrigins: string[]; desiredTotal: number; desiredOverflow: boolean; origins: OriginsStatus; corsRuleJson: string
+  projectId: string; deliveryBaseUrl: string; webhookRegistered: boolean }
 /** `step`: config | auth | profile | delivery. */
 export type VideoServiceTestResult = StorageTestResult
 /** Ajustes de RealtimeKit (GET/PUT /api/platform/settings/realtimekit). `webhookUrl` es null si el backend no conoce su URL pública. */

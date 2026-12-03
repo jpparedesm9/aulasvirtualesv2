@@ -97,6 +97,13 @@ export async function startFakeVideoServiceApi(port = Number(process.env.E2E_VID
     const error = (status: number, code: string) => send(status, { error: { code, message: 'fallo simulado' } });
     const method = req.method ?? 'GET';
     const [path = '', query = ''] = (req.url ?? '').split('?');
+    // Conexión con solo la clave: el servicio entrega el proyecto, la entrega y los secretos.
+    if (path === '/v1/integration' || path === '/v1/integration/connect') {
+      if (req.headers.authorization !== `Bearer ${VIDEO_SERVICE.apiKey}`) return error(401, 'UNAUTHORIZED');
+      const base = { projectId: VIDEO_SERVICE.projectId, deliveryBaseUrl: VIDEO_SERVICE.deliveryOrigin, secretsVersion: 'e'.repeat(64) };
+      if (method === 'GET') return send(200, { ...base, webhook: { url: null, hasSecret: true }, playback: { hasPlaybackSecret: true } });
+      return send(200, { ...base, webhook: { url: null, secret: VIDEO_SERVICE.webhookSecret }, playback: { secret: VIDEO_SERVICE.playbackSecret } });
+    }
 
     const bucket = /^\/bucket\/([^/]+)$/.exec(path);
     if (bucket) {

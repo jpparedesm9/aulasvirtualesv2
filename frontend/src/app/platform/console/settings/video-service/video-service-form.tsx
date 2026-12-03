@@ -3,41 +3,34 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import * as z from 'zod/mini';
-import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, CopyField, Field, Input, Select, useToast } from '@/components/ui';
+import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, CopyField, Field, Input, Select, useToast } from '@/components/ui';
+import { CollapsibleSection } from '@/components/ui/collapsible-section';
 import { useApiForm } from '@/components/forms/use-api-form';
 import { api } from '@/lib/api/client';
 import { isApiError } from '@/lib/api/problem';
 import type { OriginsSyncResult, SettingView, VideoServiceSettings, VideoServiceTestResult } from '@/lib/api/types';
 
+const DEFAULT_API_BASE_URL = 'https://video-api.kiwikoders.com';
+
 const schema = z.object({
-  apiBaseUrl: z.string().check(z.trim(), z.maxLength(512)),
-  deliveryBaseUrl: z.string().check(z.trim(), z.maxLength(512)),
-  projectId: z.string().check(z.trim(), z.maxLength(64)),
   apiKey: z.string().check(z.trim(), z.maxLength(300)),
-  playbackSecret: z.string().check(z.trim(), z.maxLength(128)),
-  webhookSecret: z.string().check(z.trim(), z.maxLength(300)),
+  apiBaseUrl: z.string().check(z.trim(), z.maxLength(512)),
   profile: z.string().check(z.trim(), z.maxLength(100)),
   analysis: z.enum(['default', 'on', 'off']),
   analysisLanguage: z.string().check(z.trim(), z.maxLength(16)),
 });
 type Values = z.output<typeof schema>;
-type SecretName = 'apiKey' | 'playbackSecret' | 'webhookSecret';
 
-/** Los no secretos se envían siempre (en blanco = borrar); los secretos solo si se escribieron (en blanco = conservar). `analysis` por defecto = en blanco (el servicio lo toma como activado). */
+/** La URL del gateway y la clave solo viajan si tienen valor (en blanco = conservar); el resto siempre (en blanco = borrar). `analysis` por defecto = en blanco (el servicio lo toma como activado). El proyecto, la entrega y los secretos los entrega el servicio al conectar. */
 function toBody(v: Values): Record<string, string> {
-  const body: Record<string, string> = {
-    apiBaseUrl: v.apiBaseUrl, deliveryBaseUrl: v.deliveryBaseUrl, projectId: v.projectId, profile: v.profile,
-    analysis: v.analysis === 'default' ? '' : v.analysis, analysisLanguage: v.analysisLanguage,
-  };
+  const body: Record<string, string> = { profile: v.profile, analysis: v.analysis === 'default' ? '' : v.analysis, analysisLanguage: v.analysisLanguage };
+  if (v.apiBaseUrl) body.apiBaseUrl = v.apiBaseUrl;
   if (v.apiKey) body.apiKey = v.apiKey;
-  if (v.playbackSecret) body.playbackSecret = v.playbackSecret;
-  if (v.webhookSecret) body.webhookSecret = v.webhookSecret;
   return body;
 }
 
 const FIELD_OF_KEY: Record<string, keyof Values> = {
-  api_base_url: 'apiBaseUrl', delivery_base_url: 'deliveryBaseUrl', project_id: 'projectId', api_key: 'apiKey',
-  playback_secret: 'playbackSecret', webhook_secret: 'webhookSecret', profile: 'profile', analysis: 'analysis', analysis_language: 'analysisLanguage',
+  api_base_url: 'apiBaseUrl', api_key: 'apiKey', profile: 'profile', analysis: 'analysis', analysis_language: 'analysisLanguage',
 };
 /** El 422 de /test llega como «media.videoservice.api_key: motivo»: se reparte por campo sin mostrar la clave interna. */
 function fieldErrorsOf(e: unknown): Partial<Record<keyof Values, string>> {
@@ -52,9 +45,10 @@ function fieldErrorsOf(e: unknown): Partial<Record<keyof Values, string>> {
 
 const field = (fields: SettingView[], key: string) => fields.find((f) => f.key === `media.videoservice.${key}`);
 
-/** Pantalla «Servicio de vídeo» (spec 2026-10-27 §3.1): ajustes cifrados, prueba de conexión, orígenes permitidos, CORS y webhook. */
+/** Pantalla «Servicio de vídeo»: se conecta con la clave API; prueba de conexión, orígenes permitidos, CORS y webhook. */
 export function VideoServiceForm({ initial }: { initial: VideoServiceSettings }) {
   const t = useTranslations('platformVideoService');
+  const tc = useTranslations('common');
   const te = useTranslations('errors');
   const format = useFormatter();
   const { toast } = useToast();
@@ -64,19 +58,20 @@ export function VideoServiceForm({ initial }: { initial: VideoServiceSettings })
   const [sync, setSync] = useState<OriginsSyncResult | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
 
   const initialAnalysis = field(initial.fields, 'analysis')?.value;
   const { form, onSubmit, formError, pending } = useApiForm({
     schema, fallbackError: te('network'),
     defaultValues: {
-      apiBaseUrl: field(initial.fields, 'api_base_url')?.value ?? '', deliveryBaseUrl: field(initial.fields, 'delivery_base_url')?.value ?? '',
-      projectId: field(initial.fields, 'project_id')?.value ?? '', apiKey: '', playbackSecret: '', webhookSecret: '',
+      apiBaseUrl: field(initial.fields, 'api_base_url')?.value ?? DEFAULT_API_BASE_URL, apiKey: '',
       profile: field(initial.fields, 'profile')?.value ?? '', analysis: initialAnalysis === 'on' || initialAnalysis === 'off' ? initialAnalysis : 'default',
       analysisLanguage: field(initial.fields, 'analysis_language')?.value ?? '',
     },
     mutate: (v) => api.put<VideoServiceSettings>('platform/settings/video-service', toBody(v)),
     onSuccess: () => {
-      form.resetField('apiKey'); form.resetField('playbackSecret'); form.resetField('webhookSecret');
+      form.resetField('apiKey');
       toast({ title: t('saved'), tone: 'success' });
       setResult(null);
       router.refresh();
@@ -117,19 +112,20 @@ export function VideoServiceForm({ initial }: { initial: VideoServiceSettings })
     }
   };
 
-  const secret = (name: SecretName, key: string) => {
-    const f = field(initial.fields, key);
-    return (
-      <Field htmlFor={name} label={t(name)} help={f?.set ? t('secretKeep') : t('secretMissing')} error={errors[name]?.message}>
-        <Input id={name} type="password" autoComplete="new-password" placeholder={f?.set ? `••••${f.last4 ?? ''}` : ''} {...register(name)} />
-      </Field>
-    );
-  };
-  const text = (name: Exclude<keyof Values, SecretName | 'analysis'>, help?: boolean) => (
-    <Field htmlFor={name} label={t(name)} help={help ? t(`${name}Help`) : undefined} error={errors[name]?.message}>
+  const apiKey = field(initial.fields, 'api_key');
+  const text = (name: 'apiBaseUrl' | 'profile' | 'analysisLanguage') => (
+    <Field htmlFor={name} label={t(name)} help={t(`${name}Help`)} error={errors[name]?.message}>
       <Input id={name} autoComplete="off" {...register(name)} />
     </Field>
   );
+  const disconnect = async () => {
+    setDisconnectError(null);
+    await api.delete<VideoServiceSettings>('platform/settings/video-service/connection');
+    setConfirming(false);
+    toast({ title: t('disconnected'), tone: 'success' });
+    setResult(null);
+    router.refresh();
+  };
 
   const { origins } = initial;
   const originsLine = origins.known
@@ -152,8 +148,9 @@ export function VideoServiceForm({ initial }: { initial: VideoServiceSettings })
           <ul aria-labelledby="vs-status-title" className="grid gap-3 text-sm">
             {([
               [initial.configured, t(initial.configured ? 'statusConfigured' : 'statusNotConfigured')],
-              [initial.playbackReady, t(initial.playbackReady ? 'statusPlayback' : 'statusNoPlayback')],
-              [initial.webhookReady, t(initial.webhookReady ? 'statusWebhook' : 'statusNoWebhook')],
+              [Boolean(initial.projectId), initial.projectId ? t('statusProject', { id: initial.projectId }) : t('statusNoProject')],
+              [initial.playbackReady, initial.playbackReady ? t('statusDelivery', { url: initial.deliveryBaseUrl }) : t('statusNoDelivery')],
+              [initial.webhookRegistered, t(initial.webhookRegistered ? 'statusWebhookRegistered' : 'statusWebhookUnregistered')],
               [origins.known && !origins.failed, originsLine],
             ] as const).map(([ok, label], i) => (
               <li key={i} className="flex flex-wrap items-center gap-3">
@@ -168,22 +165,26 @@ export function VideoServiceForm({ initial }: { initial: VideoServiceSettings })
 
       <form onSubmit={onSubmit} noValidate className="grid gap-7">
         {formError ? <Alert tone="danger">{formError}</Alert> : null}
-        {text('apiBaseUrl', true)}
-        {text('deliveryBaseUrl', true)}
-        {text('projectId', true)}
-        {secret('apiKey', 'api_key')}
-        {secret('playbackSecret', 'playback_secret')}
-        {secret('webhookSecret', 'webhook_secret')}
-        {text('profile', true)}
-        <Field htmlFor="analysis" label={t('analysis')} help={t('analysisHelp')} error={errors.analysis?.message}>
-          <Select id="analysis" value={watch('analysis')} onValueChange={(v) => setValue('analysis', v as Values['analysis'], { shouldDirty: true })}
-            options={[{ value: 'default', label: t('analysisDefault') }, { value: 'on', label: t('analysisOn') }, { value: 'off', label: t('analysisOff') }]} />
+        <Field htmlFor="apiKey" label={t('apiKey')} help={apiKey?.set ? t('secretKeep') : t('apiKeyHelp')} error={errors.apiKey?.message}>
+          <Input id="apiKey" type="password" autoComplete="new-password" placeholder={apiKey?.set ? `••••${apiKey.last4 ?? ''}` : ''} {...register('apiKey')} />
         </Field>
-        {text('analysisLanguage', true)}
+        <CollapsibleSection title={t('advanced')} defaultOpen={false}>
+          <div className="grid gap-7">
+            {text('apiBaseUrl')}
+            {text('profile')}
+            <Field htmlFor="analysis" label={t('analysis')} help={t('analysisHelp')} error={errors.analysis?.message}>
+              <Select id="analysis" value={watch('analysis')} onValueChange={(v) => setValue('analysis', v as Values['analysis'], { shouldDirty: true })}
+                options={[{ value: 'default', label: t('analysisDefault') }, { value: 'on', label: t('analysisOn') }, { value: 'off', label: t('analysisOff') }]} />
+            </Field>
+            {text('analysisLanguage')}
+          </div>
+        </CollapsibleSection>
         <div className="flex flex-wrap items-center gap-4">
-          <Button type="submit" loading={pending}>{t('save')}</Button>
+          <Button type="submit" loading={pending}>{t(initial.configured ? 'save' : 'connect')}</Button>
           <Button type="button" variant="secondary" loading={testing} onClick={runTest}>{t('test')}</Button>
+          {initial.configured ? <Button type="button" variant="secondary" onClick={() => setConfirming(true)}>{t('disconnect')}</Button> : null}
         </div>
+        {disconnectError ? <Alert tone="danger">{disconnectError}</Alert> : null}
         <p className="text-sm text-fg-muted">{t('testHelp')}</p>
         {result ? (
           <Alert tone={result.ok ? 'success' : 'danger'}>
@@ -191,6 +192,12 @@ export function VideoServiceForm({ initial }: { initial: VideoServiceSettings })
           </Alert>
         ) : null}
       </form>
+
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent title={t('disconnectTitle')} description={t('disconnectBody')} confirmLabel={t('disconnectConfirm')} cancelLabel={tc('cancel')}
+          tone="danger" onConfirm={disconnect}
+          onError={(e: unknown) => { setConfirming(false); setDisconnectError(e instanceof Error && e.message ? e.message : te('network')); }} />
+      </AlertDialog>
 
       <Card>
         <CardHeader><CardTitle>{t('costTitle')}</CardTitle><CardDescription>{t('costBody')}</CardDescription></CardHeader>
