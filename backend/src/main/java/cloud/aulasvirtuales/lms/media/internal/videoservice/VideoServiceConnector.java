@@ -10,6 +10,7 @@ import com.kiwikoders.video.model.IntegrationConnection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
@@ -41,13 +42,17 @@ public class VideoServiceConnector {
     }
 
     /**
-     * Guarda {@code values} (URL, clave, perfil y análisis). Si cambian la clave o la URL, o no hay conexión, antes conecta; un fallo
-     * no guarda nada. {@code hasVideos}: ya hay vídeos del servicio (impide cambiar de proyecto).
+     * Guarda {@code values} (URL, clave, perfil y análisis). Si se escribió una clave (también la misma: así se vuelve a registrar el
+     * webhook), cambia la URL o no hay conexión, antes conecta; un fallo no guarda nada. Sin clave escrita ni guardada se rechaza. {@code hasVideos}: ya hay vídeos del servicio (impide cambiar de proyecto).
      */
     public void save(UUID actor, Map<String, String> values, VideoServiceConfig proposed, BooleanSupplier hasVideos) {
         VideoServiceConfig current = config.current();
-        boolean changed = !proposed.apiKey().equals(current.apiKey()) || !proposed.apiBaseUrl().equals(current.apiBaseUrl());
-        if (proposed.apiKey().isEmpty() || (!changed && current.isConfigured())) {
+        if (proposed.apiKey().isEmpty()) {
+            throw new DomainException(ErrorCode.VALIDATION).withMessageKey("error.media.video-service-key-required");
+        }
+        String typed = values.get(SettingKeys.VIDEO_SERVICE_API_KEY);
+        boolean changed = (typed != null && !typed.isBlank()) || !proposed.apiBaseUrl().equals(current.apiBaseUrl());
+        if (!changed && current.isConfigured()) {
             settings.update(actor, values);
             return;
         }
@@ -65,7 +70,7 @@ public class VideoServiceConnector {
         settings.update(actor, all);
     }
 
-    /** Recoge los secretos si alguno se rotó en el servicio. Nunca escribe la URL del webhook ni cambia de proyecto. */
+    /** Anota qué webhook tiene el servicio y recoge los secretos si alguno se rotó. Nunca escribe la URL del webhook ni cambia de proyecto. */
     public void refresh() {
         VideoServiceConfig c = config.current();
         if (!c.isConfigured()) return;
@@ -73,6 +78,11 @@ public class VideoServiceConnector {
         if (!c.projectId().equals(view.projectId())) {
             log.warn("La clave API del servicio de vídeo es de otro proyecto: no se actualiza nada");
             return;
+        }
+        // Otra instalación con la misma clave puede haberse llevado el webhook: el aviso de la pantalla debe decir la verdad.
+        String url = Objects.requireNonNullElse(view.webhook().url(), "");
+        if (!url.equals(settings.snapshot().values().getOrDefault(SettingKeys.VIDEO_SERVICE_REGISTERED_WEBHOOK_URL, ""))) {
+            settings.updateBySystem(Map.of(SettingKeys.VIDEO_SERVICE_REGISTERED_WEBHOOK_URL, url));
         }
         String stored = settings.snapshot().values().get(SettingKeys.VIDEO_SERVICE_SECRETS_VERSION);
         if (view.secretsVersion().equals(stored)) return;
@@ -129,8 +139,8 @@ public class VideoServiceConnector {
             return op.run();
         } catch (VideoServiceException e) {
             log.warn("No se pudo conectar con el servicio de vídeo: {}", VideoServiceClients.safeDescription(e));
-            throw new DomainException(ErrorCode.VALIDATION,
-                    SettingKeys.VIDEO_SERVICE_API_KEY + ": " + VideoServiceConnectionTester.describe(e));
+            throw new DomainException(ErrorCode.VALIDATION, VideoServiceConnectionTester.describe(e))
+                    .withMessageKey("error.media.video-service-connect");
         }
     }
 

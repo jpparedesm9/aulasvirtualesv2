@@ -148,6 +148,9 @@ public final class FakeVideoService {
 
     public String webhookUrl() { return webhookUrl; }
 
+    /** Otra instalación con la misma clave registra su URL. */
+    public void setWebhookUrl(String url) { webhookUrl = url; }
+
     public static FakeVideoService get() { return INSTANCE; }
 
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }

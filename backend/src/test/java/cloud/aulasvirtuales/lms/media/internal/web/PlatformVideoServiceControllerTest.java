@@ -158,7 +158,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
     @Test
     void aFailingConnectionSavesNothing() {
         fake.failWith("POST", "/v1/integration/connect", 500, "INTERNAL");
-        assertThat(send("PUT", BASE, all())).hasStatus(422);
+        assertThat(send("PUT", BASE, all())).hasStatus(422).bodyJson().extractingPath("$.detail").asString().contains("HTTP 500");
         assertThat(get()).bodyJson().extractingPath("$.configured").isEqualTo(false);
         assertThat(stored("api_key")).isNull();
     }
@@ -233,6 +233,34 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         assertThat(stored("playback_secret")).isEqualTo(rotated);
         assertThat(stored("secrets_version")).isEqualTo("b".repeat(64));
         assertThat(fake.requests().getLast().body()).isEqualTo("{}");
+    }
+
+    @Test
+    void savingTheSameKeyAgainRegistersTheWebhook() {
+        fake.rejectWebhookUrl();
+        assertThat(send("PUT", BASE, all())).hasStatusOk().bodyJson().extractingPath("$.webhookRegistered").isEqualTo(false);
+        long connects = fake.count("POST", "/v1/integration/connect");
+        send("PUT", BASE, all());
+        assertThat(fake.count("POST", "/v1/integration/connect")).isGreaterThan(connects);
+    }
+
+    @Test
+    void refreshReportsAWebhookTakenByAnotherInstallation() {
+        assertThat(send("PUT", BASE, all())).hasStatusOk().bodyJson().extractingPath("$.webhookRegistered").isEqualTo(true);
+        fake.setWebhookUrl("https://staging.example.com/api/webhooks/video-service");
+        long connects = fake.count("POST", "/v1/integration/connect");
+        connector.refresh();
+        assertThat(get()).bodyJson().extractingPath("$.webhookRegistered").isEqualTo(false);
+        fake.setWebhookUrl("https://api.aulasvirtuales.cloud/api/webhooks/video-service");
+        connector.refresh();
+        assertThat(get()).bodyJson().extractingPath("$.webhookRegistered").isEqualTo(true);
+        assertThat(fake.count("POST", "/v1/integration/connect")).isEqualTo(connects);
+    }
+
+    @Test
+    void connectingWithoutAKeyIsRejected() {
+        var r = send("PUT", BASE, "{\"apiBaseUrl\":\"" + fake.baseUrl() + "\"}");
+        assertThat(r).hasStatus(422).bodyJson().extractingPath("$.detail").asString().contains("clave");
     }
 
     @Test
