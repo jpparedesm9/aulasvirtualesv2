@@ -7,6 +7,12 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v2.21.0 (2026-12-03)
+
+- backend: el servicio de vídeo se conecta con **solo la clave API**; proyecto, entrega, secretos y URL de webhook se obtienen del gateway (`/v1/integration`), los secretos rotados se recogen solos y hay «Desconectar». SDK `com.kiwikoders.video:video-sdk` **0.7.0**. Sin migración ni variables; requiere el gateway con esas rutas.
+- frontend: la pantalla «Servicio de vídeo» pide solo la clave (URL, perfil y análisis en «Avanzado»).
+- frontend: las subidas ya no fallan por tiempo (se verifica con el servidor antes de dar error) y la CSP permite el origen de subida del bucket (`VIDEO_UPLOAD_ORIGINS`).
+
 ## v2.20.0 (2026-12-02)
 
 - backend: el SDK de vídeo pasa a `com.kiwikoders.video:video-sdk` **0.6.0 desde Maven Central** (ADR-0147; sin migración ni variables; sin cambios de código). Se borran `backend/libs-repo` y el `COPY libs-repo` del `Dockerfile`: el build de la imagen descarga el SDK como cualquier otra dependencia.
