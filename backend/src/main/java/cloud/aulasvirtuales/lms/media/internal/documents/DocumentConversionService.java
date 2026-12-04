@@ -169,9 +169,10 @@ class DocumentConversionService implements DocumentConversions {
 
     private static String contentType(String raw, String filename) {
         String type = raw == null ? "" : raw.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
-        if (!type.isEmpty() && !type.equals("application/octet-stream")) return type;
+        if (CONTENT_TYPES.contains(type)) return type;
+        // browsers send aliases (a .csv as application/vnd.ms-excel) or nothing useful: the extension decides then
         int dot = filename.lastIndexOf('.');
-        return BY_EXTENSION.getOrDefault(filename.substring(dot + 1).toLowerCase(Locale.ROOT), "");
+        return BY_EXTENSION.getOrDefault(filename.substring(dot + 1).toLowerCase(Locale.ROOT), type);
     }
 
     private static String cut(String s, int max) { return s.length() <= max ? s : s.substring(0, max); }

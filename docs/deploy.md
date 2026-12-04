@@ -2823,9 +2823,11 @@ Mismo gateway, proyecto y URL de webhook que el vídeo. Diseño: `docs/superpowe
 
 **Conectar.** `/console/settings/video-service`, sección **Documentos**: pegar la clave. Debe decir «Documentos conectado», el mismo proyecto que el vídeo y «Webhook registrado».
 
+**Antes del primer archivo real: dónde escribe el servicio sus intermedios.** El original y la salida quedan en el bucket del perfil de almacenamiento del proyecto (`vp-docs/<documento>/…`, **sin** `/prv/`) hasta que se recogen (segundos; hasta 2 h si algo se atasca, 7 días si el borrado remoto falla). Si ese bucket tiene lectura pública (como `s3.aulasvirtuales.cloud`), cubrirlo antes: un `rootPrefix` del perfil que contenga `/prv/`, o una regla WAF para `/vp-docs/`. Sin verificar en producción.
+
 **Prueba real (gasta GPU: pide aprobación aparte).** `/console/settings/ocr-test`: subir un PDF pequeño escaneado con OCR activado; debe pasar a «Lista» y mostrar texto, imágenes, JSON y avisos. Borrar la prueba al terminar.
 
-**Vigilar:** filas `media_document_job` en `FAILED` (`error_code`) o con `remote_deleted = false` terminadas (el servicio las borra solo a los 7 días); logs de `DocumentCollector` (solo estados y códigos).
+**Vigilar:** filas `media_document_job` en `FAILED` (`error_code`) o con `remote_deleted = false` terminadas (el servicio las borra solo a los 7 días); logs de `DocumentCollector` (solo estados y códigos). En la primera corrida real, mirar `ARTIFACT_URL_REJECTED` (el bucket resuelve a una dirección no pública desde `app`) y `UPLOAD_HTTP_403` (firma o cabeceras de subida): el servicio simulado no puede detectarlos. La subida es síncrona (hasta 2 min): un proxy que corte antes (Cloudflare, 100 s) pierde la respuesta, pero la prueba aparece igual en la lista.
 
 **Reversión:** «Desconectar documentos» en la consola. El vídeo no se toca. La tabla puede quedarse.
 

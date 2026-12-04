@@ -89,6 +89,11 @@ public class DocumentCollector {
         }
     }
 
+    /** Our own storage did not take a file: it says nothing about the conversion, so it never counts against it. */
+    private static final class StorageUnavailable extends RuntimeException {
+        private StorageUnavailable(RuntimeException cause) { super(cause); }
+    }
+
     /** The lease is no longer ours: another instance took the job or it was deleted. */
     private static final class LeaseLost extends RuntimeException { }
 
@@ -163,6 +168,12 @@ public class DocumentCollector {
             return false;
         } catch (Rejected e) {
             return fail(c, job, token, e.code, null);
+        } catch (StorageUnavailable e) {
+            // the finished conversion waits on the service until the storage is back, bounded by the deadline
+            log.warn("No se pudo guardar el documento {}: {}", job.id(), e.getCause().getClass().getSimpleName());
+            if (late) return fail(c, job, token, "TIMEOUT", null);
+            store.reschedule(job.id(), token, delay(age), job.failures());
+            return false;
         } catch (VideoServiceException e) {
             if ("ARTIFACT_TOO_LARGE".equals(e.code())) return fail(c, job, token, "OUTPUT_TOO_LARGE", null);
             if (late) return fail(c, job, token, "TIMEOUT", null);
@@ -170,7 +181,7 @@ public class DocumentCollector {
             return retry(c, job, token, age, waits ? job.failures() : job.failures() + 1, e.code(), e);
         } catch (RuntimeException e) {
             if (late) return fail(c, job, token, "TIMEOUT", null);
-            return retry(c, job, token, age, job.failures() + 1, "STORAGE_FAILED", e);
+            return retry(c, job, token, age, job.failures() + 1, "COLLECT_FAILED", e);
         }
     }
 
@@ -189,8 +200,13 @@ public class DocumentCollector {
             throw e;
         } catch (RuntimeException e) {
             // no partial results, unless another instance now owns the job and is writing the same keys
-            if (store.renewLease(job.id(), token)) deleteFiles(job);
-            else throw new LeaseLost();
+            if (!store.renewLease(job.id(), token)) throw new LeaseLost();
+            try {
+                deleteFiles(job);
+            } catch (RuntimeException cleanup) {
+                // the next attempt writes the same keys again; the original failure is the one that matters
+                log.warn("No se pudieron borrar los archivos parciales del documento {}: {}", job.id(), cleanup.getClass().getSimpleName());
+            }
             throw e;
         }
         DocumentRun run = doc.run();
@@ -242,7 +258,11 @@ public class DocumentCollector {
         if (remaining <= 0) throw new Rejected("OUTPUT_TOO_LARGE");
         if (!store.renewLease(job.id(), token)) throw new LeaseLost();
         byte[] bytes = clients.callDocuments(c, client -> client.downloadArtifact(url, Math.min(cap, remaining)));
-        storage.putStream(key, contentType, new ByteArrayInputStream(bytes), bytes.length);
+        try {
+            storage.putStream(key, contentType, new ByteArrayInputStream(bytes), bytes.length);
+        } catch (RuntimeException e) {
+            throw new StorageUnavailable(e);
+        }
         return total + bytes.length;
     }
 

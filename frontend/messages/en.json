@@ -870,6 +870,7 @@
     "ocrThisTest": "Use OCR in this test",
     "submit": "Run test",
     "sent": "File sent",
+    "submitFailed": "The test failed",
     "listTitle": "Tests",
     "empty": "No tests yet.",
     "colFile": "File",

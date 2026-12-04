@@ -178,6 +178,14 @@ class DocumentSubmitTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void typeIsTakenFromTheExtensionWhenTheBrowserSendsAnAlias() {
+        assertThat(conversions.request(request("datos.csv", "application/vnd.ms-excel", pdf(10), null, null)).contentType())
+                .isEqualTo("text/csv");
+        assertThat(conversions.request(request("notas.md", "text/x-markdown", pdf(10), null, null)).contentType())
+                .isEqualTo("text/markdown");
+    }
+
+    @Test
     void notConfigured() {
         DocumentsTestSettings.clear(settings, actor);
 

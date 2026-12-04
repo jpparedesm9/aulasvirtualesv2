@@ -84,7 +84,13 @@ export function OcrTestPanel({ initial }: { initial: DocumentTestList }) {
       setList((l) => ({ ...l, items: [created, ...l.items] }));
       setFile(null);
       if (input.current) input.current.value = '';
-      toast({ title: t('sent'), tone: 'success' });
+      if (created.status === 'FAILED') {
+        // 201 with a failed test: the service refused it, so show why right away
+        toast({ title: t('submitFailed'), tone: 'danger' });
+        open(created.id);
+      } else {
+        toast({ title: t('sent'), tone: 'success' });
+      }
       await reload();
     } catch (err) {
       setError(messageOf(err));

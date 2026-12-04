@@ -417,14 +417,16 @@ class DocumentCollectorTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void storageFailureLeavesNoPartialFilesAndRetries() {
+    void aStorageOutageNeverThrowsAwayAFinishedConversion() {
         Job j = submit(null);
         ready(j, images(1));
         storage.failPuts(true);
 
-        assertThat(tickNow()).isZero();
-        assertThat(row(j.id()).get("failures")).isEqualTo(1);
+        for (int i = 0; i < 12; i++) assertThat(tickNow()).isZero();
+        assertThat(row(j.id()).get("status")).isEqualTo("PROCESSING");
+        assertThat(row(j.id()).get("failures")).isEqualTo(0);
         assertThat(storage.listKeys(j.prefix())).isEmpty();
+        assertThat(deletesOf(j)).isZero();
 
         storage.failPuts(false);
         assertThat(tickNow()).isEqualTo(1);

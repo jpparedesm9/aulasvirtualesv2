@@ -9,7 +9,7 @@ import java.util.UUID;
  *
  * "Convert this file": text, JSON and images stored in the platform's private storage, and a {@link DocumentConverted} or
  * {@link DocumentConversionFailed} event when the conversion ends. A null {@code tenantId} means the platform console tests; every
- * operation only sees the rows of the {@code tenantId} given.
+ * operation only sees the rows of the {@code tenantId} given. The events arrive on a scheduler thread with no tenant context.
  */
 public interface DocumentConversions {
 
@@ -40,6 +40,9 @@ public interface DocumentConversions {
     /** The most recent conversions of {@code tenantId}, at most {@code limit}. */
     List<DocumentConversionView> list(UUID tenantId, int limit);
 
-    /** Deletes the conversion and its files and cancels it on the service; nothing happens if it is not of {@code tenantId}. */
+    /**
+     * Deletes the conversion and its files and cancels it on the service; nothing happens if it is not of {@code tenantId}. Like
+     * {@link #request}, call it outside a transaction.
+     */
     void delete(UUID id, UUID tenantId);
 }

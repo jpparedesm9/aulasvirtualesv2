@@ -870,6 +870,7 @@
     "ocrThisTest": "Usar OCR en esta prueba",
     "submit": "Probar",
     "sent": "Archivo enviado",
+    "submitFailed": "La prueba falló",
     "listTitle": "Pruebas",
     "empty": "Todavía no hay pruebas.",
     "colFile": "Archivo",

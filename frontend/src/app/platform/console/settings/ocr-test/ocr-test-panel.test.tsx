@@ -52,6 +52,21 @@ describe('OcrTestPanel', () => {
     expect(await screen.findByText('En proceso')).toBeInTheDocument();
   });
 
+  it('says that a test failed at submission instead of announcing it was sent, and opens it', async () => {
+    const rejected: DocumentTestSummary = { ...failed, errorCode: 'OCR_NOT_AVAILABLE', errorMessage: 'HTTP 422' };
+    vi.spyOn(api, 'post').mockResolvedValue(rejected);
+    vi.spyOn(api, 'get').mockImplementation((async (path: string) => (path === LIST
+      ? list(rejected)
+      : { ...detail, summary: rejected, markdownPreview: null, jsonPreview: null, images: [], warnings: [], markdownUrl: null, jsonUrl: null })) as typeof api.get);
+    render(<OcrTestPanel initial={list()} />);
+    await userEvent.upload(screen.getByLabelText(/^Archivo/), pdf());
+    await userEvent.click(screen.getByRole('button', { name: 'Probar' }));
+
+    expect(await screen.findByText('Código: OCR_NOT_AVAILABLE')).toBeInTheDocument();
+    expect(screen.getAllByText('La prueba falló').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Archivo enviado')).toBeNull();
+  });
+
   it('rejects a file over 10 MB without sending it', async () => {
     const post = vi.spyOn(api, 'post');
     render(<OcrTestPanel initial={list()} />);
