@@ -192,7 +192,7 @@
 		<dependency>
 			<groupId>com.kiwikoders.video</groupId>
 			<artifactId>video-sdk</artifactId>
-			<version>0.7.0</version>
+			<version>0.8.0</version>
 		</dependency>
 		<!-- Logs JSON -->
 		<dependency>

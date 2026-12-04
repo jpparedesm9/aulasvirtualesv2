@@ -58,6 +58,18 @@ public final class SettingKeys {
             VIDEO_SERVICE_API_KEY, VIDEO_SERVICE_PLAYBACK_SECRET, VIDEO_SERVICE_WEBHOOK_SECRET, VIDEO_SERVICE_PROFILE, VIDEO_SERVICE_ANALYSIS,
             VIDEO_SERVICE_ANALYSIS_LANGUAGE, VIDEO_SERVICE_SECRETS_VERSION, VIDEO_SERVICE_REGISTERED_WEBHOOK_URL);
 
+    // Documents service (spec 2026-12-04): same gateway and project as the video service, with its own key. The base URL is
+    // VIDEO_SERVICE_API_BASE_URL; documents never writes any media.videoservice.* key.
+    public static final String DOCUMENTS_API_KEY = "media.documents.api_key";               // project key vp_... (Bearer)
+    public static final String DOCUMENTS_PROJECT_ID = "media.documents.project_id";         // prj_...
+    public static final String DOCUMENTS_WEBHOOK_SECRET = "media.documents.webhook_secret"; // webhook HMAC
+    public static final String DOCUMENTS_SECRETS_VERSION = "media.documents.secrets_version";
+    public static final String DOCUMENTS_OCR = "media.documents.ocr";                       // on|off; absent = on
+    public static final String DOCUMENTS_REGISTERED_WEBHOOK_URL = "media.documents.registered_webhook_url";
+
+    public static final List<String> DOCUMENTS = List.of(DOCUMENTS_API_KEY, DOCUMENTS_PROJECT_ID, DOCUMENTS_WEBHOOK_SECRET,
+            DOCUMENTS_SECRETS_VERSION, DOCUMENTS_OCR, DOCUMENTS_REGISTERED_WEBHOOK_URL);
+
     // AI module (spec 2026-10-10 §4): per-provider credentials and queue/cache parameters.
     public static final String AI_BEDROCK_REGION = "ai.bedrock.region";
     public static final String AI_BEDROCK_ACCESS_KEY = "ai.bedrock.access_key";

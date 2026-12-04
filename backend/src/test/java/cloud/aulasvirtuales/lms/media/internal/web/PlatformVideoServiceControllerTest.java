@@ -454,4 +454,29 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         for (int i = 0; i < 10; i++) assertThat(send("POST", BASE + "/sync-origins", "", "203.0.113.11")).hasStatusOk();
         assertThat(send("POST", BASE + "/sync-origins", "", "203.0.113.11")).hasStatus(429);
     }
+
+    @Test
+    void documentsKeyInVideoFieldIsRejectedBeforeConnect() {
+        String documentsKey = "vp_test_key_docs_BBBBBBBBBBBBBBBBBBBBBBBB";
+        fake.keyScope(documentsKey, FakeVideoService.PROJECT_ID, List.of("documents"));
+
+        var r = send("PUT", BASE, all(documentsKey));
+
+        assertThat(r).hasStatus(422).bodyJson().extractingPath("$.detail").asString().contains("no es del servicio de vídeo");
+        assertThat(fake.count("POST", "/v1/integration/connect")).isZero();
+        assertThat(stored("api_key")).isNull();
+    }
+
+    @Test
+    void videoRefreshSkipsNullPlayback() {
+        assertThat(send("PUT", BASE, all())).hasStatusOk();
+        String secret = stored("playback_secret");
+        fake.keyScope(FakeVideoService.API_KEY, FakeVideoService.PROJECT_ID, List.of("documents"));
+        fake.rotateWebhookSecret("whsec_rotated_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB");
+
+        connector.refresh();
+
+        assertThat(stored("playback_secret")).isEqualTo(secret);
+        assertThat(stored("webhook_secret")).isEqualTo(FakeVideoService.WEBHOOK_SECRET);
+    }
 }

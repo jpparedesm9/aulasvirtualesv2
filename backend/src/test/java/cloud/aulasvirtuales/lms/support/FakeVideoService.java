@@ -129,6 +129,11 @@ public final class FakeVideoService {
         server.start();
     }
 
+    /** Project and services of one extra API key (see {@link #keyScope}). */
+    private record Scope(String projectId, List<String> services) { }
+
+    private final Map<String, Scope> scopes = new ConcurrentHashMap<>();
+    private volatile String webhookSecret = WEBHOOK_SECRET;
     private volatile String projectId = PROJECT_ID;
     private volatile String playbackSecret = PLAYBACK_SECRET;
     private volatile String secretsVersion = "a".repeat(64);
@@ -145,6 +150,29 @@ public final class FakeVideoService {
     }
 
     public void rejectWebhookUrl() { rejectWebhookUrl = true; }
+
+    /**
+     * Function: keyScope
+     *
+     * Registers (or redefines) an API key with its own project and services: {@code GET /v1/integration} and
+     * {@code POST /v1/integration/connect} answer according to the {@code Authorization} header, with {@code services} and with
+     * {@code playback: null} when {@code video} is missing.
+     *
+     * Parameters:
+     *
+     *    apiKey    - Bearer key.
+     *    projectId - Project of that key.
+     *    services  - Services of that key.
+     */
+    public void keyScope(String apiKey, String projectId, List<String> services) {
+        scopes.put(apiKey, new Scope(projectId, List.copyOf(services)));
+    }
+
+    /** As a webhook secret rotation in the console: new secret and new fingerprint. */
+    public void rotateWebhookSecret(String secret) {
+        webhookSecret = secret;
+        secretsVersion = "c".repeat(64);
+    }
 
     public String webhookUrl() { return webhookUrl; }
 
@@ -167,6 +195,8 @@ public final class FakeVideoService {
         secretsVersion = "a".repeat(64);
         webhookUrl = null;
         rejectWebhookUrl = false;
+        scopes.clear();
+        webhookSecret = WEBHOOK_SECRET;
         analysisRejection = null;
         analysisRequestRejection = null;
         acceptedStatus = "queued";
@@ -374,17 +404,18 @@ public final class FakeVideoService {
                 if (method.equals("GET")) ex.getResponseBody().close();
                 return;
             }
-            if (!("Bearer " + API_KEY).equals(auth)) {
+            String key = auth != null && auth.startsWith("Bearer ") ? auth.substring(7) : "";
+            if (!API_KEY.equals(key) && !scopes.containsKey(key)) {
                 error(ex, 401, "UNAUTHORIZED", "Unauthorized");
                 return;
             }
-            route(ex, method, path, ex.getRequestURI().getRawQuery(), body);
+            route(ex, method, path, ex.getRequestURI().getRawQuery(), body, scopes.get(key));
         } finally {
             ex.close();
         }
     }
 
-    private synchronized void route(HttpExchange ex, String method, String path, String query, String body) throws IOException {
+    private synchronized void route(HttpExchange ex, String method, String path, String query, String body, Scope scope) throws IOException {
         if (VIDEOS.matcher(path).matches() && method.equals("POST")) {
             create(ex, body);
             return;
@@ -436,8 +467,7 @@ public final class FakeVideoService {
             Map<String, Object> webhook = new java.util.HashMap<>();
             webhook.put("url", webhookUrl);
             webhook.put("hasSecret", true);
-            reply(ex, 200, json.writeValueAsString(Map.of("projectId", projectId, "deliveryBaseUrl", baseUrl() + "/delivery",
-                    "webhook", webhook, "playback", Map.of("hasPlaybackSecret", true), "secretsVersion", secretsVersion)));
+            reply(ex, 200, integration(scope, webhook, Map.of("hasPlaybackSecret", true)));
             return;
         }
         if (path.equals("/v1/integration/connect") && method.equals("POST")) {
@@ -451,9 +481,8 @@ public final class FakeVideoService {
             }
             Map<String, Object> webhook = new java.util.HashMap<>();
             webhook.put("url", webhookUrl);
-            webhook.put("secret", WEBHOOK_SECRET);
-            reply(ex, 200, json.writeValueAsString(Map.of("projectId", projectId, "deliveryBaseUrl", baseUrl() + "/delivery",
-                    "webhook", webhook, "playback", Map.of("secret", playbackSecret), "secretsVersion", secretsVersion)));
+            webhook.put("secret", webhookSecret);
+            reply(ex, 200, integration(scope, webhook, Map.of("secret", playbackSecret)));
             return;
         }
         if (path.equals("/v1/allowed-origins")) {
@@ -480,6 +509,17 @@ public final class FakeVideoService {
             return;
         }
         error(ex, 404, "NOT_FOUND", "ruta desconocida");
+    }
+
+    private String integration(Scope scope, Map<String, Object> webhook, Map<String, Object> playback) {
+        Map<String, Object> out = new java.util.HashMap<>();
+        out.put("projectId", scope == null ? projectId : scope.projectId());
+        out.put("deliveryBaseUrl", baseUrl() + "/delivery");
+        out.put("webhook", webhook);
+        out.put("playback", scope == null || scope.services().contains("video") ? playback : null);
+        out.put("secretsVersion", secretsVersion);
+        if (scope != null) out.put("services", scope.services());
+        return json.writeValueAsString(out);
     }
 
     private void create(HttpExchange ex, String body) throws IOException {

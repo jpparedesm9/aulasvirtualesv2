@@ -68,7 +68,7 @@ public class VideoServiceConnectionTester {
      * Texto para la consola. Con status 0 un texto fijo por código; con respuesta, solo el código HTTP. Se evita {@code e.getMessage()} por
      * prudencia: aunque desde el SDK 0.3.0 los mensajes de error locales son constantes, el de una respuesta del servidor no es nuestro.
      */
-    static String describe(VideoServiceException e) {
+    public static String describe(VideoServiceException e) {
         // ComputeHub blocks first: a 403 from the hub is not a rejected key
         switch (e.status() + " " + e.code()) {
             case "402 TENANT_SUSPENDED" -> { return "El proyecto está suspendido en ComputeHub: no acepta vídeos ni análisis nuevos (HTTP 402)"; }
