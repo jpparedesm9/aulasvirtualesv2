@@ -9,6 +9,8 @@ Plataforma de educación virtual multi-tenant. Monorepo:
 - `docs/` — especificaciones, planes y el procedimiento de despliegue (`docs/deploy.md`).
 - `memory/` — memoria del proyecto (Obsidian).
 
+> **Programadores:** guía paso a paso para correrlo desde IntelliJ con base de datos local en `docs/manual-entorno-local.md`.
+
 ## Arrancar (solo Docker y git)
 
 ```bash

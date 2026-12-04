@@ -2,11 +2,31 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-11-23
-tags: [contexto, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc, cursos, administracion, tabla]
+actualizado: 2026-12-03
+tags: [contexto, disenador-ia, propuesta, manual-local, intellij, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc, cursos, administracion, tabla]
 ---
 
 # Estado actual
+
+## v2.21.0: el servicio de vídeo se conecta con solo la clave API (2026-12-03)
+
+El formulario «Servicio de vídeo» pide solo la clave API (el resto en «Avanzado»); proyecto, entrega, secretos y webhook llegan del gateway (`/v1/integration`, SDK Java 0.7.0 de Maven Central). Una tarea cada 10 min recoge secretos rotados. Merge `9f709641`, etiqueta `v2.21.0`, `Release` en verde; sustituye lo anotado abajo como «sin desplegar» sobre el SDK y los errores de ComputeHub, que iban en `main`. **Comprobado en producción:** API *readiness* 200; la pantalla muestra servicio configurado, proyecto `prj_01M8YBJ45DJDHDG0QHMWP2DEEX`, entrega `https://video.kiwikoders.com` y webhook registrado; orígenes «aún sin sincronizar en este proceso». **No verificado:** una subida real. Guía: `docs/deploy.md` §33.
+
+## SDK de vídeo desde Maven Central (2026-12-02)
+
+[[0147-video-sdk-desde-maven-central]]: `com.kiwikoders.video:video-sdk` pasa de 0.3.1 (vendorizado en `backend/libs-repo`) a **0.6.0 de Maven Central**. Se borran `libs-repo` y su `COPY` del `Dockerfile`; sin cambios de código. En `origin/main` (`328eec02`), **sin desplegar**. Verificado: `mvnw verify` 5286 pruebas, 0 fallos; la imagen del backend se construye y lleva el jar 0.6.0. Siguiente: crear proyecto y clave de vídeo desde ComputeHub.
+
+## Errores de ComputeHub en el servicio de vídeo (2026-12-01)
+
+[[0146-video-service-errores-de-computehub]]: cuando el proyecto de AulasVirtuales se enlace en ComputeHub, el gateway de vídeo podrá responder `402 TENANT_SUSPENDED`, `403 SERVICE_DISABLED` o `429 BUDGET_EXCEEDED`. Subir, renovar, pedir análisis y «Sincronizar orígenes» los nombran (`VIDEO_SERVICE_SUSPENDED`, `VIDEO_SERVICE_DISABLED`, `VIDEO_SERVICE_BUDGET_EXCEEDED`, también en el diálogo de subida del frontend); la ingesta del conocimiento espera sin contar fallos; «Probar conexión» nombra los bloqueos y `KEY_SERVICE_MISMATCH`. **Se mantiene el SDK** (no se pasa a REST). En `origin/main` desde el 2026-12-01 (`5f30f129`, integrado con los 39 commits remotos; el ADR pasó de 0142 a 0146 porque 0142 ya era el de la CI), **sin desplegar**. Verificado: backend 5275 pruebas con 1 error inestable de correo (pasa solo 3/3), frontend 5695/5696 (PagoPlux inestable, pasa solo 2/2), typecheck limpio. Sin efecto real hasta enlazar el proyecto en el hub de producción, que aún no existe. Pendientes menores: el texto dice «mensual» aunque el tope del gateway puede ser diario; la ingesta reintenta cada pasada mientras el servicio siga apagado.
+
+## Diseñador de clases con IA: propuesta para el cliente (2026-11-27)
+
+`docs/propuesta-disenador-de-clases-ia.pptx` (20 láminas, con maquetas): propuesta funcional de un editor docente con IA que genera la unidad completa sobre los cinco apartados de [[0097-curso-por-unidades-y-apartados]]. Referencias: LearningStudioAI (capturas del usuario) y la guía `Guia_editor_docente_IA.docx`. Recorrido propuesto: describir → plan en cinco apartados → generar pieza por pieza → editar con asistente y revisor → previsualizar y publicar; tres entradas (unidad, apartado, recurso existente); recurso nuevo «lección interactiva»; tres entregas sin fechas. Se apoya en lo que existe ([[0064-gateway-ia-multiproveedor-cadena-y-desborde]], cuestionarios y banco, tareas, foros, calendario, vídeo con transcripción). **Es una propuesta: nada decidido ni implementado, sin ADR.** Fuentes para regenerar el deck (maquetas HTML y `build.js`, con rutas absolutas de la sesión que habría que ajustar) en `docs/propuesta-disenador-de-clases-ia-fuentes/`. **Verificado:** el pptx valida y se exportó a PDF con PowerPoint sin reparación. **Pendiente:** presentar al cliente; alcance de la primera entrega, piloto, lineamientos de IA y estimación. Sin commit.
+
+## Manual de entorno local para programadores (2026-11-23)
+
+`docs/manual-entorno-local.md`: guía para levantar el sistema desde IntelliJ con Postgres local (Docker por defecto, alternativa nativa sin probar). Pasos: JDK 21 + Node 24, `docker compose -f infra/compose.dev.yml up -d --wait postgres`, configuración «Application» (`cloud.aulasvirtuales.lms.BackendApplication`, `SPRING_PROFILES_ACTIVE=dev`), frontend con `pnpm dev`, y `infra/dev/seed.sh`. **Verificado:** Postgres (roles `aulas`/`aulas_app`) y backend con perfil `dev` arrancan y responden `UP` (Postgres en 55432 y backend en 8082 por puertos ocupados en esa máquina); el seed corrió. **No verificado:** el clic a clic de IntelliJ, el frontend y la variante de Postgres nativo. Enlazado desde `README.md`. Sin commit todavía.
 
 ## v2.19.0 desplegada por Actions (2026-11-23)
 
