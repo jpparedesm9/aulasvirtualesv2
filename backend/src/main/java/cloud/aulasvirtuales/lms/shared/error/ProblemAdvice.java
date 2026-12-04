@@ -173,13 +173,19 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
     /**
      * Function: handleMaxUploadSizeExceededException
      *
-     * A multipart file above {@code spring.servlet.multipart.max-file-size} (10 MiB; today only the question import
-     * receives multipart): the same 422 {@code IMPORT_FILE_INVALID} ({@code upload-too-large}) that the service gives, not a 413.
+     * A multipart file above {@code spring.servlet.multipart.max-file-size} (10 MiB). Under {@code /api/platform/documents/} it is a
+     * 413 {@code DOCUMENT_FILE_TOO_LARGE}; for the question import, the same 422 {@code IMPORT_FILE_INVALID}
+     * ({@code upload-too-large}) that the service gives, not a 413.
      */
     @Override
     protected ResponseEntity<Object> handleMaxUploadSizeExceededException(
             org.springframework.web.multipart.MaxUploadSizeExceededException ex, HttpHeaders headers, HttpStatusCode status,
             WebRequest request) {
+        if (request instanceof org.springframework.web.context.request.ServletWebRequest servlet
+                && servlet.getRequest().getRequestURI().startsWith("/api/platform/documents/")) {
+            ResponseEntity<ProblemDetail> documents = handleDomain(new DomainException(ErrorCode.DOCUMENT_FILE_TOO_LARGE));
+            return ResponseEntity.status(documents.getStatusCode()).headers(documents.getHeaders()).body(documents.getBody());
+        }
         DomainException tooLarge = new DomainException(ErrorCode.IMPORT_FILE_INVALID,
                 new org.springframework.context.support.DefaultMessageSourceResolvable(new String[]{"import.file.upload-too-large"},
                         "upload-too-large")).withProperty("reason", "upload-too-large");
