@@ -198,6 +198,18 @@ export interface VideoServiceSettings {
   fields: SettingView[]; configured: boolean; playbackReady: boolean; webhookReady: boolean; webhookUrl: string; deliveryOrigin: string;
   desiredOrigins: string[]; desiredTotal: number; desiredOverflow: boolean; origins: OriginsStatus; corsRuleJson: string
   projectId: string; deliveryBaseUrl: string; webhookRegistered: boolean }
+/** Documents connection (GET/PUT /api/platform/settings/video-service/documents); it never carries the key. */
+export interface DocumentsSettings {
+  configured: boolean; apiKeySet: boolean; projectId: string; webhookReady: boolean; webhookRegistered: boolean; webhookUrl: string; ocr: boolean }
+/** One "Test OCR" run (/api/platform/documents/tests). `durationMs` is null until it ends. */
+export interface DocumentTestSummary {
+  id: string; filename: string; sizeBytes: number; status: 'SUBMITTING' | 'PROCESSING' | 'READY' | 'FAILED'; ocr: boolean; pages: number | null;
+  imageCount: number | null; durationMs: number | null; errorCode: string | null; errorMessage: string | null; createdAt: string }
+export interface DocumentTestList { configured: boolean; defaultOcr: boolean; items: DocumentTestSummary[] }
+/** Everything a test returned; previews (first 200 KB) and links are null unless it is ready. */
+export interface DocumentTestDetail {
+  summary: DocumentTestSummary; markdownPreview: string | null; markdownTruncated: boolean; jsonPreview: string | null; jsonTruncated: boolean;
+  images: { name: string; url: string }[]; warnings: string[]; markdownUrl: string | null; jsonUrl: string | null }
 /** `step`: config | auth | profile | delivery. */
 export type VideoServiceTestResult = StorageTestResult
 /** Ajustes de RealtimeKit (GET/PUT /api/platform/settings/realtimekit). `webhookUrl` es null si el backend no conoce su URL pública. */
