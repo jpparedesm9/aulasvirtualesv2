@@ -84,6 +84,22 @@ public final class FakeVideoService {
         }
     }
 
+    /** A document of the service. Mutable fields change under the fake's lock; tests read through {@link #document}. */
+    public static final class FakeDocument {
+        public final String id;
+        public final JsonNode createBody;
+        public volatile String status = "awaiting_upload";
+        public volatile byte[] uploaded;
+        public volatile Map<String, String> uploadHeaders = Map.of();
+        public volatile boolean deleted;
+        public volatile boolean filesDeleted;
+
+        FakeDocument(String id, JsonNode createBody) {
+            this.id = id;
+            this.createBody = createBody;
+        }
+    }
+
     public record Request(String method, String path, String query, String authorization, String body, String userAgent) { }
     /** {@code rawBody} null → cuerpo de error del contrato con {@code code}; si no, ese cuerpo tal cual (p. ej. un 2xx con JSON roto). */
     private record Failure(int status, String code, String rawBody) {
@@ -102,12 +118,18 @@ public final class FakeVideoService {
     private static final Pattern EXTERNAL_ID = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
     private static final Pattern CONTENT_TYPE = Pattern.compile("^video/[a-z0-9.+-]+$");
     private static final String CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    private static final Pattern DOCUMENTS = Pattern.compile("^/v1/documents$");
+    private static final Pattern DOCUMENT = Pattern.compile("^/v1/documents/([^/]+)$");
+    private static final Pattern DOCUMENT_COMPLETE = Pattern.compile("^/v1/documents/([^/]+)/upload/complete$");
+    private static final Pattern DOCUMENT_PUT = Pattern.compile("^/upload/([^/]+)$");
     private static final FakeVideoService INSTANCE = new FakeVideoService();
 
     private final HttpServer server;
     private final JsonMapper json = JsonMapper.builder().build();
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Video> videos = new ConcurrentHashMap<>();
+    private final Map<String, FakeDocument> documents = new ConcurrentHashMap<>();
+    private volatile String uploadOrigin;
     private final Map<String, Failure> failures = new ConcurrentHashMap<>();
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private volatile List<String> origins = List.of();
@@ -181,10 +203,26 @@ public final class FakeVideoService {
 
     public static FakeVideoService get() { return INSTANCE; }
 
+    public Optional<FakeDocument> document(String id) { return Optional.ofNullable(documents.get(id)); }
+
+    /** All the documents created since the last {@link #reset()}, deleted ones included. */
+    public List<FakeDocument> documents() { return new ArrayList<>(documents.values()); }
+
+    /** Origin the upload URLs are signed with; {@code null} means the API's own. */
+    public void uploadOrigin(String origin) { uploadOrigin = origin; }
+
+    /** Bodies of every {@code POST /v1/documents}, oldest first. */
+    public List<JsonNode> documentCreateBodies() {
+        return requests.stream().filter(r -> r.method().equals("POST") && r.path().equals("/v1/documents"))
+                .map(r -> json.readTree(r.body())).toList();
+    }
+
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
 
     public synchronized void reset() {
         videos.clear();
+        documents.clear();
+        uploadOrigin = null;
         artifactOrigin = null;
         failures.clear();
         requests.clear();
@@ -377,7 +415,8 @@ public final class FakeVideoService {
             String auth = ex.getRequestHeaders().getFirst("Authorization");
             byte[] raw = ex.getRequestBody().readAllBytes();
             // el cuerpo de un PUT al «bucket» es el vídeo: no se guarda, solo su tamaño
-            String body = path.startsWith("/bucket/") ? "(" + raw.length + " bytes)" : new String(raw, StandardCharsets.UTF_8);
+            String body = path.startsWith("/bucket/") || path.startsWith("/upload/") ? "(" + raw.length + " bytes)"
+                    : new String(raw, StandardCharsets.UTF_8);
             requests.add(new Request(method, path, ex.getRequestURI().getRawQuery(), auth, body, ex.getRequestHeaders().getFirst("User-Agent")));
             for (Map.Entry<String, Failure> f : failures.entrySet()) {
                 String[] mp = f.getKey().split(" ", 2);
@@ -390,6 +429,11 @@ public final class FakeVideoService {
             Matcher m = BUCKET.matcher(path);
             if (m.matches() && method.equals("PUT")) {
                 bucketPut(ex, m.group(1), raw.length);
+                return;
+            }
+            m = DOCUMENT_PUT.matcher(path);
+            if (m.matches() && method.equals("PUT")) {
+                documentPut(ex, m.group(1), raw);
                 return;
             }
             m = ARTIFACT.matcher(path);
@@ -463,6 +507,35 @@ public final class FakeVideoService {
             } else error(ex, 404, "NOT_FOUND", "ruta desconocida");
             return;
         }
+        if (DOCUMENTS.matcher(path).matches() && method.equals("POST")) {
+            createDocument(ex, json.readTree(body));
+            return;
+        }
+        m = DOCUMENT_COMPLETE.matcher(path);
+        if (m.matches() && method.equals("POST")) {
+            FakeDocument d = live(m.group(1));
+            if (d == null) error(ex, 404, "DOCUMENT_NOT_FOUND", "no existe");
+            else if (d.uploaded == null) error(ex, 409, "UPLOAD_NOT_FOUND", "el objeto aún no está en el bucket");
+            else {
+                if (d.status.equals("awaiting_upload")) d.status = "processing";
+                reply(ex, 200, json.writeValueAsString(documentView(d)));
+            }
+            return;
+        }
+        m = DOCUMENT.matcher(path);
+        if (m.matches()) {
+            FakeDocument d = live(m.group(1));
+            if (d == null) error(ex, 404, "DOCUMENT_NOT_FOUND", "no existe");
+            else if (method.equals("GET")) reply(ex, 200, json.writeValueAsString(documentView(d)));
+            else if (method.equals("DELETE")) {
+                d.deleted = true;
+                d.filesDeleted = query != null && query.contains("deleteFiles=true");
+                ObjectNode out = json.createObjectNode().put("deleted", true).put("filesDeleted", 3);
+                out.set("document", documentView(d).put("status", "deleted"));
+                reply(ex, 200, json.writeValueAsString(out));
+            } else error(ex, 404, "NOT_FOUND", "ruta desconocida");
+            return;
+        }
         if (path.equals("/v1/integration") && method.equals("GET")) {
             Map<String, Object> webhook = new java.util.HashMap<>();
             webhook.put("url", webhookUrl);
@@ -509,6 +582,69 @@ public final class FakeVideoService {
             return;
         }
         error(ex, 404, "NOT_FOUND", "ruta desconocida");
+    }
+
+    private FakeDocument live(String id) {
+        FakeDocument d = documents.get(id);
+        return d == null || d.deleted ? null : d;
+    }
+
+    private void createDocument(HttpExchange ex, JsonNode n) throws IOException {
+        JsonNode up = n.path("source").path("upload");
+        if (up.path("filename").asString("").isEmpty() || up.path("sizeBytes").asLong(0) < 1
+                || up.path("contentType").asString("").isEmpty()) {
+            error(ex, 400, "VALIDATION_ERROR", "source.upload no válido");
+            return;
+        }
+        FakeDocument d = new FakeDocument("doc_" + ulid(), n);
+        documents.put(d.id, d);
+        ObjectNode out = json.createObjectNode();
+        out.put("id", d.id).put("status", d.status).put("statusUrl", "/v1/documents/" + d.id);
+        ObjectNode u = out.putObject("upload");
+        u.put("protocol", "s3-put").put("method", "PUT");
+        u.put("url", (uploadOrigin != null ? uploadOrigin : baseUrl()) + "/upload/" + d.id + "?X-Amz-Signature=SECRETSIG");
+        u.putObject("headers").put("content-type", up.path("contentType").asString()).put("x-amz-meta-fake", "signed-header");
+        u.put("expiresAt", Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS).toString());
+        u.put("maxBytes", up.path("sizeBytes").asLong());
+        u.put("completeUrl", "/v1/documents/" + d.id + "/upload/complete");
+        u.put("renewUrl", "/v1/documents/" + d.id + "/upload/renew");
+        reply(ex, 201, json.writeValueAsString(out));
+    }
+
+    private void documentPut(HttpExchange ex, String id, byte[] raw) throws IOException {
+        FakeDocument d = live(id);
+        if (d == null) {
+            error(ex, 404, "NOT_FOUND", "no existe");
+            return;
+        }
+        Map<String, String> headers = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        ex.getRequestHeaders().forEach((k, v) -> headers.put(k, String.join(",", v)));
+        d.uploadHeaders = headers;
+        d.uploaded = raw;
+        ex.sendResponseHeaders(200, -1);
+    }
+
+    private ObjectNode documentView(FakeDocument d) {
+        JsonNode up = d.createBody.path("source").path("upload");
+        ObjectNode n = json.createObjectNode();
+        n.put("id", d.id);
+        n.put("externalId", d.createBody.path("externalId").asString(""));
+        n.put("name", up.path("filename").asString(""));
+        n.put("format", "pdf");
+        n.put("bytes", up.path("sizeBytes").asLong());
+        n.putNull("pages");
+        n.put("status", d.status);
+        n.putNull("currentRun");
+        if (d.status.equals("processing")) n.put("pendingRun", 1);
+        else n.putNull("pendingRun");
+        n.putNull("run");
+        n.putNull("error");
+        n.put("createdAt", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
+        n.putNull("readyAt");
+        n.putNull("metadata");
+        n.put("expiresInDays", d.createBody.path("expiresInDays").asInt());
+        n.putNull("expiresAt");
+        return n;
     }
 
     private String integration(Scope scope, Map<String, Object> webhook, Map<String, Object> playback) {

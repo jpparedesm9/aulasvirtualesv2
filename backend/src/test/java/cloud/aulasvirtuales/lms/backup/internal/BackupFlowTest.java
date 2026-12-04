@@ -769,6 +769,8 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "quiz_import",                             // vista previa de una importación de preguntas: temporal (15 min), V56
                 "user_import_job", "user_import_row", "welcome_queue", // carga masiva de usuarios: datos de operación, no de la institución (spec frente B §7)
                 "sso_flow", "sso_pass",                    // flujo y pase de ingreso con Google/Microsoft: temporales y globales (V54)
+                // document conversions: global table (tenant_id null for platform tests), isolated by the media module, not backed up (V65)
+                "media_document_job",
                 "notification", "notification_preference"); // efímeras / ajustes de usuario: no se respaldan
         List<String> tablesWithTenantId = jdbc.queryForList("""
                 SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t

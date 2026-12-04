@@ -44,6 +44,8 @@ public enum ErrorCode {
     LINK_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.link.invalid"),
     MEDIA_NOT_CONFIGURED(HttpStatus.CONFLICT, "error.media.not-configured"),
     DOCUMENTS_NOT_CONFIGURED(HttpStatus.CONFLICT, "error.media.documents-not-configured"),
+    DOCUMENT_FILE_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.media.document-file-invalid"),
+    DOCUMENT_FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "error.media.document-file-too-large"),
     VIDEO_NOT_READY(HttpStatus.CONFLICT, "error.media.video-not-ready"),
     MEDIA_PROVIDER_ERROR(HttpStatus.BAD_GATEWAY, "error.media.provider"),
     VIDEO_FORMAT_UNSUPPORTED(HttpStatus.UNPROCESSABLE_CONTENT, "error.media.video-format"),

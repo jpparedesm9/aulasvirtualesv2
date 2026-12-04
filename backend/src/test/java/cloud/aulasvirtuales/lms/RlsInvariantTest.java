@@ -53,7 +53,9 @@ class RlsInvariantTest extends AbstractIntegrationTest {
                 WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND t.table_type = 'BASE TABLE'
                   AND c.table_name NOT IN ('tenant_domain', 'ai_call', 'tenant_subscription', 'billing_payment', 'billing_coupon_redemption', 'membership_offer', 'member_subscription', 'ledger_entry', 'withdrawal', 'withdrawal_event',
                                            'billing_exemption', 'tenant_usage_month', 'tenant_credit', 'tenant_pack_order', 'payment_intent',
-                                           'sso_flow', 'sso_pass')  -- sso_flow y sso_pass: globales y temporales, el regreso central las lee sin institución (V54); ai_call y cobros (también V42): tablas globales que lista el portal
+                                           'sso_flow', 'sso_pass',
+                                           -- media_document_job: global (tenant_id is null for platform tests), isolated by the media module, not backed up (V65)
+                                           'media_document_job')  -- sso_flow y sso_pass: globales y temporales, el regreso central las lee sin institución (V54); ai_call y cobros (también V42): tablas globales que lista el portal
                 ORDER BY c.table_name""", String.class);
     }
 
