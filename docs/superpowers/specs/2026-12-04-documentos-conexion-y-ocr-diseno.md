@@ -1,6 +1,6 @@
 # Documentos: conexión con la clave y OCR listo para usar (diseño)
 
-Fecha: 2026-12-04. Estado: **borrador, pendiente de aprobación del usuario** (el diseño corto se aprobó en la conversación, con la prueba en el panel).
+Fecha: 2026-12-04. Estado: **aprobado por el usuario el 2026-12-04**.
 
 ## 1. Intención
 
