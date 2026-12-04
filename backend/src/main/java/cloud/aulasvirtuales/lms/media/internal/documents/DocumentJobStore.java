@@ -20,7 +20,7 @@ import tools.jackson.databind.ObjectMapper;
  * the platform tests). Each method is one statement, so none needs an enclosing transaction.
  */
 @Component
-class DocumentJobStore {
+public class DocumentJobStore {
 
     static final String COLUMNS = "id, tenant_id, reference, filename, content_type, size_bytes, ocr, status, remote_id, remote_deleted, "
             + "pages, scanned_pages, image_count, warnings::text AS warnings, error_code, error_message, storage_prefix, failures, "
@@ -61,6 +61,24 @@ class DocumentJobStore {
         jdbc.update("UPDATE media_document_job SET status = 'FAILED', error_code = ?, error_message = ?, remote_deleted = ?, "
                         + "next_check_at = NULL, finished_at = now(), updated_at = now() WHERE id = ? AND status = 'SUBMITTING'",
                 errorCode, errorMessage, remoteDeleted, id);
+    }
+
+    /**
+     * Function: markDue
+     *
+     * Brings forward the next check of a conversion being processed (a webhook arrived).
+     *
+     * Parameters:
+     *
+     *    remoteId - Document id on the service.
+     *
+     * Returns:
+     *
+     *    Rows touched; 0 if no conversion is waiting for that document.
+     */
+    public int markDue(String remoteId) {
+        return jdbc.update("UPDATE media_document_job SET next_check_at = now(), updated_at = now() "
+                + "WHERE remote_id = ? AND status = 'PROCESSING'", remoteId);
     }
 
     Optional<DocumentJob> find(UUID id, UUID tenantId) {
