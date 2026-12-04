@@ -35,7 +35,7 @@ public final class SettingKeys {
     public static final String BUNNY_API_KEY = "media.bunny.api_key";          // API AccessKey and TUS signature
     public static final String BUNNY_TOKEN_KEY = "media.bunny.token_key";      // player token authentication
     public static final String BUNNY_READONLY_KEY = "media.bunny.readonly_key"; // webhook HMAC secret
-    public static final String BUNNY_CDN_HOST = "media.bunny.cdn_host";        // miniaturas
+    public static final String BUNNY_CDN_HOST = "media.bunny.cdn_host";        // thumbnails
 
     public static final List<String> BUNNY = List.of(BUNNY_LIBRARY_ID, BUNNY_API_KEY, BUNNY_TOKEN_KEY, BUNNY_READONLY_KEY, BUNNY_CDN_HOST);
 
@@ -47,7 +47,7 @@ public final class SettingKeys {
     public static final String VIDEO_SERVICE_PLAYBACK_SECRET = "media.videoservice.playback_secret";     // playback token signing
     public static final String VIDEO_SERVICE_WEBHOOK_SECRET = "media.videoservice.webhook_secret";       // webhook HMAC
     public static final String VIDEO_SERVICE_PROFILE = "media.videoservice.profile";                     // storage profile (optional)
-    public static final String VIDEO_SERVICE_ANALYSIS = "media.videoservice.analysis";                   // on|off; ausente = on
+    public static final String VIDEO_SERVICE_ANALYSIS = "media.videoservice.analysis";                   // on|off; absent = on
     public static final String VIDEO_SERVICE_ANALYSIS_LANGUAGE = "media.videoservice.analysis_language"; // speech language (optional)
 
     // Written by the connection itself (never typed): what the stored secrets correspond to and the webhook URL registered.
@@ -101,7 +101,7 @@ public final class SettingKeys {
     public static final List<String> MAIL = List.of(MAIL_PROVIDER, MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_REPLY_TO, MAIL_BREVO_API_KEY,
             MAIL_CLOUDFLARE_ACCOUNT_ID, MAIL_CLOUDFLARE_API_TOKEN);
 
-    // ---- cobros (spec cobros A §4.1)
+    // ---- billing (billing spec A §4.1)
     public static final String PAYPAL_MODE = "paypal.mode";
     public static final String PAYPAL_CLIENT_ID = "paypal.client_id";
     public static final String PAYPAL_CLIENT_SECRET = "paypal.client_secret";
@@ -136,8 +136,8 @@ public final class SettingKeys {
             BILLING_PAGOPLUX_TAX_MODE);
 
     // PagoPlux (spec 2026-11-18 §6): one establishment for the whole platform. The fees live in the payments group (BILLING_PAGOPLUX_*).
-    public static final String PAGOPLUX_ENABLED = "pagoplux.enabled";                                 // true|false; ausente = false
-    public static final String PAGOPLUX_MODE = "pagoplux.mode";                                       // sandbox|prod; ausente = sandbox
+    public static final String PAGOPLUX_ENABLED = "pagoplux.enabled";                                 // true|false; absent = false
+    public static final String PAGOPLUX_MODE = "pagoplux.mode";                                       // sandbox|prod; absent = sandbox
     public static final String PAGOPLUX_ESTABLISHMENT_EMAIL = "pagoplux.establishment_email";         // PayboxRemail
     public static final String PAGOPLUX_ESTABLISHMENT_NAME = "pagoplux.establishment_name";           // PayboxRename
     public static final String PAGOPLUX_WEBHOOK_CLIENT_ID = "pagoplux.webhook_client_id";             // webhook Basic Auth user

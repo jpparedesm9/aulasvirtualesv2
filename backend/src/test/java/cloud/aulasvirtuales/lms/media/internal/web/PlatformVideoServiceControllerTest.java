@@ -55,7 +55,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
     @BeforeEach
     void login() throws Exception {
         fake.reset();
-        // un contador de límite de ritmo por test: los tests comparten JVM y minuto
+        // one rate limit counter per test: the tests share JVM and minute
         ip = "198.51.100." + (++ipSeq % 250 + 1);
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
@@ -198,9 +198,9 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
     void aKeyOfAnotherProjectIsRejectedWhileVideosExist() {
         assertThat(send("PUT", BASE, all())).hasStatusOk();
         insertVideoServiceVideo(fixtures.provision("vsprj"));
-        // otra forma de la misma URL obliga a reconectar sin cambiar de clave
+        // another form of the same URL forces a reconnect without changing the key
         String reconnect = "{\"apiBaseUrl\":\"" + fake.baseUrl() + "/\"}";
-        assertThat(send("PUT", BASE, reconnect)).hasStatusOk();   // mismo proyecto: permitido
+        assertThat(send("PUT", BASE, reconnect)).hasStatusOk();   // same project: allowed
         fake.setProjectId(OTHER_PROJECT);
         long connects = fake.count("POST", "/v1/integration/connect");
         var other = send("PUT", BASE, "{\"apiBaseUrl\":\"" + fake.baseUrl() + "\"}");
@@ -291,7 +291,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         assertThat(ok).bodyJson().extractingPath("$.step").isEqualTo("delivery");
         assertThat(fake.count("GET", "/v1/integration")).isEqualTo(1);
         assertThat(fake.count("HEAD", "/delivery/assets/player.js")).isEqualTo(1);
-        assertThat(fake.count("GET", "/v1/storage-profiles")).isZero();   // sin perfil configurado no se consulta
+        assertThat(fake.count("GET", "/v1/storage-profiles")).isZero();   // without a configured profile it is not queried
         assertThat(settings.recentAudit(10)).anyMatch(e -> "videoservice.test".equals(e.action()) && e.detail().contains("ok=true"));
     }
 
@@ -349,7 +349,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
     @Test
     void syncOriginsReturnsTheServiceOriginsAndIsRateLimited() {
         VideoServiceTestSettings.configure(settings, rootId, fake.baseUrl());
-        // otras clases pueden dejar dominios propios verificados en la BD compartida: se compara con la lista deseada, no con una fija
+        // other classes may leave verified custom domains in the shared database: compare with the desired list, not with a fixed one
         var r = send("POST", BASE + "/sync-origins", "", "203.0.113.20");
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.origins[0]").isEqualTo(WILDCARD);
         assertThat(r).bodyJson().extractingPath("$.origins").isEqualTo(fake.origins());
@@ -392,7 +392,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         assertThat(r).bodyJson().extractingPath("$.origins.syncedAt").isNotNull();
         assertThat(r).bodyJson().extractingPath("$.corsRuleJson").asString().contains("\"https://aulasvirtuales.cloud\"")
                 .contains("\"" + WILDCARD + "\"").contains("\"AllowedMethods\":[\"PUT\",\"GET\",\"HEAD\"]");
-        // desconectar no sincroniza
+        // disconnecting does not sync
         assertThat(disconnect()).hasStatusOk();
         assertThat(fake.count("GET", "/v1/allowed-origins")).isEqualTo(1);
     }
@@ -403,7 +403,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         try {
             UUID t = fixtures.provision("vsovg").tenantId();
             for (int i = 0; i < 51; i++) domains.insert(t, TenantDomainTestData.randomHost("g" + i), "CUSTOM", "VERIFIED");
-            var r = get();   // sin configurar el servicio ni sincronizar: el desbordamiento sale de la BD
+            var r = get();   // without configuring the service or syncing: the overflow comes from the database
             assertThat(r).hasStatusOk().bodyJson().extractingPath("$.desiredOverflow").isEqualTo(true);
             assertThat(r).bodyJson().extractingPath("$.desiredTotal").asNumber().satisfies(n -> assertThat(n.intValue()).isGreaterThanOrEqualTo(52));
             assertThat(r).bodyJson().extractingPath("$.desiredOrigins.length()").isEqualTo(50);
@@ -426,7 +426,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
                 .isEqualTo(List.of(FakeVideoService.PROJECT_ID));
     }
 
-    /** El error.message del cuerpo (o el de la IOException) puede llevar hosts internos: el log solo lleva estado y código. */
+    /** The body's error.message (or the IOException's) may carry internal hosts: the log carries only status and code. */
     @Test
     void aFailingSyncAfterSaveLogsOnlyStatusAndCode() {
         fake.respondRaw("GET", "/v1/allowed-origins", 503,

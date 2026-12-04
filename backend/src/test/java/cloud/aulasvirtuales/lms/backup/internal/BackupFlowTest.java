@@ -66,7 +66,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         admin = api.login(t.adminEmail(), t.adminPassword());
     }
 
-    /** Institución con catálogo, usuarios, una cohorte y matrículas de los tres tipos. */
+    /** Institution with catalog, users, a cohort and enrolments of the three types. */
     private record World(String courseId, String categoryId, String teacherId, String studentId, String cohortId) { }
 
     private World populate() {
@@ -118,7 +118,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(job).bodyJson().extractingPath("$.stats.enrollment").isEqualTo(2);
         assertThat(job).bodyJson().extractingPath("$.sha256").isNotNull();
         String key = "t/" + t.tenantId() + "/prv/backups/" + id + ".zip";
-        assertThat(storage.exists(key)).isTrue();             // el paquete vive en S3, no en el servidor
+        assertThat(storage.exists(key)).isTrue();             // the package lives in S3, not on the server
         assertThat(api.get(admin, "/api/tenant/backups/" + id + "/download")).hasStatusOk()
                 .bodyJson().extractingPath("$.url").isEqualTo("memory://get/" + key);
         assertThat(w.courseId()).isNotBlank();
@@ -129,7 +129,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         World w = populate();
         String backupId = backup(false);
 
-        // se destroza el estado actual
+        // the current state gets wrecked
         api.delete(admin, "/api/tenant/courses/" + w.courseId());
         api.delete(admin, "/api/tenant/cohorts/" + w.cohortId());
         api.patch(admin, "/api/tenant/users/" + w.studentId(), "{\"status\":\"SUSPENDED\"}");
@@ -140,22 +140,22 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(api.get(admin, "/api/tenant/backups/" + restoreJob)).hasStatusOk()
                 .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
 
-        // el catálogo vuelve con los mismos ids y el curso creado después desaparece
+        // the catalog comes back with the same ids and the course created afterwards disappears
         String adminAfter = api.login(t.adminEmail(), t.adminPassword());
         assertThat(api.get(adminAfter, "/api/tenant/courses/" + w.courseId())).hasStatusOk().bodyJson().extractingPath("$.shortName").isEqualTo("FIS1");
         assertThat(api.get(adminAfter, "/api/tenant/courses")).hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(1);
         assertThat(api.get(adminAfter, "/api/tenant/categories")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(2);
-        // usuarios, claves y estado
+        // users, passwords and status
         assertThat(api.get(adminAfter, "/api/tenant/users/" + w.studentId())).hasStatusOk().bodyJson().extractingPath("$.user.status").isEqualTo("ACTIVE");
-        // las matrículas y, con ellas, los permisos por nodo funcionan: prueba de que scope_node se reasignó bien
+        // the enrolments and, with them, the per-node permissions work: proof that scope_node was reassigned correctly
         assertThat(inMyCourses("profesor", w.courseId())).isTrue();
         assertThat(inMyCourses("estudiante", w.courseId())).isTrue();
         assertThat(teacherManagesCourse(w.courseId())).isTrue();
         assertThat(api.get(adminAfter, "/api/tenant/cohorts/" + w.cohortId() + "/members")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(1);
-        // los paralelos y el modo del curso vuelven con él
+        // the groups and the course mode come back with it
         assertThat(api.get(adminAfter, "/api/tenant/courses/" + w.courseId() + "/groups")).hasStatusOk().bodyJson().extractingPath("$[0].name").isEqualTo("Paralelo A");
         assertThat(api.get(adminAfter, "/api/tenant/courses/" + w.courseId())).hasStatusOk().bodyJson().extractingPath("$.groupMode").isEqualTo("SEPARATE");
-        // la restauración dejó un respaldo de seguridad previo y no tocó el historial de trabajos
+        // the restore left a prior safety backup and did not touch the job history
         assertThat(api.get(adminAfter, "/api/tenant/backups")).hasStatusOk()
                 .bodyJson().extractingPath("$.content[?(@.trigger=='PRE_RESTORE')].status").asArray().containsExactly("COMPLETED");
     }
@@ -182,10 +182,10 @@ class BackupFlowTest extends AbstractIntegrationTest {
         String id = backup(false);
         String zip = new String(storage.bytes("t/" + t.tenantId() + "/prv/backups/" + id + ".zip"), StandardCharsets.ISO_8859_1);
         assertThat(zip).doesNotContain(other.tenantId().toString());
-        // el otro tenant no ve ni puede usar el respaldo
+        // the other tenant neither sees nor can use the backup
         assertThat(otherApi.get(otherAdmin, "/api/tenant/backups/" + id)).hasStatus(404);
         assertThat(otherApi.post(otherAdmin, "/api/tenant/backups/" + id + "/restore", "{\"confirm\":\"%s\"}".formatted(other.slug()))).hasStatus(404);
-        // restaurar el nuestro no altera al otro
+        // restoring ours does not alter the other one
         restore(id);
         assertThat(otherApi.get(otherAdmin, "/api/tenant/courses")).hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(1);
         assertThat(w.courseId()).isNotBlank();
@@ -201,7 +201,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(ticket).hasStatus(201);
         String importId = TenantApi.json(ticket, "$.jobId");
         assertThat((String) TenantApi.json(ticket, "$.uploadUrl")).startsWith("memory://put/");
-        assertThat(api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}")).hasStatus(422);   // aún no subido
+        assertThat(api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}")).hasStatus(422);   // not uploaded yet
         storage.put("t/" + t.tenantId() + "/prv/backups/" + importId + ".zip", "application/zip", bytes);
         assertThat(api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}")).hasStatus(202)
                 .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
@@ -238,17 +238,17 @@ class BackupFlowTest extends AbstractIntegrationTest {
         var ticket = api.post(admin, "/api/tenant/backups/uploads", "{\"filename\":\"t.zip\",\"sizeBytes\":%d}".formatted(tampered.length));
         String importId = TenantApi.json(ticket, "$.jobId");
         storage.put("t/" + t.tenantId() + "/prv/backups/" + importId + ".zip", "application/zip", tampered);
-        api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}");           // el manifest es válido: se importa
+        api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}");           // the manifest is valid: it is imported
         api.post(admin, "/api/tenant/courses", "{\"shortName\":\"EXTRA\",\"fullName\":\"Extra\"}");
 
         String restoreJob = restore(importId);
         assertThat(api.get(admin, "/api/tenant/backups/" + restoreJob)).hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("FAILED");
-        // la transacción se revirtió: todo sigue como antes de intentar restaurar
+        // the transaction was rolled back: everything stays as before attempting the restore
         assertThat(api.get(admin, "/api/tenant/courses")).hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(2);
         assertThat(api.get(admin, "/api/tenant/courses/" + w.courseId())).hasStatusOk().bodyJson().extractingPath("$.fullName").isEqualTo("Física I");
     }
 
-    // ------------------------------------------------------------------ hashes y vídeos de un paquete manipulado
+    // ------------------------------------------------------------------ hashes and videos of a tampered package
 
     private String importPackage(byte[] bytes) {
         var ticket = api.post(admin, "/api/tenant/backups/uploads", "{\"filename\":\"f.zip\",\"sizeBytes\":%d}".formatted(bytes.length));
@@ -265,7 +265,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(job).bodyJson().extractingPath("$.error").asString().contains("backup-invalid").contains(reason);
     }
 
-    /** El coste de la KDF viaja dentro del hash: un paquete con un hash de coste desmedido se rechaza entero. */
+    /** The KDF cost travels inside the hash: a package with a hash of excessive cost is rejected whole. */
     @Test
     void restoreRejectsPasswordHashesWithOutOfBoundsCost() throws Exception {
         World w = populate();
@@ -277,13 +277,13 @@ class BackupFlowTest extends AbstractIntegrationTest {
             byte[] forged = forgeTable(original, "app_user", row -> row.put("password_hash", evil));
             assertRestoreRejected(forged, "unsupported credential hash in app_user");
         }
-        // tampoco vale un valor que no sea texto
+        // a value that is not text does not work either
         assertRestoreRejected(forgeTable(original, "app_user", row -> row.put("password_hash", 7)), "unsupported credential hash in app_user");
-        // nada cambió: la transacción se revirtió y las claves siguen siendo las de antes
+        // nothing changed: the transaction was rolled back and the passwords are still the previous ones
         assertThat(api.get(api.login(t.adminEmail(), t.adminPassword()), "/api/tenant/courses/" + w.courseId())).hasStatusOk();
         assertThat(inMyCourses("profesor", w.courseId())).isTrue();
 
-        // un hash propio (aunque sea de otra clave) y un usuario sin clave se siguen restaurando
+        // a hash of our own (even of another password) and a user without a password are still restored
         String ownHash = jdbcAsTenant("SELECT password_hash FROM app_user WHERE username = 'profesor'");
         byte[] fine = forgeTable(original, "app_user", row -> {
             if ("estudiante".equals(row.path("username").asString())) row.put("password_hash", ownHash); else if ("profesor".equals(row.path("username").asString())) row.putNull("password_hash");
@@ -293,7 +293,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(inMyCourses("estudiante", w.courseId())).isTrue();
     }
 
-    /** Igual con la clave de automatrícula; se rechaza en vez de anularla, porque un key_hash nulo abriría el curso. */
+    /** Same with the self-enrolment key; it is rejected instead of nulled, because a null key_hash would open the course. */
     @Test
     void restoreRejectsEnrolmentKeyHashesWithOutOfBoundsCost() throws Exception {
         World w = populate();
@@ -306,12 +306,12 @@ class BackupFlowTest extends AbstractIntegrationTest {
 
         assertRestoreRejected(forged, "unsupported credential hash in enrol_method");
         assertThat(jdbcAsTenant("SELECT key_hash FROM enrol_method WHERE id = '" + self + "'")).startsWith("{argon2}").isNotEqualTo(evil);
-        // el paquete sin manipular (clave real y métodos sin clave) se restaura
+        // the untampered package (real key and methods without a key) is restored
         assertThat(api.get(admin, "/api/tenant/backups/" + restore(importPackage(original)))).hasStatusOk()
                 .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
     }
 
-    /** El external_id de un vídeo de Bunny solo puede ser un GUID canónico en minúsculas. */
+    /** The external_id of a Bunny video can only be a canonical lowercase GUID. */
     @Test
     void restoreRejectsBunnyVideosWhoseExternalIdIsNotACanonicalGuid() throws Exception {
         populate();
@@ -323,7 +323,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
             byte[] forged = forgeTable(original, "media_video", r -> { }, row.formatted(UUID.randomUUID(), "BUNNY", bad));
             assertRestoreRejected(forged, "invalid row in media_video");
         }
-        // un GUID canónico pasa, y el formato de los otros proveedores no es asunto de esta regla
+        // a canonical GUID passes, and the format of the other providers is not this rule's concern
         byte[] fine = forgeTable(original, "media_video", r -> { }, row.formatted(UUID.randomUUID(), "BUNNY", "\"" + guid + "\""),
                 row.formatted(UUID.randomUUID(), "YOUTUBE", "\"dQw4w9WgXcQ\""));
         var job = api.get(admin, "/api/tenant/backups/" + restore(importPackage(fine)));
@@ -370,13 +370,13 @@ class BackupFlowTest extends AbstractIntegrationTest {
         storage.put("t/" + other.tenantId() + "/prv/backups/" + importId + ".zip", "application/zip", bytes);
         otherApi.post(otherAdmin, "/api/tenant/backups/" + importId + "/complete", "{}");
         var r = otherApi.post(otherAdmin, "/api/tenant/backups/" + importId + "/restore", "{\"confirm\":\"%s\"}".formatted(other.slug()));
-        // Los UUID de las filas ya existen en la institución de origen (misma BD): la restauración falla sin tocar nada.
+        // The row UUIDs already exist in the source institution (same database): the restore fails without touching anything.
         assertThat(otherApi.get(otherAdmin, "/api/tenant/backups/" + TenantApi.json(r, "$.id"))).hasStatusOk()
                 .bodyJson().extractingPath("$.status").isEqualTo("FAILED");
         assertThat(otherApi.get(otherAdmin, "/api/tenant/courses")).hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(1);
     }
 
-    /** Un respaldo con archivos que superaría el tope de importación (app.backup.max-archive-bytes) falla pronto y con motivo claro. */
+    /** A backup with files that would exceed the import cap (app.backup.max-archive-bytes) fails early and with a clear reason. */
     @Test
     void backupWithFilesFailsEarlyWhenTheFilesExceedTheImportCap() {
         UUID owner = t.adminUserId();
@@ -385,7 +385,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         storage.put("t/" + t.tenantId() + "/prv/" + java.time.Year.now() + "/" + ticket.assetId(), "image/png", new byte[11]);
         TenantContext.runAs(t.tenantId(), () -> assets.complete(ticket.assetId()));
 
-        // Se reutiliza el contexto de Spring (un contexto más agotaría las conexiones de Postgres): se baja el tope solo durante la prueba.
+        // The Spring context is reused (one more context would exhaust the Postgres connections): the cap is lowered only during the test.
         BackupProperties original = (BackupProperties) ReflectionTestUtils.getField(engine, "props");
         ReflectionTestUtils.setField(engine, "props", new BackupProperties(original.async(), 10, original.tempDir(), original.schedulerDelay(), original.staleAfter()));
         try {
@@ -418,7 +418,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(api.get(admin, "/api/tenant/backups/" + withFiles)).hasStatusOk().bodyJson().extractingPath("$.stats.files").isEqualTo(1);
         assertThat(api.get(admin, "/api/tenant/backups/" + withoutFiles)).hasStatusOk().bodyJson().extractingPath("$.stats.files").isEqualTo(0);
 
-        storage.delete(key);                                   // se pierde el objeto (otro bucket, borrado accidental...)
+        storage.delete(key);                                   // the object is lost (another bucket, accidental deletion...)
         restore(withFiles);
         assertThat(storage.bytes(key)).containsExactly(1, 2, 3, 4);
         assertThat(w.courseId()).isNotBlank();
@@ -441,7 +441,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 .hasStatusOk().bodyJson().extractingPath("$.intervalHours").isEqualTo(6);
         assertThat(api.put(admin, "/api/tenant/backups/policy", "{\"enabled\":true,\"intervalHours\":0,\"keepLast\":2}")).hasStatus(400);
         assertThat(TenantContext.runAs(t.tenantId(), () -> policies.claimDue())).isPresent();
-        assertThat(TenantContext.runAs(t.tenantId(), () -> policies.claimDue())).isEmpty();      // ya reprogramada a +6 h
+        assertThat(TenantContext.runAs(t.tenantId(), () -> policies.claimDue())).isEmpty();      // already rescheduled to +6 h
     }
 
     private static String homeDoc(String title, String assetId) {
@@ -455,10 +455,10 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(api.put(admin, "/api/tenant/site/home/draft", "{\"expectedVersion\":" + v + ",\"content\":" + content + "}")).hasStatusOk();
     }
 
-    /** La portada (borrador y publicada, con su imagen) vuelve con el respaldo; el mantenimiento y el historial no se restauran. */
+    /** The landing page (draft and published, with its image) comes back with the backup; maintenance and history are not restored. */
     @Test
     void homeIsRestoredButMaintenanceAndRevisionsAreNot() {
-        // imagen de portada subida por los endpoints del sitio
+        // landing page image uploaded through the site endpoints
         var ticket = api.post(admin, "/api/tenant/site/images", "{\"filename\":\"f.png\",\"contentType\":\"image/png\",\"sizeBytes\":3}");
         assertThat(ticket).hasStatus(201);
         String image = TenantApi.json(ticket, "$.assetId");
@@ -476,7 +476,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         net.minidev.json.JSONArray names = com.jayway.jsonpath.JsonPath.read(manifest, "$.tables[*].name");
         assertThat(names).contains("site_home").doesNotContain("site_home_revision", "site_maintenance");
 
-        // cambios posteriores: otra publicación (segunda revisión), borrador distinto y mantenimiento activado
+        // later changes: another publication (second revision), a different draft and maintenance turned on
         saveHome(homeDoc("Posterior", image));
         assertThat(api.post(admin, "/api/tenant/site/home/publish", "{\"note\":\"v2\"}")).hasStatusOk();
         saveHome(homeDoc("Borrador posterior", image));
@@ -493,18 +493,18 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(home).bodyJson().extractingPath("$.draft.blocks[1].props.image.assetId").isEqualTo(image);
         var pub = mvc.get().uri("/api/public/site/home").header("Host", t.host()).exchange();
         assertThat(pub).hasStatusOk().bodyJson().extractingPath("$.content.blocks[0].props.title.es").isEqualTo("Publicada");
-        assertThat(pub).bodyJson().extractingPath("$.assets." + image).isEqualTo("memory://public/" + imageKey);   // la referencia sigue resolviendo
-        // el mantenimiento sigue exactamente como estaba justo antes de restaurar
+        assertThat(pub).bodyJson().extractingPath("$.assets." + image).isEqualTo("memory://public/" + imageKey);   // the reference still resolves
+        // maintenance stays exactly as it was right before restoring
         var state = api.get(adminAfter, "/api/tenant/site/maintenance");
         assertThat(state).bodyJson().extractingPath("$.enabled").isEqualTo(true);
         assertThat(state).bodyJson().extractingPath("$.title.es").isEqualTo("Cerrado");
         assertThat(mvc.get().uri("/api/public/site/maintenance").header("Host", t.host()).exchange())
                 .bodyJson().extractingPath("$.active").isEqualTo(true);
-        // el historial no se tocó (id, versión y nota); createdBy puede quedar nulo: la restauración recrea app_user y la FK es ON DELETE SET NULL
+        // the history was not touched (id, version and note); createdBy may end up null: the restore recreates app_user and the FK is ON DELETE SET NULL
         assertThat(TenantApi.<net.minidev.json.JSONArray>json(api.get(adminAfter, "/api/tenant/site/home/revisions"), "$[*]['id','version','note']"))
                 .isEqualTo(revisionsBefore);
 
-        // (1) sin fila de portada de verdad (la lectura pública no la crea): el respaldo la recupera
+        // (1) really without a landing page row (the public read does not create it): the backup recovers it
         deleteHomeRow();
         var noRow = mvc.get().uri("/api/public/site/home").header("Host", t.host()).exchange();
         assertThat(noRow).bodyJson().extractingPath("$.content").isNull();
@@ -512,7 +512,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         restore(backupId);
         assertHomeRecovered();
 
-        // (2) fila recreada vacía por la lectura de administración (el GET la recrea con el borrador vacío): también se sobrescribe
+        // (2) empty row recreated by the administration read (the GET recreates it with the empty draft): it is overwritten too
         deleteHomeRow();
         String adminEmpty = api.login(t.adminEmail(), t.adminPassword());
         var recreated = api.get(adminEmpty, "/api/tenant/site/home");
@@ -578,13 +578,13 @@ class BackupFlowTest extends AbstractIntegrationTest {
     void gradebookTravelsWithTheBackup() {
         World w = populate();
         UUID course = UUID.fromString(w.courseId()), student = UUID.fromString(w.studentId());
-        // el id de la categoría es menor que el de su bloque: el orden del volcado debe ser por nivel, no por id
+        // the category id is lower than its block's: the dump order must be by level, not by id
         UUID root = new UUID(0, 5), block = new UUID(0, 4), category = new UUID(0, 3), top = new UUID(0, 2), sub = new UUID(0, 1), item = UUID.randomUUID(), cell = UUID.randomUUID();
         tenantSql(j -> {
             j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, NULL, 'ROOT', 'Curso')", root, t.tenantId(), course);
             j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, ?, 'BLOCK', 'Parcial 1')", block, t.tenantId(), course, root);
             j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, ?, 'CATEGORY', 'Deberes')", category, t.tenantId(), course, block);
-            // categoría directa bajo la raíz (id mayor) con una hija (id menor): la hija no puede restaurarse antes
+            // direct category under the root (higher id) with a child (lower id): the child cannot be restored first
             j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, ?, 'CATEGORY', 'Tareas')", top, t.tenantId(), course, root);
             j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, ?, 'CATEGORY', 'Extra')", sub, t.tenantId(), course, top);
             j.update("INSERT INTO gradebook_item(id, tenant_id, course_id, category_id, source, name, max_points) VALUES (?, ?, ?, ?, 'MANUAL', 'Lección', 10)", item, t.tenantId(), course, category);
@@ -679,7 +679,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
     void scormTravelsWithTheBackup() {
         World w = populate();
         UUID course = UUID.fromString(w.courseId()), student = UUID.fromString(w.studentId()), teacher = UUID.fromString(w.teacherId());
-        // el módulo hijo tiene un id menor que su carpeta: el volcado debe ir en preorden (por posición), no por id
+        // the child module has a lower id than its folder: the dump must go in preorder (by position), not by id
         UUID section = UUID.randomUUID(), item = UUID.randomUUID(), pkg = UUID.randomUUID(), folder = new UUID(0, 9), sco = new UUID(0, 1),
                 attempt = UUID.randomUUID(), track = UUID.randomUUID();
         tenantSql(j -> {
@@ -745,33 +745,33 @@ class BackupFlowTest extends AbstractIntegrationTest {
         Set<String> registered = new HashSet<>();
         contributors.forEach(c -> c.tables().stream().map(BackupTable::name).forEach(registered::add));
         Set<String> excluded = Set.of(
-                "refresh_token", "password_reset_token",   // secretos efímeros
-                "tenant_domain",                           // configuración del entorno (DNS/TLS), no de los datos
-                "backup_job", "backup_policy",             // el propio historial de respaldos
-                "platform_audit",                          // auditoría de plataforma, fuera del alcance de la institución
-                "tenant_quota",                            // cuota fijada por la plataforma: restaurar un respaldo no debe cambiarla
-                "media_collection",                        // referencia a la biblioteca de Bunny de la plataforma; se recrea sola
-                "site_home_revision",                      // historial de publicaciones: no se respalda
-                "forum_space", "forum_topic", "forum_post", "forum_reaction", "forum_read", "forum_report", "forum_attachment", "forum_activity", "forum_video", "forum_post_embedding", // la comunidad queda fuera del respaldo en esta fase
-                "badge_award", "activity_mark",            // gamificación: deriva de la comunidad, que tampoco se respalda
-                "site_maintenance",                        // el mantenimiento no se restaura
-                "ai_call",                                 // métrica global de uso de IA sin texto; no se restaura por institución (spec IA §3)
-                "ai_chat_cache",                           // caché re-derivable: se vuelve a llenar sola (spec IA §3)
-                "tenant_subscription", "billing_payment", "billing_coupon_redemption", // cobros: registros de dinero globales, nunca se restauran (spec cobros A §2)
-                "membership_offer", "member_subscription", "ledger_entry", // cobros B: dinero global, nunca se restaura (spec cobros B §3)
-                "withdrawal", "withdrawal_event",          // retiros: registros de dinero globales, nunca se restauran (spec cobros C §4)
-                "calendar_feed",                           // secreto de suscripción: nunca se respalda (spec calendario 3D)
-                "event_recording",                         // grabaciones de reuniones: dato de actividad ligado a assets y a la reunión externa; fuera del respaldo en esta fase (V39)
-                "certificate_check", "certificate_order", "certificate_sweep", // cola y estado de trabajo, no datos de la institución (V52)
-                "billing_exemption", "tenant_usage_month", "tenant_credit", "tenant_pack_order", // precios v2: exención, uso, créditos y pedidos, globales como el resto de cobros (V42)
-                "payment_intent",                          // pedidos de pago con PagoPlux: dinero global, nunca se restaura (V60, spec PagoPlux §4.2)
-                "billing_profile",                         // perfiles de facturación: dato personal cifrado con la clave de la plataforma, otra instalación no lo abriría (V64, spec checkout único §5.3)
-                "quiz_import",                             // vista previa de una importación de preguntas: temporal (15 min), V56
-                "user_import_job", "user_import_row", "welcome_queue", // carga masiva de usuarios: datos de operación, no de la institución (spec frente B §7)
-                "sso_flow", "sso_pass",                    // flujo y pase de ingreso con Google/Microsoft: temporales y globales (V54)
+                "refresh_token", "password_reset_token",   // ephemeral secrets
+                "tenant_domain",                           // environment configuration (DNS/TLS), not data
+                "backup_job", "backup_policy",             // the backup history itself
+                "platform_audit",                          // platform audit, out of the institution's reach
+                "tenant_quota",                            // quota set by the platform: restoring a backup must not change it
+                "media_collection",                        // reference to the platform's Bunny library; it recreates itself
+                "site_home_revision",                      // publication history: not backed up
+                "forum_space", "forum_topic", "forum_post", "forum_reaction", "forum_read", "forum_report", "forum_attachment", "forum_activity", "forum_video", "forum_post_embedding", // the community is left out of the backup in this phase
+                "badge_award", "activity_mark",            // gamification: derives from the community, which is not backed up either
+                "site_maintenance",                        // maintenance is not restored
+                "ai_call",                                 // global AI usage metric without text; not restored per institution (AI spec §3)
+                "ai_chat_cache",                           // re-derivable cache: it fills itself again (AI spec §3)
+                "tenant_subscription", "billing_payment", "billing_coupon_redemption", // billing: global money records, never restored (billing spec A §2)
+                "membership_offer", "member_subscription", "ledger_entry", // billing B: global money, never restored (billing spec B §3)
+                "withdrawal", "withdrawal_event",          // withdrawals: global money records, never restored (billing spec C §4)
+                "calendar_feed",                           // subscription secret: never backed up (calendar spec 3D)
+                "event_recording",                         // meeting recordings: activity data tied to assets and to the external meeting; out of the backup in this phase (V39)
+                "certificate_check", "certificate_order", "certificate_sweep", // work queue and state, not institution data (V52)
+                "billing_exemption", "tenant_usage_month", "tenant_credit", "tenant_pack_order", // pricing v2: exemption, usage, credits and orders, global like the rest of billing (V42)
+                "payment_intent",                          // PagoPlux payment orders: global money, never restored (V60, PagoPlux spec §4.2)
+                "billing_profile",                         // billing profiles: personal data encrypted with the platform key, another installation could not open it (V64, single checkout spec §5.3)
+                "quiz_import",                             // preview of a question import: temporary (15 min), V56
+                "user_import_job", "user_import_row", "welcome_queue", // bulk user upload: operational data, not institution data (Front B spec §7)
+                "sso_flow", "sso_pass",                    // Google/Microsoft sign-in flow and pass: temporary and global (V54)
                 // document conversions: global table (tenant_id null for platform tests), isolated by the media module, not backed up (V65)
                 "media_document_job",
-                "notification", "notification_preference"); // efímeras / ajustes de usuario: no se respaldan
+                "notification", "notification_preference"); // ephemeral / user settings: not backed up
         List<String> tablesWithTenantId = jdbc.queryForList("""
                 SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t
                   ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
@@ -784,7 +784,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(registered).allMatch(tablesWithTenantId::contains);
     }
 
-    // ------------------------------------------------------------------ utilidades de zip
+    // ------------------------------------------------------------------ zip utilities
 
     private static byte[] zipWithManifest(String manifest) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -797,8 +797,8 @@ class BackupFlowTest extends AbstractIntegrationTest {
     }
 
     /**
-     * Reescribe las filas de {@code data/<tabla>.ndjson} (y añade las que se pidan) ajustando filas y sha256 en el manifest: el
-     * paquete resultante pasa la verificación de integridad, como el que subiría un administrador que lo edita a mano.
+     * Rewrites the rows of {@code data/<table>.ndjson} (and adds the requested ones), adjusting rows and sha256 in the manifest: the
+     * resulting package passes the integrity check, like the one an administrator who edits it by hand would upload.
      */
     private static byte[] forgeTable(byte[] zipBytes, String table, java.util.function.Consumer<tools.jackson.databind.node.ObjectNode> eachRow,
                                      String... extraRows) throws Exception {

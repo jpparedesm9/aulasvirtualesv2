@@ -28,12 +28,12 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
-		<!-- Fecha fija de las entradas del jar: compilaciones del mismo código dan el mismo jar, y la capa de
-		     dependencias de la imagen no cambia entre versiones (backend/Dockerfile, docs/deploy.md §6.5.1). -->
+		<!-- Fixed date of the jar entries: builds of the same code give the same jar, and the image's
+		     dependency layer does not change between versions (backend/Dockerfile, docs/deploy.md §6.5.1). -->
 		<project.build.outputTimestamp>1980-01-01T00:00:02Z</project.build.outputTimestamp>
 		<spring-modulith.version>2.1.1</spring-modulith.version>
-		<pdfbox.version>3.0.8</pdfbox.version> <!-- fijado 2026-11-12: PDF de certificados -->
-		<zxing.version>3.5.4</zxing.version> <!-- fijado 2026-11-12: QR de certificados (solo core, sin javase/AWT) -->
+		<pdfbox.version>3.0.8</pdfbox.version> <!-- fixed 2026-11-12: certificate PDFs -->
+		<zxing.version>3.5.4</zxing.version> <!-- fixed 2026-11-12: certificate QR (core only, no javase/AWT) -->
 	</properties>
 	<dependencies>
 		<dependency>
@@ -146,23 +146,23 @@
 			<scope>test</scope>
 		</dependency>
 
-		<!-- Caffeine (versión del BOM de Boot) -->
+		<!-- Caffeine (version from the Boot BOM) -->
 		<dependency>
 			<groupId>com.github.ben-manes.caffeine</groupId>
 			<artifactId>caffeine</artifactId>
 		</dependency>
-		<!-- OIDC de Google y Microsoft (Frente D): validación del ID token. Ya llega con el servidor de recursos (spring-security-oauth2-jose);
-		     el BOM de Boot 4.1 no la gestiona, así que se fija en la misma versión que trae Spring Security (subirla con Boot). -->
+		<!-- Google and Microsoft OIDC (Front D): ID token validation. It already comes with the resource server (spring-security-oauth2-jose);
+		     the Boot 4.1 BOM does not manage it, so it is pinned to the same version Spring Security brings (bump it with Boot). -->
 		<dependency>
 			<groupId>com.nimbusds</groupId>
 			<artifactId>nimbus-jose-jwt</artifactId>
-			<version>10.9.1</version> <!-- fijado 2026-11-12 = la transitiva de spring-security-oauth2-jose 7.1.1 (Boot 4.1.1) -->
+			<version>10.9.1</version> <!-- fixed 2026-11-12 = the transitive of spring-security-oauth2-jose 7.1.1 (Boot 4.1.1) -->
 		</dependency>
 		<!-- Argon2 -->
 		<dependency>
 			<groupId>org.bouncycastle</groupId>
 			<artifactId>bcprov-jdk18on</artifactId>
-			<version>1.86</version> <!-- fijado 2026-10-06 -->
+			<version>1.86</version> <!-- fixed 2026-10-06 -->
 		</dependency>
 		<!-- S3 -->
 		<dependency>
@@ -173,7 +173,7 @@
 			<groupId>software.amazon.awssdk</groupId>
 			<artifactId>url-connection-client</artifactId>
 		</dependency>
-		<!-- Bedrock (módulo de IA): Converse y embeddings; `bedrock` solo para ListFoundationModels («Probar conexión») -->
+		<!-- Bedrock (AI module): Converse and embeddings; `bedrock` only for ListFoundationModels («Probar conexión») -->
 		<dependency>
 			<groupId>software.amazon.awssdk</groupId>
 			<artifactId>bedrockruntime</artifactId>
@@ -186,7 +186,7 @@
 		<dependency>
 			<groupId>org.springdoc</groupId>
 			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-			<version>3.1.1</version> <!-- fijado 2026-10-06 -->
+			<version>3.1.1</version> <!-- fixed 2026-10-06 -->
 		</dependency>
 		<!-- Video service SDK, from Maven Central (Apache-2.0); fixed 2026-12-02 -->
 		<dependency>
@@ -194,13 +194,13 @@
 			<artifactId>video-sdk</artifactId>
 			<version>0.8.0</version>
 		</dependency>
-		<!-- Logs JSON -->
+		<!-- JSON logs -->
 		<dependency>
 			<groupId>net.logstash.logback</groupId>
 			<artifactId>logstash-logback-encoder</artifactId>
-			<version>9.0</version> <!-- fijado 2026-10-06 -->
+			<version>9.0</version> <!-- fixed 2026-10-06 -->
 		</dependency>
-		<!-- Certificados: PDF (PDFBox) y QR (ZXing core); fuentes Noto en resources/fonts -->
+		<!-- Certificates: PDF (PDFBox) and QR (ZXing core); Noto fonts in resources/fonts -->
 		<dependency>
 			<groupId>org.apache.pdfbox</groupId>
 			<artifactId>pdfbox</artifactId>
@@ -211,11 +211,11 @@
 			<artifactId>core</artifactId>
 			<version>${zxing.version}</version>
 		</dependency>
-		<!-- SCORM: directorio central del .zip (enlaces simbólicos por modo unix, ZIP64) sin un lector propio -->
+		<!-- SCORM: central directory of the .zip (symbolic links by unix mode, ZIP64) without a reader of our own -->
 		<dependency>
 			<groupId>org.apache.commons</groupId>
 			<artifactId>commons-compress</artifactId>
-			<version>1.28.0</version> <!-- fijado 2026-11-14 -->
+			<version>1.28.0</version> <!-- fixed 2026-11-14 -->
 		</dependency>
 	</dependencies>
 	<dependencyManagement>
@@ -223,7 +223,7 @@
 			<dependency>
 				<groupId>software.amazon.awssdk</groupId>
 				<artifactId>bom</artifactId>
-				<version>2.55.11</version> <!-- fijado 2026-10-06 -->
+				<version>2.55.11</version> <!-- fixed 2026-10-06 -->
 				<type>pom</type>
 				<scope>import</scope>
 			</dependency>

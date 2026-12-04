@@ -13,7 +13,7 @@ spring:
         jdbc.time_zone: UTC
   flyway:
     locations: classpath:db/migration
-    # Las migraciones corren con el rol dueño del esquema; la aplicación usa un rol sin SUPERUSER/BYPASSRLS.
+    # Migrations run with the schema owner role; the application uses a role without SUPERUSER/BYPASSRLS.
     url: ${DB_MIGRATION_URL:${DB_URL:jdbc:postgresql://localhost:5432/aulas}}
     user: ${DB_MIGRATION_USER:aulas}
     password: ${DB_MIGRATION_PASSWORD:aulas}
@@ -36,18 +36,18 @@ spring:
     password: ${DB_PASSWORD:aulas_app}
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
-      # Espera máxima por una conexión libre, en milisegundos (Hikari trae 30 s). Con el pool agotado la petición recibe antes un 503
-      # SERVICE_BUSY con Retry-After (ProblemAdvice) en vez de quedarse medio minuto colgada; ver ADR-0129.
+      # Maximum wait for a free connection, in milliseconds (Hikari ships 30 s). With the pool exhausted the request first gets a 503
+      # SERVICE_BUSY with Retry-After (ProblemAdvice) instead of hanging for half a minute; see ADR-0129.
       connection-timeout: ${DB_POOL_CONNECTION_TIMEOUT_MS:10000}
 
 server:
   port: ${PORT:8080}
-  # none: las cabeceras X-Forwarded-* las interpreta solo TrustedProxyResolver (token del BFF o trusted-hops); ver docs/deploy.md §0.4.
+  # none: the X-Forwarded-* headers are interpreted only by TrustedProxyResolver (BFF token or trusted-hops); see docs/deploy.md §0.4.
   forward-headers-strategy: none
   shutdown: graceful
   tomcat:
-    # Tomcat lee y descarta hasta esto de un cuerpo rechazado antes de cortar la conexión: un archivo algo mayor que el tope multipart
-    # (10 MiB) recibe así el 422 IMPORT_FILE_INVALID en vez de un reinicio de la conexión.
+    # Tomcat reads and discards up to this much of a rejected body before cutting the connection: a file somewhat above the multipart cap
+    # (10 MiB) thus receives the 422 IMPORT_FILE_INVALID instead of a connection reset.
     max-swallow-size: 12MB
 
 management:
@@ -62,35 +62,35 @@ management:
 
 app:
   proxy:
-    # Proxies de confianza delante de la app (cada uno añade una entrada a X-Forwarded-For). 0 = IP del socket.
+    # Trusted proxies in front of the app (each one adds an entry to X-Forwarded-For). 0 = socket IP.
     trusted-hops: ${PROXY_TRUSTED_HOPS:0}
-    # Secreto compartido con el BFF del frontend (X-Proxy-Token). Vacío = desactivado.
+    # Secret shared with the frontend BFF (X-Proxy-Token). Empty = disabled.
     token: ${PROXY_TOKEN:}
   internal-token: ${INTERNAL_TOKEN:}
   mail:
-    # El proveedor log registra siempre to/subject; el cuerpo solo si es true.
+    # The log provider always records to/subject; the body only if true.
     log-body: ${MAIL_LOG_BODY:true}
     brevo:
-      # https obligatorio salvo localhost/127.0.0.1 (la clave API viaja en cada petición).
+      # https mandatory except localhost/127.0.0.1 (the API key travels in every request).
       api-base-url: ${MAIL_BREVO_API_BASE_URL:https://api.brevo.com/v3}
       connect-timeout: 5s
       request-timeout: 10s
     cloudflare:
-      # Cloudflare Email Sending (proveedor por defecto). https obligatorio salvo localhost/127.0.0.1 (el token viaja en cada petición).
+      # Cloudflare Email Sending (default provider). https mandatory except localhost/127.0.0.1 (the token travels in every request).
       api-base-url: ${MAIL_CLOUDFLARE_API_BASE_URL:https://api.cloudflare.com/client/v4}
       connect-timeout: 5s
       request-timeout: 15s
     send:
-      # Despachador: trabajadores fijos y cola acotada; si la cola se llena, el correo se descarta con un aviso.
+      # Dispatcher: fixed workers and bounded queue; if the queue fills up, the mail is discarded with a warning.
       workers: 8
       queue-capacity: 2000
       shutdown-wait: 10s
-      # 429 y 5xx del proveedor se reintentan con espera exponencial (2 s, 4 s… ±20 %, o Retry-After), hasta 3 intentos en total.
+      # 429 and 5xx from the provider are retried with exponential backoff (2 s, 4 s… ±20 %, or Retry-After), up to 3 attempts in total.
       max-attempts: 3
       retry-backoff: 2s
       max-retry-backoff: 30s
   notifications:
-    # Avisos: retención, tope de correos inmediatos por publicación, paginación, tope del contador y limpieza periódica.
+    # Notices: retention, cap of immediate mails per publication, pagination, counter cap and periodic cleanup.
     retention: 90d
     max-email-per-publish: 1500
     default-page-size: 20
@@ -99,104 +99,104 @@ app:
     cleanup-delay: PT24H
     cleanup-initial-delay: PT10M
   user-import:
-    # Carga masiva de usuarios por CSV. Las bienvenidas salen por una cola persistida hacia el carril masivo del correo:
-    # como mucho welcome-per-tick por institución cada welcome-delay (el carril garantiza 500 por institución; 50/min no lo llena).
-    # Una entrega que el servicio de correo rechaza se reintenta en la pasada siguiente hasta welcome-max-attempts; luego, fallida.
+    # Bulk user upload by CSV. Welcomes go out through a persisted queue towards the bulk mail lane:
+    # at most welcome-per-tick per institution every welcome-delay (the lane guarantees 500 per institution; 50/min does not fill it).
+    # A delivery the mail service rejects is retried on the next pass up to welcome-max-attempts; after that, failed.
     welcome-per-tick: 50
     welcome-delay: PT1M
     welcome-max-attempts: 5
-    # La limpieza diaria borra lo terminado de más de esta antigüedad (las bienvenidas pendientes y los trabajos activos nunca).
+    # The daily cleanup deletes what finished longer ago than this age (pending welcomes and active jobs never).
     retention: P30D
-    # El trabajo de carga procesa como mucho people-per-tick personas por institución cada process-delay, cada una en
-    # transacciones cortas propias.
+    # The upload job processes at most people-per-tick people per institution every process-delay, each one in
+    # short transactions of its own.
     people-per-tick: 25
     process-delay: PT10S
   assignment:
-    # Tareas: recordatorio de plazo a quien aún no entregó (cadencia, primera pasada y antelación) y barrido diario de
-    # subidas abandonadas (assets READY de entregas que nunca llegaron a una entrega, tras 24 h).
+    # Assignments: deadline reminder to whoever has not yet submitted (cadence, first pass and lead time) and daily sweep of
+    # abandoned uploads (READY assets of submissions that never became a submission, after 24 h).
     tick: PT15M
     initial-delay: PT1M
     reminder-lead: PT24H
     cleanup-delay: PT24H
     cleanup-initial-delay: PT10M
   quiz:
-    # Cuestionarios: cada tick el envío automático de los intentos vencidos (y de los de cursos de solo lectura), el recordatorio
-    # 24 h antes del cierre y el borrado de vistas previas (24 h) e importaciones vencidas; a diario, las imágenes que nadie usa.
+    # Quizzes: on each tick the auto-submit of expired attempts (and of those of read-only courses), the reminder
+    # 24 h before closing and the deletion of expired previews (24 h) and imports; daily, the images nobody uses.
     tick: PT1M
     initial-delay: PT1M
     cleanup-delay: PT24H
     cleanup-initial-delay: PT10M
   scorm:
-    # Contenido SCORM (frente E, entrega 3). Base del Worker de contenido (aulasvirtuales-scorm; en producción
-    # https://aulas-contenido.kiwikoders.com) y clave HMAC del token, la misma que el secreto del Worker. Sin las dos, «Agregar →
-    # Paquete SCORM» no aparece y las actividades muestran «El contenido SCORM no está disponible». token-ttl: vigencia del token.
+    # SCORM content (Front E, delivery 3). Base of the content Worker (aulasvirtuales-scorm; in production
+    # https://aulas-contenido.kiwikoders.com) and HMAC key of the token, the same as the Worker's secret. Without both, «Agregar →
+    # Paquete SCORM» does not appear and the activities show «El contenido SCORM no está disponible». token-ttl: token lifetime.
     content-base-url: ${SCORM_CONTENT_BASE_URL:}
     signing-key: ${SCORM_SIGNING_KEY:}
     token-ttl: ${SCORM_TOKEN_TTL:PT6H}
-    # Trabajo de fondo (respeta app.scheduling.enabled): cada process-delay procesa los paquetes pendientes, de uno en uno por réplica;
-    # cada sweep-delay barre de R2 los paquetes que ya no son vigentes ni tienen intentos, reemplazados (o fallidos) hace más de sweep-min-age.
+    # Background job (respects app.scheduling.enabled): every process-delay it processes the pending packages, one at a time per replica;
+    # every sweep-delay it sweeps from R2 the packages that are no longer current and have no attempts, replaced (or failed) more than sweep-min-age ago.
     process-delay: PT5S
     initial-delay: PT30S
     sweep-delay: PT6H
     sweep-initial-delay: PT15M
     sweep-min-age: PT24H
   calendar:
-    # Calendario: cadencia del recordatorio de eventos, primera pasada y antelación (24 h antes del inicio).
+    # Calendar: cadence of the event reminder, first pass and lead time (24 h before the start).
     tick: ${CALENDAR_TICK:PT15M}
     initial-delay: ${CALENDAR_INITIAL_DELAY:PT1M}
     reminder-lead: ${CALENDAR_REMINDER_LEAD:PT24H}
-    # Reuniones en línea (Cloudflare RealtimeKit). Las credenciales NO están aquí: son ajustes de plataforma cifrados (meetings.realtimekit.*).
+    # Online meetings (Cloudflare RealtimeKit). The credentials are NOT here: they are encrypted platform settings (meetings.realtimekit.*).
     realtimekit:
       api-base-url: https://api.cloudflare.com/client/v4
-      # Base pública de la API para la URL del webhook que se pega en Cloudflare (topología Cloudflare: api.<dominio>).
+      # Public base of the API for the webhook URL that is pasted into Cloudflare (Cloudflare topology: api.<domain>).
       webhook-base-url: ${CALENDAR_REALTIMEKIT_WEBHOOK_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
       webhook-keys-url: https://api.realtime.cloudflare.com/.well-known/webhooks.json
       connect-timeout: PT5S
       request-timeout: PT15S
   certificate:
-    # Certificados: zona horaria en la que se calculan todas las fechas impresas (emisión, inicio y fin del curso), la misma para
-    # todos los participantes (no se usa la zona del perfil). No hay zona por institución.
+    # Certificates: time zone in which all printed dates are computed (issue, course start and end), the same for
+    # all participants (the profile's zone is not used). There is no per-institution zone.
     zone: ${CERTIFICATE_ZONE:America/Guayaquil}
-    # Trabajo de emisión (respeta app.scheduling.enabled): cada process-delay, por institución, barre los cierres de tareas, re-evalúa
-    # hasta checks-per-tick personas de la cola (solo la llenan actos sobre la persona) y avanza order-items-per-tick personas de las
-    # órdenes en bloque.
+    # Issuing job (respects app.scheduling.enabled): every process-delay, per institution, it sweeps assignment closings, re-evaluates
+    # up to checks-per-tick people from the queue (filled only by acts on the person) and advances order-items-per-tick people of the
+    # bulk orders.
     process-delay: PT30S
     initial-delay: PT45S
     checks-per-tick: 100
     order-items-per-tick: 50
   forum:
-    # Comunidad del curso: ventana de edición, retención de reportes, limpieza periódica y paginación.
-    # El tope de bytes de los adjuntos está en app.storage.forum.max-attachment-bytes.
+    # Course community: edit window, report retention, periodic cleanup and pagination.
+    # The byte cap of attachments is in app.storage.forum.max-attachment-bytes.
     edit-window: PT15M
     report-retention: P90D
     cleanup-delay: PT24H
     cleanup-initial-delay: PT10M
-    # Avisos de las actividades (recordatorio previo a due_at y cierre en close_at): cadencia y antelación del recordatorio.
+    # Activity notices (reminder ahead of due_at and closing at close_at): cadence and lead time of the reminder.
     activity-tick: PT15M
     activity-initial-delay: PT1M
     reminder-lead: PT24H
     default-page-size: 20
     max-page-size: 50
-    # Búsqueda semántica: un trabajo indexa por lotes los mensajes visibles (el texto viaja al proveedor de IA de Embeddings;
-    # consume IA desde el primer tick tras desplegar). enabled=false lo apaga; también respeta app.scheduling.enabled.
+    # Semantic search: a job indexes visible messages in batches (the text travels to the Embeddings AI provider;
+    # it consumes AI from the first tick after deploying). enabled=false turns it off; it also respects app.scheduling.enabled.
     semantic:
       enabled: true
       tick: PT2M
       initial-delay: PT2M
-      batch-size: 64               # 1..256 textos por llamada a embed
-      max-per-tenant-per-tick: 256 # mensajes embebidos como mucho por institución y pasada
-      max-candidates: 2000         # mensajes más recientes del espacio que compara la búsqueda (coste lineal: ~0,3 s con 1 024 dims)
+      batch-size: 64               # 1..256 texts per call to embed
+      max-per-tenant-per-tick: 256 # messages embedded at most per institution and pass
+      max-candidates: 2000         # most recent messages of the space that the search compares (linear cost: ~0.3 s with 1 024 dims)
       min-similarity: 0.30         # 0..1
-      limit: 20                    # 1..50 resultados
-      max-searches-per-user-per-minute: 20  # 1..600; pasado el tope, UNAVAILABLE sin llamar a la IA
+      limit: 20                    # 1..50 results
+      max-searches-per-user-per-minute: 20  # 1..600; past the cap, UNAVAILABLE without calling the AI
   tenancy:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}
     rls-guard: ${APP_RLS_GUARD:true}
     reserved-slugs: www,api,app,admin,mail,static,cdn,assets,status,docs,auth,login,platform,internal,s3,admin-api,media
   security:
-    # Cálculos de Argon2 (contraseñas y claves de matrícula) a la vez en esta réplica; cada uno ocupa 16 MiB y un núcleo.
-    # 0 = automático: los núcleos que ve la JVM, nunca menos de 2 ni más de 8. El valor efectivo sale en el log al arrancar.
+    # Argon2 computations (passwords and enrolment keys) at once on this replica; each one takes 16 MiB and one core.
+    # 0 = automatic: the cores the JVM sees, never fewer than 2 nor more than 8. The effective value is logged at startup.
     password-hash-concurrency: 0
   auth:
     issuer: ${AUTH_ISSUER:https://aulasvirtuales.cloud}
@@ -206,112 +206,112 @@ app:
     private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}
     key-id: ${AUTH_JWT_KEY_ID:k1}
     reset-path: /reset-password
-    # Validez del enlace «crear contraseña» del correo de bienvenida a cuentas creadas por un administrador.
+    # Validity of the «crear contraseña» link of the welcome mail to accounts created by an administrator.
     welcome-link-ttl: 7d
     platform-token-ttl: 1h
   sso:
-    # Inicio de sesión con Google y Microsoft (OIDC, spec Frente D). redirect_uri = <callback-base-url>/sso/callback/{provider}.
+    # Sign-in with Google and Microsoft (OIDC, Front D spec). redirect_uri = <callback-base-url>/sso/callback/{provider}.
     callback-base-url: ${SSO_CALLBACK_BASE_URL:https://aulasvirtuales.cloud}
     google-issuer: ${SSO_GOOGLE_ISSUER:https://accounts.google.com}
-    # El código añade /common/v2.0 (cuentas de trabajo, de centro educativo y personales).
+    # The code appends /common/v2.0 (work, school and personal accounts).
     microsoft-authority: ${SSO_MICROSOFT_AUTHORITY:https://login.microsoftonline.com}
-    # Tope de cada llamada al proveedor; vida del flujo en curso y del pase de un solo uso.
+    # Cap of each call to the provider; lifetime of the in-progress flow and of the one-time pass.
     timeout: 10s
     flow-ttl: 10m
     pass-ttl: 60s
-    # Vuelta del regreso central a la institución: <return-scheme>://<host>[:<return-port>]/bff/sso/finish o /login. En dev y e2e
-    # http y 3000 (el frontend local); en producción https y sin puerto.
+    # Way back from the central return to the institution: <return-scheme>://<host>[:<return-port>]/bff/sso/finish or /login. In dev and e2e
+    # http and 3000 (the local frontend); in production https and no port.
     return-scheme: ${SSO_RETURN_SCHEME:https}
     return-port: ${SSO_RETURN_PORT:}
   settings:
     master-key: ${SETTINGS_MASTER_KEY:}
     cache-ttl: 30s
   billing:
-    # Por defecto el plan limita (tope de usuarios, IA, venta de cursos). false = solo para pruebas/transición: el plan y el
-    # estado siguen siendo los reales pero no limitan (sin tope, IA y venta habilitadas).
+    # By default the plan limits (user cap, AI, course sales). false = only for testing/transition: the plan and the
+    # status are still the real ones but do not limit (no cap, AI and sales enabled).
     # enforce-plan: true
-    # Base pública de la API para la URL del webhook de PayPal (api.<dominio>); en pruebas apunta al fake.
+    # Public base of the API for the PayPal webhook URL (api.<domain>); in tests it points to the fake.
     public-api-base-url: ${PUBLIC_API_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
     reconcile-delay: PT6H
     reconcile-initial-delay: PT5M
-    # Reintento de las bajas pendientes de confirmar en PayPal (spec: primer reintento en 15 minutos como máximo)
+    # Retry of cancellations pending confirmation in PayPal (spec: first retry within 15 minutes at most)
     cancel-retry-delay: PT10M
     cancel-retry-initial-delay: PT2M
     paypal:
-      # Vacío = según paypal.mode (sandbox: api-m.sandbox.paypal.com; live: api-m.paypal.com). Las credenciales son ajustes del portal.
+      # Empty = according to paypal.mode (sandbox: api-m.sandbox.paypal.com; live: api-m.paypal.com). The credentials are portal settings.
       api-base-url: ${BILLING_PAYPAL_API_BASE_URL:}
       timeout: 15s
   pagoplux:
-    # Pimienta del HMAC de la identificación del pagador (obligatoria para activar PagoPlux; vacía = no se puede activar). El resto de
-    # ajustes (correo y nombre del establecimiento, credenciales del webhook, tarifas) son ajustes del portal.
+    # Pepper of the HMAC of the payer's identification (mandatory to activate PagoPlux; empty = it cannot be activated). The rest of the
+    # settings (establishment email and name, webhook credentials, fees) are portal settings.
     hash-pepper: ${APP_PAGOPLUX_HASH_PEPPER:}
-    # La identificación del aviso debe coincidir con la del pedido; vida de un pedido PENDING; espera antes de reintentar una liquidación a medias.
+    # The identification in the notice must match the order's; lifetime of a PENDING order; wait before retrying a half-done settlement.
     require-identification-match: true
     intent-ttl: PT2H
     settling-retry-after: PT2M
-    # Pedidos que una institución puede crear por hora (contados en la base; 429 al pasarse): PLAN y PACK juntos, y MEMBERSHIP aparte (las altas públicas llegan en ráfagas)
+    # Orders an institution can create per hour (counted in the database; 429 when exceeded): PLAN and PACK together, and MEMBERSHIP apart (public sign-ups arrive in bursts)
     intents-per-hour-checkout: 10
     intents-per-hour-membership: 200
-    # ...y antes, por (propósito, referencia) de la institución: un anónimo con un solo id de alta no agota el cupo de membresías
+    # ...and before that, per (purpose, reference) of the institution: an anonymous user with a single sign-up id does not exhaust the membership quota
     intents-per-hour-per-ref: 5
-    # La bandeja del portal lista como atascados (solo lectura) los pedidos CLAIMED sin aviso y SETTLING sin terminar desde hace esto
+    # The portal inbox lists as stuck (read-only) the CLAIMED orders without notice and the unfinished SETTLING ones for this long
     stuck-claimed-after: PT15M
     stuck-settling-after: PT30M
   rate-limit:
-    # Ingreso con contraseña: intentos FALLIDOS (4xx) por IP y minuto; los correctos no cuentan (un aula entera entra tras la IP del colegio)
+    # Password sign-in: FAILED attempts (4xx) per IP and minute; successful ones do not count (a whole classroom enters behind the school's IP)
     login-per-minute: 20
     refresh-per-minute: 60
     registrations-per-minute: 5
     password-reset-per-minute: 5
-    # Cada POST .../material/video-uploads crea un objeto en Bunny: por IP y minuto
+    # Each POST .../material/video-uploads creates an object in Bunny: per IP and minute
     video-uploads-per-minute: 30
-    # Lecturas GET de /api/public/site/* (portada y mantenimiento) por IP y minuto; generoso porque el BFF/Worker comparte IP
+    # GET reads of /api/public/site/* (landing page and maintenance) per IP and minute; generous because the BFF/Worker shares an IP
     public-site-per-minute: 300
-    # POST /api/tenant/billing/checkout por IP y minuto: cada uno crea una suscripción en PayPal
+    # POST /api/tenant/billing/checkout per IP and minute: each one creates a subscription in PayPal
     checkout-per-minute: 10
-    # POST /api/public/membership/join por IP y minuto: cada uno crea una cuenta y una suscripción de PayPal
+    # POST /api/public/membership/join per IP and minute: each one creates an account and a PayPal subscription
     membership-join-per-minute: 5
-    # POST /api/public/membership/return y /confirm por IP y minuto
+    # POST /api/public/membership/return and /confirm per IP and minute
     membership-public-per-minute: 30
-    # POST /api/tenant/withdrawals por IP y minuto (solicitud de retiro; además del tope diario por institución)
+    # POST /api/tenant/withdrawals per IP and minute (withdrawal request; in addition to the daily cap per institution)
     withdrawal-request-per-minute: 10
-    # GET /api/public/calendar/feed/* (feed de suscripción al calendario) por IP y minuto
+    # GET /api/public/calendar/feed/* (calendar subscription feed) per IP and minute
     calendar-feed-per-minute: 60
-    # GET /api/public/certificates/* (verificación pública de certificados y su PDF) por IP y minuto: que nadie recorra códigos
+    # GET /api/public/certificates/* (public certificate verification and its PDF) per IP and minute: so that nobody walks through codes
     certificate-verify-per-minute: 30
-    # POST /api/auth/sso/start, /api/public/sso/callback y /api/auth/sso/exchange (ingreso con Google y Microsoft) por IP y minuto
+    # POST /api/auth/sso/start, /api/public/sso/callback and /api/auth/sso/exchange (sign-in with Google and Microsoft) per IP and minute
     sso-start-per-minute: 60
     sso-callback-per-minute: 60
     sso-exchange-per-minute: 60
-    # POST /api/tenant/courses/*/quizzes/*/attempts (empezar un intento) por IP y minuto, en todos los cuestionarios: solo un techo contra
-    # inundaciones (colegios enteros comparten IP); las claves equivocadas se frenan por persona y cuestionario (10 por minuto)
+    # POST /api/tenant/courses/*/quizzes/*/attempts (start an attempt) per IP and minute, across all quizzes: only a ceiling against
+    # floods (whole schools share an IP); wrong keys are throttled per person and quiz (10 per minute)
     quiz-attempt-start-per-minute: 2000
   platform:
-    # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
+    # false in the public app: /api/platform/**, the platform login and the kind=platform tokens are disabled (platform-app serves them).
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}
     bootstrap-admin-email: ${PLATFORM_ADMIN_EMAIL:}
     bootstrap-admin-password: ${PLATFORM_ADMIN_PASSWORD:}
     login-throttle:
-      # Login de plataforma, en BD (común a todas las réplicas): desde direcciones no reconocidas para la cuenta, `threshold`
-      # intentos por `window`; después 429 sin evaluar la contraseña. Una dirección queda reconocida `remember` tras un login
-      # correcto y deja de serlo con `threshold` fallos seguidos. threshold: 0 lo desactiva.
+      # Platform login, in the database (common to all replicas): from addresses not recognized for the account, `threshold`
+      # attempts per `window`; after that 429 without evaluating the password. An address stays recognized for `remember` after a successful
+      # login and stops being so with `threshold` consecutive failures. threshold: 0 disables it.
       threshold: 5
       window: PT30M
       remember: P90D
   scheduling:
-    # Tareas periódicas: reconciliación de matrículas (ventanas de fechas, cohortes) y respaldos programados.
+    # Periodic tasks: enrolment reconciliation (date windows, cohorts) and scheduled backups.
     enabled: ${APP_SCHEDULING_ENABLED:true}
   backup:
-    # false = ejecutar los trabajos en la propia petición (solo tests). Los paquetes viven siempre en S3.
+    # false = run the jobs within the request itself (tests only). The packages always live in S3.
     async: true
-    # Espacio de trabajo efímero (se borra al terminar cada trabajo). Vacío = directorio temporal del sistema.
-    # En Cloud Run el disco es memoria: dimensionar la instancia según el tamaño de las instituciones.
+    # Ephemeral workspace (deleted when each job ends). Empty = system temporary directory.
+    # In Cloud Run the disk is memory: size the instance according to the size of the institutions.
     temp-dir: ${BACKUP_TEMP_DIR:}
     max-archive-bytes: 2147483648
   material:
-    # Cada cuánto se materializa lo programado (la lectura ya lo muestra en cuanto llega su fecha).
+    # How often what is scheduled gets materialized (reads already show it as soon as its date arrives).
     publish-delay: ${MATERIAL_PUBLISH_DELAY:PT1M}
-    # Limpieza de lo abandonado: subidas de vídeo sin terminar (48 h), assets PENDING y material READY sin ítem (24 h).
+    # Cleanup of what was abandoned: unfinished video uploads (48 h), PENDING assets and READY material without an item (24 h).
     cleanup-delay: ${MATERIAL_CLEANUP_DELAY:PT1H}
     stale-upload-age: PT48H
     orphan-asset-age: PT24H
@@ -324,20 +324,20 @@ app:
     path-style: ${S3_PATH_STYLE:true}
     public-base-url: ${S3_PUBLIC_BASE_URL:}
     max-upload-bytes: 10485760
-    # Entrega de vídeo S3 por el borde (Worker aulasvirtuales-media, docs/deploy.md §22). Sin base-url y signing-key, GET prefirmado de R2.
-    # ttl: vigencia de la URL de reproducción de un vídeo S3 (del token del borde y del GET prefirmado por igual).
+    # S3 video delivery through the edge (Worker aulasvirtuales-media, docs/deploy.md §22). Without base-url and signing-key, presigned R2 GET.
+    # ttl: lifetime of the playback URL of an S3 video (of the edge token and of the presigned GET alike).
     edge:
       base-url: ${MEDIA_EDGE_BASE_URL:}
       signing-key: ${MEDIA_EDGE_SIGNING_KEY:}
       ttl: ${MEDIA_EDGE_TTL:PT1H}
     material:
-      # Tope técnico de un PUT de material de curso (los límites de negocio son las cuotas del módulo material).
+      # Technical cap of a course material PUT (the business limits are the material module's quotas).
       max-upload-bytes: ${S3_MATERIAL_MAX_UPLOAD_BYTES:1073741824}
     forum:
-      # Tope de un adjunto de la comunidad del curso; el efectivo nunca supera el tope técnico de un PUT (material.max-upload-bytes).
+      # Cap of a course community attachment; the effective one never exceeds the technical cap of a PUT (material.max-upload-bytes).
       max-attachment-bytes: ${S3_FORUM_MAX_ATTACHMENT_BYTES:10485760}
     assignment:
-      # Tope de un archivo de entrega de tarea; el efectivo nunca supera el tope técnico de un PUT (material.max-upload-bytes).
+      # Cap of an assignment submission file; the effective one never exceeds the technical cap of a PUT (material.max-upload-bytes).
       max-upload-bytes: ${S3_ASSIGNMENT_MAX_UPLOAD_BYTES:26214400}
     conditional-put: ${S3_CONDITIONAL_PUT:true}
   media:
@@ -347,16 +347,16 @@ app:
       poll-delay: PT15S
       upload-timeout: PT2M
     youtube:
-      # Título de los vídeos pegados (oEmbed, host fijo, 3 s, sin redirecciones). false = sin llamadas externas.
+      # Title of pasted videos (oEmbed, fixed host, 3 s, no redirects). false = no external calls.
       oembed-enabled: ${MEDIA_YOUTUBE_OEMBED_ENABLED:true}
       oembed-url: https://www.youtube.com/oembed
       timeout: 3s
     bunny:
-      # API de Bunny Stream (los tests la apuntan a un servidor local). Las credenciales son ajustes del portal, no variables.
+      # Bunny Stream API (the tests point it to a local server). The credentials are portal settings, not variables.
       api-base-url: ${MEDIA_BUNNY_API_BASE_URL:https://video.bunnycdn.com}
       tus-endpoint: https://video.bunnycdn.com/tusupload
       player-base-url: https://player.mediadelivery.net/embed
-      # Base pública de la API para la URL del webhook que se pega en Bunny (topología Cloudflare: api.<dominio>).
+      # Public base of the API for the webhook URL that is pasted into Bunny (Cloudflare topology: api.<domain>).
       webhook-base-url: ${MEDIA_BUNNY_WEBHOOK_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
       connect-timeout: 5s
       request-timeout: 10s
@@ -366,14 +366,14 @@ app:
       poll-delay: ${MEDIA_BUNNY_POLL_DELAY:PT2M}
       deletion-delay: ${MEDIA_BUNNY_DELETION_DELAY:PT1M}
     videoservice:
-      # Servicio de vídeo propio (VIDEO_SERVICE). Las credenciales y URLs del servicio son ajustes del portal, no variables.
-      # Base pública de la API para la URL del webhook que se pega en el servicio (topología Cloudflare: api.<dominio>).
+      # Own video service (VIDEO_SERVICE). The credentials and URLs of the service are portal settings, not variables.
+      # Public base of the API for the webhook URL that is pasted into the service (Cloudflare topology: api.<domain>).
       webhook-base-url: ${MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
       connect-timeout: 5s
       request-timeout: 10s
-      # Vigencia del token de reproducción; el servicio admite hasta 24 h (PT24H), más y el arranque falla.
+      # Lifetime of the playback token; the service admits up to 24 h (PT24H), more and startup fails.
       playback-ttl: ${MEDIA_VIDEOSERVICE_PLAYBACK_TTL:PT2H}
-      # Vigencia mínima del póster firmado (la URL se redondea a la hora para que sea estable: vale entre este tiempo y 1 h más); entre PT1H y PT23H, fuera de ese rango el arranque falla (el servicio rechaza más de 24 h).
+      # Minimum lifetime of the signed poster (the URL is rounded to the hour so that it is stable: it is valid between this time and 1 h more); between PT1H and PT23H, outside that range startup fails (the service rejects more than 24 h).
       poster-validity: ${MEDIA_VIDEOSERVICE_POSTER_VALIDITY:PT3H}
       origins-sync-delay: ${MEDIA_VIDEOSERVICE_ORIGINS_SYNC_DELAY:PT10M}
       knowledge:
@@ -386,8 +386,8 @@ app:
         batch-size: 64
         max-per-tick: 256
   ai:
-    # Solo tests: endpoint alternativo de Bedrock. Las credenciales y modelos son ajustes del portal, no variables.
+    # Tests only: alternative Bedrock endpoint. The credentials and models are portal settings, not variables.
     bedrock-endpoint: ${AI_BEDROCK_ENDPOINT:}
-    # Oyente LISTEN/NOTIFY del cupo global (una conexión propia por proceso). false si Postgres va tras un pooler en modo transacción.
+    # LISTEN/NOTIFY listener of the global quota (one connection of its own per process). false if Postgres is behind a pooler in transaction mode.
     listener-enabled: ${AI_LISTENER_ENABLED:true}
     max-permits-cap: 1000

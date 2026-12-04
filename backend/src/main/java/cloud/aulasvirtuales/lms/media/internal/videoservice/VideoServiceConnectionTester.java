@@ -9,9 +9,9 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
 
 /**
- * «Probar conexión» (spec §3.1): {@code auth} = {@code GET /v1/integration}, {@code profile} (solo si hay perfil) = que exista en
- * {@code GET /v1/storage-profiles}, {@code delivery} = {@code HEAD <entrega>/assets/player.js} con 200. Sin guardar nada; los mensajes
- * nunca llevan la clave ni las URLs.
+ * «Probar conexión» (spec §3.1): {@code auth} = {@code GET /v1/integration}, {@code profile} (only if there is a profile) = that it exists in
+ * {@code GET /v1/storage-profiles}, {@code delivery} = {@code HEAD <entrega>/assets/player.js} with 200. Nothing is stored; the messages
+ * never carry the key or the URLs.
  */
 @Component
 public class VideoServiceConnectionTester {
@@ -65,8 +65,8 @@ public class VideoServiceConnectionTester {
     }
 
     /**
-     * Texto para la consola. Con status 0 un texto fijo por código; con respuesta, solo el código HTTP. Se evita {@code e.getMessage()} por
-     * prudencia: aunque desde el SDK 0.3.0 los mensajes de error locales son constantes, el de una respuesta del servidor no es nuestro.
+     * Text for the console. With status 0 a fixed text per code; with a response, only the HTTP code. {@code e.getMessage()} is avoided out of
+     * caution: although since SDK 0.3.0 the local error messages are constants, that of a server response is not ours.
      */
     public static String describe(VideoServiceException e) {
         // ComputeHub blocks first: a 403 from the hub is not a rejected key

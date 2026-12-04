@@ -13,9 +13,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.core.env.Environment;
 
 /**
- * Invariante de esquema: toda tabla del esquema public con columna {@code tenant_id} (salvo {@code tenant_domain}, que
- * se consulta antes de conocer el tenant) tiene RLS activada y forzada y la política {@code tenant_isolation} con
- * USING y WITH CHECK. Una tabla nueva con tenant_id obliga a actualizar {@link #EXPECTED}, y por tanto a revisar su RLS.
+ * Schema invariant: every table of the public schema with a {@code tenant_id} column (except {@code tenant_domain}, which
+ * is queried before knowing the tenant) has RLS enabled and forced and the {@code tenant_isolation} policy with
+ * USING and WITH CHECK. A new table with tenant_id forces updating {@link #EXPECTED}, and therefore reviewing its RLS.
  */
 class RlsInvariantTest extends AbstractIntegrationTest {
 
@@ -41,7 +41,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
     @Autowired Environment env;
 
     private JdbcTemplate ownerJdbc() {
-        // credenciales del dueño del esquema (Flyway): las tablas y políticas son catálogos legibles por cualquier rol
+        // schema owner credentials (Flyway): tables and policies are catalogs readable by any role
         return new JdbcTemplate(new DriverManagerDataSource(env.getRequiredProperty("spring.flyway.url"),
                 env.getRequiredProperty("spring.flyway.user"), env.getRequiredProperty("spring.flyway.password")));
     }
@@ -83,8 +83,8 @@ class RlsInvariantTest extends AbstractIntegrationTest {
 
     @Test
     void onlyTheWebhookLookupTablesHaveAPolicyBesidesTenantIsolation() {
-        // los webhooks sin tenant en sesión (Bunny: media_video; RealtimeKit: event y event_recording, V39) necesitan definer_lookup;
-        // cualquier otra política extra debe revisarse a mano
+        // webhooks without a tenant in the session (Bunny: media_video; RealtimeKit: event and event_recording, V39) need definer_lookup;
+        // any other extra policy must be reviewed by hand
         List<Map<String, Object>> others = ownerJdbc().queryForList(
                 "SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public' AND policyname <> 'tenant_isolation'");
         assertThat(others).containsExactlyInAnyOrder(

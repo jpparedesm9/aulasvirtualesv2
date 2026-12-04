@@ -14,14 +14,14 @@ import type { MeResponse } from '@/lib/tenant/types';
 
 export interface PlatformShellProps {
   me: MeResponse;
-  /** Idioma del administrador cuando aún no hay cookie `av_locale` (ver `useLocaleSeed`). */
+  /** Administrator's language when there is no `av_locale` cookie yet (see `useLocaleSeed`). */
   initialLocale?: string;
   children: ReactNode;
 }
 
 /**
- * Shell de la consola de plataforma. A diferencia de `TenantShell` no monta `useSessionKeepAlive`: las cuentas de plataforma no
- * tienen refresh token (el access token dura 1 h) y el proxy envía las sesiones caducadas a /login.
+ * Platform console shell. Unlike `TenantShell` it does not mount `useSessionKeepAlive`: platform accounts have no
+ * refresh token (the access token lasts 1 h) and the proxy sends expired sessions to /login.
  */
 export function PlatformShell(props: PlatformShellProps) {
   return <NavigateProvider><PlatformShellContent {...props} /></NavigateProvider>;
@@ -33,7 +33,7 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
   const router = useRouter();
   const navigate = useNavigate();
   useLocaleSeed(initialLocale, me.id);
-  // Contador del portal (spec C §7, R14): solicitudes por revisar; si la petición falla no hay píldora.
+  // Portal counter (spec C §7, R14): requests to review; if the request fails there is no pill.
   const { data: counts } = useWithdrawalCounts();
   const pendingWithdrawals = counts?.requested ?? 0;
 
@@ -73,7 +73,7 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
     ],
   }];
   const logout = async () => {
-    clearAllQuizStorage(browserStorage());   // mismo navegador que el de la institución: no deja respuestas de examen
+    clearAllQuizStorage(browserStorage());   // same browser as the institution's: leaves no exam answers
     await fetch('/bff/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
     navigate.replace('/login');
     router.refresh();

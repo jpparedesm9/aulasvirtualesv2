@@ -27,13 +27,13 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Servicio de vídeo propio (VIDEO_SERVICE) simulado en un HttpServer local (uno por JVM), calcado de {@link FakeBunny}.
- * AbstractIntegrationTest no lo cablea: los tests lo apuntan con {@link VideoServiceTestSettings#configure}. Valida
- * {@code Authorization: Bearer API_KEY}, el cuerpo estricto de {@code POST /v1/videos} (campo desconocido → 400) y el
- * {@code contentType} en minúsculas. El estado es global a la JVM: los consumidores llaman a {@link #reset()} en su {@code @BeforeEach}.
- * {@link #failWith} y {@link #rejectAnalysis} se evalúan ANTES de comprobar la clave. Las rutas de {@code failWith}/{@code count}
- * son exactas salvo que acaben en {@code *} (prefijo); la consulta ({@code ?deleteFiles=true}) no forma parte de la ruta.
- * Las URLs «prefirmadas» del fake ({@code /bucket/{id}}, {@code /artifacts/...}) no exigen Authorization, como las reales.
+ * Simulated own video service (VIDEO_SERVICE) on a local HttpServer (one per JVM), modeled on {@link FakeBunny}.
+ * AbstractIntegrationTest does not wire it: the tests point it with {@link VideoServiceTestSettings#configure}. It validates
+ * {@code Authorization: Bearer API_KEY}, the strict body of {@code POST /v1/videos} (unknown field → 400) and the
+ * {@code contentType} in lowercase. The state is global to the JVM: consumers call {@link #reset()} in their {@code @BeforeEach}.
+ * {@link #failWith} and {@link #rejectAnalysis} are evaluated BEFORE checking the key. The paths of {@code failWith}/{@code count}
+ * are exact unless they end in {@code *} (prefix); the query ({@code ?deleteFiles=true}) is not part of the path.
+ * The fake's «presigned» URLs ({@code /bucket/{id}}, {@code /artifacts/...}) do not require Authorization, like the real ones.
  */
 public final class FakeVideoService {
     public static final String API_KEY = "vp_test_key_fake_AAAAAAAAAAAAAAAAAAAAAAAA";
@@ -41,7 +41,7 @@ public final class FakeVideoService {
     public static final String PLAYBACK_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     public static final String WEBHOOK_SECRET = "whsec_test_fake_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
-    /** Vídeo del servicio. Campos mutables solo bajo el cerrojo del fake; los tests leen vía {@link #video}. */
+    /** Video of the service. Mutable fields only under the fake's lock; tests read through {@link #video}. */
     public static final class Video {
         public final String id;
         public final String externalId;
@@ -58,13 +58,13 @@ public final class FakeVideoService {
         public volatile boolean uploaded;
         public volatile String uploadedContentType;
         public volatile long uploadedBytes;
-        public volatile String analysisStatus;   // null = sin análisis
+        public volatile String analysisStatus;   // null = no analysis
         public volatile Integer analysisArev;
         public volatile String analysisErrorCode;
         public volatile String knowledge;
         public volatile String chunks;
         public volatile String markdown;
-        public volatile List<String> subtitleLanguages;   // null = el gateway no informa subtítulos
+        public volatile List<String> subtitleLanguages;   // null = the gateway does not report subtitles
         public volatile boolean storyboard;
 
         Video(String id, JsonNode body) {
@@ -108,7 +108,7 @@ public final class FakeVideoService {
     }
 
     public record Request(String method, String path, String query, String authorization, String body, String userAgent) { }
-    /** {@code rawBody} null → cuerpo de error del contrato con {@code code}; si no, ese cuerpo tal cual (p. ej. un 2xx con JSON roto). */
+    /** {@code rawBody} null → the contract's error body with {@code code}; otherwise, that body as is (e.g. a 2xx with broken JSON). */
     private record Failure(int status, String code, String rawBody) {
         Failure(int status, String code) { this(status, code, null); }
     }
@@ -171,10 +171,10 @@ public final class FakeVideoService {
     private volatile String webhookUrl;
     private volatile boolean rejectWebhookUrl;
 
-    /** La clave pasa a ser de otro proyecto. */
+    /** The key now belongs to another project. */
     public void setProjectId(String id) { projectId = id; }
 
-    /** Como una rotación en la consola: secreto de reproducción nuevo y huella nueva. */
+    /** Like a rotation in the console: new playback secret and new fingerprint. */
     public void rotatePlayback(String secret) {
         playbackSecret = secret;
         secretsVersion = "b".repeat(64);
@@ -207,7 +207,7 @@ public final class FakeVideoService {
 
     public String webhookUrl() { return webhookUrl; }
 
-    /** Otra instalación con la misma clave registra su URL. */
+    /** Another installation with the same key registers its URL. */
     public void setWebhookUrl(String url) { webhookUrl = url; }
 
     public static FakeVideoService get() { return INSTANCE; }
@@ -283,19 +283,19 @@ public final class FakeVideoService {
         artifactDelayMs = 0;
     }
 
-    /** Se ejecuta (una vez) tras crear un vídeo y antes de responder al {@code POST /v1/videos}: simula lo que pasa mientras AV espera. */
+    /** Runs (once) after creating a video and before answering the {@code POST /v1/videos}: simulates what happens while AV waits. */
     public void afterCreate(Runnable hook) { afterCreate = hook; }
 
     public Optional<Video> video(String id) { return Optional.ofNullable(videos.get(id)); }
 
     public int videoCount() { return videos.size(); }
 
-    /** Todos los vídeos vivos del fake, en cualquier orden. */
+    /** All the live videos of the fake, in any order. */
     public List<Video> videos() { return new ArrayList<>(videos.values()); }
 
     /**
-     * Da de alta un vídeo ya {@code ready} sin pasar por {@code POST /v1/videos} (pruebas que siembran la fila de {@code media_video} a mano);
-     * devuelve su id {@code vid_…}.
+     * Registers an already {@code ready} video without going through {@code POST /v1/videos} (tests that seed the {@code media_video} row by hand);
+     * returns its {@code vid_…} id.
      */
     public synchronized String register(String externalId, String collection) {
         ObjectNode body = json.createObjectNode();
@@ -312,7 +312,7 @@ public final class FakeVideoService {
         return v.id;
     }
 
-    /** Cuerpo de la última creación (para asertar el cuerpo exacto enviado), si hubo alguna. */
+    /** Body of the last creation (to assert the exact body sent), if there was any. */
     public Optional<JsonNode> lastCreateBody() {
         return requests.reversed().stream().filter(r -> r.method().equals("POST") && r.path().equals("/v1/videos")).findFirst().map(r -> json.readTree(r.body()));
     }
@@ -325,12 +325,12 @@ public final class FakeVideoService {
 
     public void setProfiles(List<String> p) { profiles = List.copyOf(p); }
 
-    /** Peticiones METHOD a esa ruta (exacta, o prefijo si acaba en «*»). */
+    /** METHOD requests to that path (exact, or prefix if it ends in «*»). */
     public long count(String method, String path) {
         return requests.stream().filter(r -> r.method().equals(method) && matches(path, r.path())).count();
     }
 
-    /** Estado del servicio (awaiting_upload|created|processing|ready|failed|deleted) que devolverá GET. */
+    /** Service state (awaiting_upload|created|processing|ready|failed|deleted) that GET will return. */
     public synchronized void setStatus(String id, String status, Double durationSec, Long bytes) {
         Video v = videos.get(id);
         if (v == null) return;
@@ -339,7 +339,7 @@ public final class FakeVideoService {
         v.bytes = bytes;
     }
 
-    /** Como si el navegador hubiera hecho el PUT al bucket con {@code bytes} bytes (sin pasar por HTTP). */
+    /** As if the browser had done the PUT to the bucket with {@code bytes} bytes (without going through HTTP). */
     public synchronized void simulateUpload(String id, long bytes) {
         Video v = videos.get(id);
         if (v == null) return;
@@ -347,13 +347,13 @@ public final class FakeVideoService {
         v.uploadedBytes = bytes;
     }
 
-    /** PUT correcto: el tamaño declarado al crear. */
+    /** Successful PUT: the size declared on creation. */
     public void simulateUpload(String id) { video(id).ifPresent(v -> simulateUpload(id, v.sizeBytes)); }
 
-    /** Código de {@code error} del vídeo (p. ej. UPLOAD_EXPIRED) que devolverá GET. */
+    /** The video's {@code error} code (e.g. UPLOAD_EXPIRED) that GET will return. */
     public void setError(String id, String code) { video(id).ifPresent(v -> v.errorCode = code); }
 
-    /** Estado del análisis (none|queued|running|ready|failed; null lo quita) y su {@code arev}. */
+    /** Analysis state (none|queued|running|ready|failed; null removes it) and its {@code arev}. */
     public synchronized void setAnalysis(String id, String status, Integer arev) {
         Video v = videos.get(id);
         if (v == null) return;
@@ -361,7 +361,7 @@ public final class FakeVideoService {
         v.analysisArev = arev;
     }
 
-    /** Subtítulos (idiomas, como pistas {@code transcript} con URL de relleno) y storyboard que devolverá GET; {@code null} = gateway antiguo. */
+    /** Subtitles (languages, as {@code transcript} tracks with placeholder URL) and storyboard that GET will return; {@code null} = old gateway. */
     public synchronized void setSubtitles(String id, List<String> languages, boolean storyboard) {
         Video v = videos.get(id);
         if (v == null) return;
@@ -371,10 +371,10 @@ public final class FakeVideoService {
 
     private volatile String artifactOrigin;
 
-    /** Origen (esquema://host[:puerto]) con el que el fake firma las URLs de artefactos; {@code null} = el de su propia API (el SDK lo da por bueno). */
+    /** Origin (scheme://host[:port]) the fake signs artifact URLs with; {@code null} = that of its own API (the SDK accepts it). */
     public void artifactOrigin(String origin) { this.artifactOrigin = origin; }
 
-    /** Deja el análisis {@code ready} con esos artefactos, servidos en {@code /artifacts/{id}/…} (sin Authorization). */
+    /** Leaves the analysis {@code ready} with those artifacts, served at {@code /artifacts/{id}/…} (without Authorization). */
     public synchronized void setKnowledge(String id, int arev, String knowledgeJson, String chunksJsonl, String markdown) {
         Video v = videos.get(id);
         if (v == null) return;
@@ -385,16 +385,16 @@ public final class FakeVideoService {
         v.markdown = markdown;
     }
 
-    /** Responde {@code status} con {@code {"error":{"code"}}} a toda petición METHOD a esa ruta (exacta, o prefijo con «*»). */
+    /** Answers {@code status} with {@code {"error":{"code"}}} to every METHOD request to that path (exact, or prefix with «*»). */
     public void failWith(String method, String path, int status, String code) { failures.put(method + " " + path, new Failure(status, code)); }
 
-    /** Responde {@code status} con {@code rawBody} tal cual (sin mirar la clave) a METHOD en esa ruta: p. ej. un 200 con JSON roto. */
+    /** Answers {@code status} with {@code rawBody} as is (without looking at the key) to METHOD on that path: e.g. a 200 with broken JSON. */
     public void respondRaw(String method, String path, int status, String rawBody) { failures.put(method + " " + path, new Failure(status, "", rawBody)); }
 
     /**
-     * Responde 200 con un JSON {@code {"origins":["xxxx…"],"max":50}} de EXACTAMENTE {@code totalBytes} bytes (ASCII) a METHOD en esa ruta:
-     * sirve para probar el tope de respuesta del SDK con {@code GET /v1/allowed-origins}. El relleno es {@code "SECRETBODY"} repetido, para que
-     * un test pueda comprobar que no se filtra a mensajes ni logs.
+     * Answers 200 with a JSON {@code {"origins":["xxxx…"],"max":50}} of EXACTLY {@code totalBytes} bytes (ASCII) to METHOD on that path:
+     * it serves to test the SDK's response cap with {@code GET /v1/allowed-origins}. The filler is {@code "SECRETBODY"} repeated, so that
+     * a test can check that it does not leak into messages or logs.
      */
     public void respondOversizedJson(String method, String path, int totalBytes) {
         String head = "{\"origins\":[\"", tail = "\"],\"max\":50}";
@@ -406,19 +406,19 @@ public final class FakeVideoService {
 
     public void clearFailures() { failures.clear(); }
 
-    /** Retrasa {@code ms} la respuesta de cada artefacto ({@code /artifacts/...}); 0 = sin retraso. {@link #reset()} lo apaga. */
+    /** Delays the response of each artifact ({@code /artifacts/...}) by {@code ms}; 0 = no delay. {@link #reset()} turns it off. */
     public void artifactDelay(long ms) { this.artifactDelayMs = ms; }
 
-    /** {@code POST /v1/videos} con bloque {@code analysis} se rechaza con ese error y sin crear nada (p. ej. 403 ANALYSIS_NOT_ENABLED). */
+    /** {@code POST /v1/videos} with an {@code analysis} block is rejected with that error and nothing is created (e.g. 403 ANALYSIS_NOT_ENABLED). */
     public void rejectAnalysis(int status, String code) { analysisRejection = new Failure(status, code); }
 
-    /** {@code POST /v1/videos/:id/analysis} (pedir el análisis de un vídeo ya subido) se rechaza con ese error y sin tocar el análisis. */
+    /** {@code POST /v1/videos/:id/analysis} (requesting the analysis of an already uploaded video) is rejected with that error without touching the analysis. */
     public void rejectAnalysisRequest(int status, String code) { analysisRequestRejection = new Failure(status, code); }
 
-    /** El {@code status} que devuelve el 202 de la petición de análisis (por defecto «queued»; un valor ajeno al contrato prueba la lista blanca). */
+    /** The {@code status} returned by the 202 of the analysis request (by default «queued»; a value outside the contract tests the allow list). */
     public void acceptAnalysisWithStatus(String status) { acceptedStatus = status; }
 
-    /** Cuerpo de webhook {@code {event, [rev,] video}} con la vista actual del vídeo (el test lo altera y lo firma con {@link #sign}). */
+    /** Webhook body {@code {event, [rev,] video}} with the current view of the video (the test alters it and signs it with {@link #sign}). */
     public String webhookBody(String id, String event) {
         Video v = videos.get(id);
         ObjectNode n = json.createObjectNode();
@@ -434,7 +434,7 @@ public final class FakeVideoService {
         return json.writeValueAsString(n);
     }
 
-    /** {@code X-Video-Signature}: {@code "sha256=" + hex(HMAC-SHA256(secret, ts + "." + body))}. Implementación propia del test. */
+    /** {@code X-Video-Signature}: {@code "sha256=" + hex(HMAC-SHA256(secret, ts + "." + body))}. The test's own implementation. */
     public static String sign(String secret, long ts, String body) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
@@ -455,7 +455,7 @@ public final class FakeVideoService {
             String path = ex.getRequestURI().getPath();
             String auth = ex.getRequestHeaders().getFirst("Authorization");
             byte[] raw = ex.getRequestBody().readAllBytes();
-            // el cuerpo de un PUT al «bucket» es el vídeo: no se guarda, solo su tamaño
+            // the body of a PUT to the «bucket» is the video: it is not stored, only its size
             String body = path.startsWith("/bucket/") || path.startsWith("/upload/") ? "(" + raw.length + " bytes)"
                     : new String(raw, StandardCharsets.UTF_8);
             requests.add(new Request(method, path, ex.getRequestURI().getRawQuery(), auth, body, ex.getRequestHeaders().getFirst("User-Agent")));
@@ -488,7 +488,7 @@ public final class FakeVideoService {
                 return;
             }
             if (path.equals("/delivery/assets/player.js") && (method.equals("GET") || method.equals("HEAD"))) {
-                // la entrega es pública (sin Authorization): el reproductor que «Probar conexión» comprueba con HEAD
+                // the delivery is public (no Authorization): the player that «Probar conexión» checks with HEAD
                 ex.getResponseHeaders().add("Content-Type", "text/javascript");
                 ex.sendResponseHeaders(200, method.equals("HEAD") ? -1 : 0);
                 if (method.equals("GET")) ex.getResponseBody().close();
@@ -534,7 +534,7 @@ public final class FakeVideoService {
                     error(ex, 409, "ANALYSIS_EXISTS", "ya hay un análisis");
                     return;
                 }
-                if (!active || v.analysisArev == null) {           // un análisis en cola o en curso se devuelve tal cual (mismo arev)
+                if (!active || v.analysisArev == null) {           // a queued or running analysis is returned as is (same arev)
                     v.analysisArev = v.analysisArev == null ? 1 : v.analysisArev + 1;
                 }
                 v.analysisStatus = "queued";
@@ -794,7 +794,7 @@ public final class FakeVideoService {
         for (Video old : videos.values()) {
             if (!old.externalId.equals(n.path("externalId").asString())) continue;
             if (old.createBody.path("source").equals(n.path("source")) && old.collection.equals(n.path("collection").asString())) {
-                // replay: misma vista y bloque upload nuevo; si la subida ya avanzó (17.6) no hay bloque upload
+                // replay: same view and new upload block; if the upload already advanced (17.6) there is no upload block
                 reply(ex, 200, json.writeValueAsString(old.status.equals("awaiting_upload") ? withUpload(view(old), old) : view(old)));
             } else {
                 error(ex, 409, "EXTERNAL_ID_CONFLICT", "externalId ya usado con otra fuente");
