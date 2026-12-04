@@ -2808,6 +2808,27 @@ En una institución de prueba, con el servicio ya configurado.
 
 **Idea de reversión manual del esquema** (no probada; solo si no hay filas `VIDEO_SERVICE` y no se puede restaurar el respaldo): con el rol dueño y `app`/`platform-app` parados, volver a crear `tenant_quota.bunny_enabled boolean NOT NULL DEFAULT false` y ponerla en `true` donde `video_provider = 'BUNNY'`, quitar las tablas y columnas nuevas de V37 y la fila `version = '37'` de `flyway_schema_history`. Se pierde la distinción de `S3` explícito (el modelo anterior no la tiene). Preferir restaurar el volcado.
 
+### 33.5 Documentos (OCR) — V65
+
+Mismo gateway, proyecto y URL de webhook que el vídeo. Diseño: `docs/superpowers/specs/2026-12-04-documentos-conexion-y-ocr-diseno.md`.
+
+**Antes de desplegar (en ComputeHub, proyecto de AulasVirtuales; lo hace el responsable de la plataforma):**
+
+1. Activar **Documentos** en el proyecto.
+2. Poner precio a `document-mb` y `ocr-mb`.
+3. Revisar saldo y tope de gasto.
+4. Crear una **clave de documentos**. Se pega solo en la consola de plataforma: nunca en un chat, en el repositorio ni en una variable de entorno.
+
+**Despliegue.** Sin variables nuevas obligatorias (`app.media.documents.poll-delay` y `upload-timeout` traen `PT15S` y `PT2M`). V65 (`media_document_job`) es aditiva: el backend N-1 la ignora. Reconstruir `app` ×2 y `platform-app` y redesplegar los Workers. La API de pruebas la sirve `platform-app`, que **sube el archivo desde el servidor** a la URL firmada del servicio (necesita salida HTTPS al gateway y al bucket del perfil); la recogida, la limpieza y el webhook corren en `app`. Los ajustes son `media.documents.*`.
+
+**Conectar.** `/console/settings/video-service`, sección **Documentos**: pegar la clave. Debe decir «Documentos conectado», el mismo proyecto que el vídeo y «Webhook registrado».
+
+**Prueba real (gasta GPU: pide aprobación aparte).** `/console/settings/ocr-test`: subir un PDF pequeño escaneado con OCR activado; debe pasar a «Lista» y mostrar texto, imágenes, JSON y avisos. Borrar la prueba al terminar.
+
+**Vigilar:** filas `media_document_job` en `FAILED` (`error_code`) o con `remote_deleted = false` terminadas (el servicio las borra solo a los 7 días); logs de `DocumentCollector` (solo estados y códigos).
+
+**Reversión:** «Desconectar documentos» en la consola. El vídeo no se toca. La tabla puede quedarse.
+
 ## 34. Reuniones en la plataforma con RealtimeKit (V39)
 
 Spec: `docs/superpowers/specs/2026-11-03-reuniones-realtimekit-diseno.md` (sus §6, §8, §10 y §11 son el origen de esta sección) · plan: `docs/superpowers/plans/2026-11-03-reuniones-realtimekit.md` · decisiones y desviaciones: ADR 0095, `memory/decisions/0095-reuniones-realtimekit-grabadas-a-r2.md`. Fusionada en `main` (`03438ea6`) y **desplegada en producción el 2026-11-04** (pasos 1 a 4 de 34.4: respaldo `pre-v39-20261104.dump`, V39 ensayada y aplicada, backend y los dos Workers); el interruptor sigue **apagado** en todas las instituciones y los pasos 5 a 7 (consola, webhook, activar en `testing`) y 34.5 siguen pendientes. Requiere V38 ya aplicada: Flyway 38 → 39.

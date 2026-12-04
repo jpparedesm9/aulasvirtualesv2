@@ -2,11 +2,15 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-12-03
+actualizado: 2026-12-04
 tags: [contexto, disenador-ia, propuesta, manual-local, intellij, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc, cursos, administracion, tabla]
 ---
 
 # Estado actual
+
+## Documentos (OCR): conexión con la clave y «Probar OCR» (2026-12-04, sin fusionar ni desplegar)
+
+[[0148-documentos-con-la-clave-y-ocr]]: hecho en la rama `claude/documentos-ocr-9a347a` (SDK 0.8.0, V65 aditiva, conexión en «Servicio de vídeo», conversión en `media`, página «Probar OCR»). Probado solo contra el servicio simulado. **Pendiente:** aprobar la fusión a `main`; antes de desplegar, activar Documentos en ComputeHub, precio, saldo y clave; después, etiqueta y prueba real (gasta GPU, se aprueba aparte). Pasos en `docs/deploy.md` §33.5.
 
 ## v2.21.0: el servicio de vídeo se conecta con solo la clave API (2026-12-03)
 

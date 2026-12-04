@@ -5,7 +5,7 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
-- (nada)
+- media: **documentos (OCR)** se conecta con solo la clave; operación interna de conversión (V65, aditiva; salidas privadas bajo `/prv/` y eventos) y página **Probar OCR** en la consola de plataforma; SDK de vídeo `0.8.0`; el campo de clave de vídeo rechaza una clave que no es de vídeo (ADR-0148; sin variables nuevas obligatorias).
 
 ## v2.21.0 (2026-12-03)
 

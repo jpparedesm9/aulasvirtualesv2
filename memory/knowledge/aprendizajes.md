@@ -1,12 +1,17 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-23
+actualizado: 2026-12-04
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## Documentos y el servicio falso (2026-12-04) — ver [[0148-documentos-con-la-clave-y-ocr]]
+- **`VideoServiceTestSettings.clear` borra también la URL base:** una llamada posterior en la misma prueba va al servicio público real. Reponer `media.videoservice.api_base_url` antes de seguir.
+- **El gateway tiene un webhook y un secreto por proyecto:** vídeo y documentos comparten receptor; hay que verificar la firma con los dos secretos guardados, porque una rotación llega a uno antes que al otro.
+- **Las respuestas JSON de documentos no caben en el tope de 256 KiB del vídeo:** hacia las 300 imágenes la lista de artefactos lo supera (las llamadas de documentos usan 4 MiB).
 
 ## Corromper un valor aleatorio con un valor fijo falla 1 de cada 256 (2026-11-23) — ver [[0142-ci-de-pruebas-en-github-actions]]
 - **Para estropear datos cifrados a propósito, invierte los bits (`# 255`), no los sobrescribas con una constante:** si el byte ya valía la constante, no pasa nada y la prueba que espera un error falla de forma esporádica. Fijar el byte a esa constante «para probar el peor caso» no sirve: ya lo corrompe. Hay que buscar un valor que lo tenga de forma natural (aquí, 45 sellados).
