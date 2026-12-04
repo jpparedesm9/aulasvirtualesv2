@@ -95,6 +95,70 @@ public class DocumentJobStore {
         jdbc.update("DELETE FROM media_document_job WHERE id = ? AND" + OF_TENANT, id, tenantId);
     }
 
+    /** Whether the row exists, whatever its tenant: only for the collector, which already holds it. */
+    boolean exists(UUID id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM media_document_job WHERE id = ?)", Boolean.class, id));
+    }
+
+    /**
+     * Function: lease
+     *
+     * Takes up to five due jobs for ten minutes; the ones another instance is taking are skipped. Their {@code next_check_at}
+     * becomes null while held.
+     *
+     * Parameters:
+     *
+     *    token - Identifies this round; every later write requires it.
+     */
+    List<DocumentJob> lease(UUID token) {
+        return jdbc.query("UPDATE media_document_job SET lease_until = now() + interval '10 minutes', lease_token = ?, "
+                + "next_check_at = NULL, updated_at = now() WHERE id IN (SELECT id FROM media_document_job WHERE status = 'PROCESSING' "
+                + "AND (next_check_at IS NULL OR next_check_at <= now()) AND (lease_until IS NULL OR lease_until < now()) "
+                + "ORDER BY next_check_at NULLS FIRST LIMIT 5 FOR UPDATE SKIP LOCKED) RETURNING " + COLUMNS, this::map, token);
+    }
+
+    /** Extends the lease; false if it is no longer ours. */
+    boolean renewLease(UUID id, UUID token) {
+        return jdbc.update("UPDATE media_document_job SET lease_until = now() + interval '10 minutes' "
+                + "WHERE id = ? AND lease_token = ? AND status = 'PROCESSING'", id, token) == 1;
+    }
+
+    /** Releases the job until later; a check brought forward by a webhook meanwhile stays. */
+    void reschedule(UUID id, UUID token, Duration delay, int failures) {
+        jdbc.update("UPDATE media_document_job SET next_check_at = COALESCE(next_check_at, now() + make_interval(secs => ?)), "
+                + "failures = ?, lease_token = NULL, lease_until = NULL, updated_at = now() WHERE id = ? AND lease_token = ?",
+                (double) delay.toSeconds(), failures, id, token);
+    }
+
+    boolean markReady(UUID id, UUID token, int pages, Integer scannedPages, int imageCount, long outputBytes, List<String> warnings) {
+        return jdbc.update("UPDATE media_document_job SET status = 'READY', pages = ?, scanned_pages = ?, image_count = ?, "
+                + "output_bytes = ?, warnings = CAST(? AS jsonb), next_check_at = NULL, lease_token = NULL, lease_until = NULL, "
+                + "finished_at = now(), updated_at = now() WHERE id = ? AND lease_token = ? AND status = 'PROCESSING'",
+                pages, scannedPages, imageCount, outputBytes, mapper.writeValueAsString(warnings), id, token) == 1;
+    }
+
+    boolean markFailed(UUID id, UUID token, String errorCode, String errorMessage) {
+        return jdbc.update("UPDATE media_document_job SET status = 'FAILED', error_code = ?, error_message = ?, next_check_at = NULL, "
+                + "lease_token = NULL, lease_until = NULL, finished_at = now(), updated_at = now() "
+                + "WHERE id = ? AND lease_token = ? AND status = 'PROCESSING'", errorCode, errorMessage, id, token) == 1;
+    }
+
+    void setRemoteDeleted(UUID id) {
+        jdbc.update("UPDATE media_document_job SET remote_deleted = true, updated_at = now() WHERE id = ?", id);
+    }
+
+    /** Submissions left halfway (the process died): failed in one statement, so only one instance gets each. */
+    List<DocumentJob> failInterruptedSubmissions() {
+        return jdbc.query("UPDATE media_document_job SET status = 'FAILED', error_code = 'SUBMIT_INTERRUPTED', finished_at = now(), "
+                + "updated_at = now() WHERE status = 'SUBMITTING' AND created_at < now() - interval '15 minutes' RETURNING " + COLUMNS,
+                this::map);
+    }
+
+    List<UUID> platformTestsOlderThan(Duration age) {
+        return jdbc.queryForList("SELECT id FROM media_document_job WHERE tenant_id IS NULL "
+                + "AND created_at < now() - make_interval(secs => ?) ORDER BY created_at LIMIT 100", UUID.class, (double) age.toSeconds());
+    }
+
     DocumentJob map(ResultSet rs, int row) throws SQLException {
         return new DocumentJob(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), rs.getString("reference"),
                 rs.getString("filename"), rs.getString("content_type"), rs.getLong("size_bytes"), rs.getBoolean("ocr"),

@@ -93,6 +93,13 @@ public final class FakeVideoService {
         public volatile Map<String, String> uploadHeaders = Map.of();
         public volatile boolean deleted;
         public volatile boolean filesDeleted;
+        public volatile Integer pages;
+        public volatile String errorCode;
+        public volatile String errorMessage;
+        public volatile String json;
+        public volatile String markdown;
+        public volatile List<String> imageNames = List.of();
+        public volatile List<byte[]> imageBytes = List.of();
 
         FakeDocument(String id, JsonNode createBody) {
             this.id = id;
@@ -121,6 +128,8 @@ public final class FakeVideoService {
     private static final Pattern DOCUMENTS = Pattern.compile("^/v1/documents$");
     private static final Pattern DOCUMENT = Pattern.compile("^/v1/documents/([^/]+)$");
     private static final Pattern DOCUMENT_COMPLETE = Pattern.compile("^/v1/documents/([^/]+)/upload/complete$");
+    private static final Pattern DOCUMENT_ARTIFACTS = Pattern.compile("^/v1/documents/([^/]+)/runs/1/artifacts$");
+    private static final Pattern DOCUMENT_FILE = Pattern.compile("^/doc-artifacts/([^/]+)/(json|md|\\d+)$");
     private static final Pattern DOCUMENT_PUT = Pattern.compile("^/upload/([^/]+)$");
     private static final FakeVideoService INSTANCE = new FakeVideoService();
 
@@ -208,6 +217,37 @@ public final class FakeVideoService {
     /** All the documents created since the last {@link #reset()}, deleted ones included. */
     public List<FakeDocument> documents() { return new ArrayList<>(documents.values()); }
 
+    private volatile Runnable documentArtifactHook;
+
+    /**
+     * Function: setDocument
+     *
+     * Sets the state and output of a document. {@code images} is name (as in the artifact list) to bytes; its path is
+     * {@code vp-docs/<id>/r1/<name>}.
+     */
+    public synchronized void setDocument(String id, String status, int pages, String json, String md, Map<String, byte[]> images) {
+        FakeDocument d = documents.get(id);
+        d.status = status;
+        d.pages = pages;
+        d.json = json;
+        d.markdown = md;
+        d.imageNames = List.copyOf(images.keySet());
+        d.imageBytes = d.imageNames.stream().map(images::get).toList();
+    }
+
+    /** The run of the document failed with that error. */
+    public synchronized void failDocument(String id, String code, String message) {
+        FakeDocument d = documents.get(id);
+        d.status = "failed";
+        d.errorCode = code;
+        d.errorMessage = message;
+    }
+
+    public boolean documentDeleted(String id) { return documents.get(id).deleted; }
+
+    /** Runs once, before serving the next document artifact: something that happens while it is being downloaded. */
+    public void onNextDocumentArtifact(Runnable hook) { documentArtifactHook = hook; }
+
     /** Origin the upload URLs are signed with; {@code null} means the API's own. */
     public void uploadOrigin(String origin) { uploadOrigin = origin; }
 
@@ -223,6 +263,7 @@ public final class FakeVideoService {
         videos.clear();
         documents.clear();
         uploadOrigin = null;
+        documentArtifactHook = null;
         artifactOrigin = null;
         failures.clear();
         requests.clear();
@@ -431,6 +472,11 @@ public final class FakeVideoService {
                 bucketPut(ex, m.group(1), raw.length);
                 return;
             }
+            m = DOCUMENT_FILE.matcher(path);
+            if (m.matches() && method.equals("GET")) {
+                documentFile(ex, m.group(1), m.group(2));
+                return;
+            }
             m = DOCUMENT_PUT.matcher(path);
             if (m.matches() && method.equals("PUT")) {
                 documentPut(ex, m.group(1), raw);
@@ -520,6 +566,14 @@ public final class FakeVideoService {
                 if (d.status.equals("awaiting_upload")) d.status = "processing";
                 reply(ex, 200, json.writeValueAsString(documentView(d)));
             }
+            return;
+        }
+        m = DOCUMENT_ARTIFACTS.matcher(path);
+        if (m.matches() && method.equals("GET")) {
+            FakeDocument d = live(m.group(1));
+            if (d == null) error(ex, 404, "DOCUMENT_NOT_FOUND", "no existe");
+            else if (!d.status.equals("ready")) error(ex, 409, "RUN_NOT_READY", "la ejecución no está lista");
+            else reply(ex, 200, json.writeValueAsString(artifactList(d, query != null && query.contains("include=images"))));
             return;
         }
         m = DOCUMENT.matcher(path);
@@ -624,6 +678,54 @@ public final class FakeVideoService {
         ex.sendResponseHeaders(200, -1);
     }
 
+    private ObjectNode artifactList(FakeDocument d, boolean withImages) {
+        ObjectNode out = json.createObjectNode().put("run", 1);
+        var files = out.putArray("files");
+        String base = baseUrl() + "/doc-artifacts/" + d.id + "/";
+        String signature = "?X-Amz-Signature=FAKESIG";
+        String expires = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS).toString();
+        String root = "vp-docs/" + d.id + "/r1/";
+        if (d.json != null) {
+            files.addObject().put("name", "document.json").put("key", root + "document.json").put("url", base + "json" + signature)
+                    .put("expiresAt", expires);
+        }
+        if (d.markdown != null) {
+            files.addObject().put("name", "document.md").put("key", root + "document.md").put("url", base + "md" + signature)
+                    .put("expiresAt", expires);
+        }
+        if (withImages) {
+            var images = out.putArray("images");
+            for (int i = 0; i < d.imageNames.size(); i++) {
+                String name = d.imageNames.get(i);
+                images.addObject().put("name", name).put("key", root + name).put("path", root + name).put("url", base + i + signature)
+                        .put("expiresAt", expires);
+            }
+        }
+        return out;
+    }
+
+    private void documentFile(HttpExchange ex, String id, String file) throws IOException {
+        Runnable hook = documentArtifactHook;
+        documentArtifactHook = null;
+        if (hook != null) hook.run();
+        FakeDocument d = documents.get(id);
+        byte[] content = d == null ? null : switch (file) {
+            case "json" -> d.json.getBytes(StandardCharsets.UTF_8);
+            case "md" -> d.markdown.getBytes(StandardCharsets.UTF_8);
+            default -> d.imageBytes.get(Integer.parseInt(file));
+        };
+        if (content == null) {
+            error(ex, 404, "NOT_FOUND", "sin artefacto");
+            return;
+        }
+        ex.sendResponseHeaders(200, content.length);
+        try (OutputStream out = ex.getResponseBody()) {
+            out.write(content);
+        } catch (IOException ignored) {
+            // the client stopped reading: over its cap
+        }
+    }
+
     private ObjectNode documentView(FakeDocument d) {
         JsonNode up = d.createBody.path("source").path("upload");
         ObjectNode n = json.createObjectNode();
@@ -632,12 +734,26 @@ public final class FakeVideoService {
         n.put("name", up.path("filename").asString(""));
         n.put("format", "pdf");
         n.put("bytes", up.path("sizeBytes").asLong());
-        n.putNull("pages");
+        if (d.pages != null && d.status.equals("ready")) n.put("pages", d.pages);
+        else n.putNull("pages");
         n.put("status", d.status);
-        n.putNull("currentRun");
+        if (d.status.equals("ready")) n.put("currentRun", 1);
+        else n.putNull("currentRun");
         if (d.status.equals("processing")) n.put("pendingRun", 1);
         else n.putNull("pendingRun");
-        n.putNull("run");
+        if (d.status.equals("ready")) {
+            ObjectNode run = n.putObject("run").put("n", 1).put("state", "ready");
+            run.putNull("error");
+            ObjectNode stats = run.putObject("stats").put("pages", d.pages).put("scannedPages", 1).put("format", "pdf")
+                    .put("engine", "fake").put("bytesOut", 10).put("cpuSeconds", 1.0);
+            stats.putArray("warnings").add("OCR_SKIPPED: pages 1");
+        } else if (d.status.equals("failed")) {
+            ObjectNode run = n.putObject("run").put("n", 1).put("state", "failed");
+            run.putObject("error").put("code", d.errorCode).put("message", d.errorMessage).put("retryable", false);
+            run.putNull("stats");
+        } else {
+            n.putNull("run");
+        }
         n.putNull("error");
         n.put("createdAt", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
         n.putNull("readyAt");

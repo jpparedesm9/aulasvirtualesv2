@@ -341,6 +341,11 @@ app:
       max-upload-bytes: ${S3_ASSIGNMENT_MAX_UPLOAD_BYTES:26214400}
     conditional-put: ${S3_CONDITIONAL_PUT:true}
   media:
+    documents:
+      # Document conversions (app.media.documents): how often the collection task looks for due jobs and the total deadline of the
+      # upload of one file to the signed URL. The credentials are platform settings, not here.
+      poll-delay: PT15S
+      upload-timeout: PT2M
     youtube:
       # Título de los vídeos pegados (oEmbed, host fijo, 3 s, sin redirecciones). false = sin llamadas externas.
       oembed-enabled: ${MEDIA_YOUTUBE_OEMBED_ENABLED:true}
