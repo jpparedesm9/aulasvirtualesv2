@@ -10,7 +10,7 @@ tags: [contexto, disenador-ia, propuesta, manual-local, intellij, estado, docume
 
 ## Documentos (OCR): conexión con la clave y «Probar OCR» (2026-12-04, en `main`, sin desplegar)
 
-[[0148-documentos-con-la-clave-y-ocr]]: fusionado en `main` (`42e51edc`, CI nº 32 en verde) (SDK 0.8.0, V65 aditiva, conexión en «Servicio de vídeo», conversión en `media`, página «Probar OCR»). Probado solo contra el servicio simulado. **Pendiente:** antes de desplegar, activar Documentos en ComputeHub, precio, saldo y clave; después, etiqueta y prueba real (gasta GPU, se aprueba aparte). Pasos en `docs/deploy.md` §33.5. **Antes del primer archivo real:** comprobar que el bucket del perfil del servicio no deje legibles al público los intermedios `vp-docs/…` (no llevan `/prv/`). Revisión final atendida; menores aplazados: `complete` sin reintento, eventos como mucho una vez, desconectar no cancela lo que corre.
+[[0148-documentos-con-la-clave-y-ocr]]: fusionado en `main` (`42e51edc`, CI nº 32 en verde) (SDK 0.8.0, V65 aditiva, conexión en «Servicio de vídeo», conversión en `media`, página «Probar OCR»). Probado solo contra el servicio simulado. **Pendiente:** antes de desplegar, activar Documentos en ComputeHub, precio, saldo y clave; después, etiqueta y prueba real (gasta GPU, se aprueba aparte). Pasos en `docs/deploy.md` §33.5. **Bucket de intermedios `vp-docs/…` comprobado el 2026-12-04:** sin credenciales, OVH `aulas-virtuales` responde `403` al listado y a archivos existentes; no hace falta WAF ni cambiar el `rootPrefix` (§33.5, con sus límites). Revisión final atendida; menores aplazados: `complete` sin reintento, eventos como mucho una vez, desconectar no cancela lo que corre.
 
 ## v2.21.0: el servicio de vídeo se conecta con solo la clave API (2026-12-03)
 
