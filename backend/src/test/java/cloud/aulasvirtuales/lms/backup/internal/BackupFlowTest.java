@@ -762,6 +762,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "withdrawal", "withdrawal_event",          // withdrawals: global money records, never restored (billing spec C §4)
                 "calendar_feed",                           // subscription secret: never backed up (calendar spec 3D)
                 "event_recording",                         // meeting recordings: activity data tied to assets and to the external meeting; out of the backup in this phase (V39)
+                "event_meeting_session",                   // metered Nexora sessions: billing idempotency record tied to the external provider; not restored (V66)
                 "certificate_check", "certificate_order", "certificate_sweep", // work queue and state, not institution data (V52)
                 "billing_exemption", "tenant_usage_month", "tenant_credit", "tenant_pack_order", // pricing v2: exemption, usage, credits and orders, global like the rest of billing (V42)
                 "payment_intent",                          // PagoPlux payment orders: global money, never restored (V60, PagoPlux spec §4.2)

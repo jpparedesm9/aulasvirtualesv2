@@ -107,11 +107,74 @@ public class EventStore {
         return jdbc.sql("UPDATE event SET meeting_id = :m WHERE id = :id AND meeting_id IS NULL").param("id", id).param("m", meetingId).update() == 1;
     }
 
-    /** Olvida la reunión del evento (y su «en curso»): la próxima entrada crea otra. {@code false} si no tenía. */
+    /**
+     * Function: clearMeeting
+     *
+     * Forgets the event's meeting, its "live" mark and its Nexora reference: the next join creates another one.
+     *
+     * Parameters:
+     *   id - event id.
+     *
+     * Returns:
+     *   false if the event had no meeting.
+     */
     @Transactional
     public boolean clearMeeting(UUID id) {
-        return jdbc.sql("UPDATE event SET meeting_id = NULL, meeting_live_since = NULL WHERE id = :id AND meeting_id IS NOT NULL")
+        return jdbc.sql("UPDATE event SET meeting_id = NULL, meeting_live_since = NULL, meeting_ref = NULL WHERE id = :id AND meeting_id IS NOT NULL")
                 .param("id", id).update() == 1;
+    }
+
+    /**
+     * Function: setMeetingRef
+     *
+     * Stores Nexora's own meeting id ("mtg_...") on the event. Kept out of Row on purpose: only Nexora flows use it.
+     *
+     * Parameters:
+     *   eventId - event id.
+     *   ref - Nexora meeting id.
+     *
+     * Returns:
+     *   true if the event exists and the reference was stored.
+     */
+    @Transactional
+    public boolean setMeetingRef(UUID eventId, String ref) {
+        return jdbc.sql("UPDATE event SET meeting_ref = :ref WHERE id = :id").param("id", eventId).param("ref", ref).update() == 1;
+    }
+
+    /**
+     * Function: meetingRef
+     *
+     * Parameters:
+     *   eventId - event id.
+     *
+     * Returns:
+     *   Nexora's meeting id of the event, or empty if the event does not exist or has none.
+     */
+    @Transactional(readOnly = true)
+    public Optional<String> meetingRef(UUID eventId) {
+        return jdbc.sql("SELECT meeting_ref FROM event WHERE id = :id AND meeting_ref IS NOT NULL")
+                .param("id", eventId).query(String.class).optional();
+    }
+
+    /**
+     * Function: recordSession
+     *
+     * Records a metered Nexora session once: a repeated notice for the same session inserts nothing, so it never bills twice.
+     *
+     * Parameters:
+     *   tenantId - tenant that owns the event.
+     *   sessionId - Nexora session id (primary key).
+     *   eventId - event the session belongs to.
+     *   minutes - metered minutes of the session.
+     *
+     * Returns:
+     *   true only if this call inserted the row.
+     */
+    @Transactional
+    public boolean recordSession(UUID tenantId, String sessionId, UUID eventId, int minutes) {
+        return jdbc.sql("INSERT INTO event_meeting_session(tenant_id, session_id, event_id, minutes) VALUES (:t, :s, :e, :m)"
+                        + " ON CONFLICT (session_id) DO NOTHING")
+                .param("t", tenantId).param("s", sessionId).param("e", eventId).param("m", minutes).update() == 1;
     }
 
     /**
