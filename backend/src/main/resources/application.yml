@@ -153,6 +153,12 @@ app:
       webhook-keys-url: https://api.realtime.cloudflare.com/.well-known/webhooks.json
       connect-timeout: PT5S
       request-timeout: PT15S
+    # Online meetings (Nexora). The key and the webhook secret are NOT here: they are encrypted platform settings (meetings.nexora.*).
+    nexora:
+      # Fallback when the meetings.nexora.base_url setting is empty (https, or http only for localhost); empty = the setting is required.
+      default-base-url: ${CALENDAR_NEXORA_BASE_URL:}
+      connect-timeout: PT5S
+      request-timeout: PT15S
   certificate:
     # Certificates: time zone in which all printed dates are computed (issue, course start and end), the same for
     # all participants (the profile's zone is not used). There is no per-institution zone.

@@ -159,6 +159,15 @@ public final class SettingKeys {
             REALTIMEKIT_INBOX_BUCKET, REALTIMEKIT_INBOX_ACCESS_KEY, REALTIMEKIT_INBOX_SECRET_KEY, REALTIMEKIT_PRESET_HOST,
             REALTIMEKIT_PRESET_PARTICIPANT);
 
+    // Online meetings with Nexora (spec 2026-12-06): one tenant key for the whole platform. The base URL can stay empty (deployment default).
+    public static final String NEXORA_API_KEY = "meetings.nexora.api_key";                 // tenant Bearer key (nx_..., secret)
+    public static final String NEXORA_BASE_URL = "meetings.nexora.base_url";               // https://<Nexora host>; empty = app.calendar.nexora.default-base-url
+    public static final String NEXORA_WEBHOOK_SECRET = "meetings.nexora.webhook_secret";   // HMAC secret returned by "connect" (secret)
+    /** Which provider creates the rooms of new events: {@code realtimekit} or {@code nexora}. Absent = {@code realtimekit}. */
+    public static final String MEETINGS_PROVIDER = "meetings.provider";
+
+    public static final List<String> NEXORA = List.of(NEXORA_API_KEY, NEXORA_BASE_URL, NEXORA_WEBHOOK_SECRET, MEETINGS_PROVIDER);
+
     /** Contact email of the accessibility statement (spec Front A §7.2); without it the public page does not exist. */
     public static final String ACCESSIBILITY_CONTACT_EMAIL = "accessibility.contact_email";
 
