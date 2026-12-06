@@ -173,7 +173,7 @@ public class NexoraClient {
      * meetingRef - The meeting id.
      *
      * Returns:
-     * Its state, or empty when Nexora does not know it (404: deleted, unknown or from another tenant).
+     * Its state, or empty when Nexora does not know it (404 NOT_FOUND: deleted, unknown or from another tenant).
      *
      * Throws:
      * NexoraException - On any other failure.
@@ -183,7 +183,7 @@ public class NexoraClient {
         try {
             d = send(c, "GET", "/v1/meetings/" + meetingId(meetingRef), null);
         } catch (NexoraException e) {
-            if (e.status() == 404) return Optional.empty();
+            if (isNotFound(e)) return Optional.empty();
             throw e;
         }
         String status = d.path("status").asString("");
@@ -210,7 +210,7 @@ public class NexoraClient {
         try {
             d = send(c, "GET", "/v1/meetings/" + meetingId(meetingRef) + "/sessions", null);
         } catch (NexoraException e) {
-            if (e.status() == 404) return List.of();
+            if (isNotFound(e)) return List.of();
             throw e;
         }
         JsonNode arr = d.path("sessions");
@@ -266,6 +266,9 @@ public class NexoraClient {
         if (secret.isBlank()) throw new NexoraException(0, "invalid-response");
         return new Connected(w.path("url").asString(""), secret, d.path("secretsVersion").asString(""));
     }
+
+    /** Only Nexora's own {@code 404 NOT_FOUND} means "unknown meeting"; a 404 from a wrong URL, a proxy or an unknown route is a failure. */
+    private static boolean isNotFound(NexoraException e) { return e.status() == 404 && "NOT_FOUND".equals(e.code()); }
 
     private static String meetingId(String ref) {
         // the id goes into the path: only its real shape, never a value that could alter the URL

@@ -168,6 +168,29 @@ class NexoraClientTest {
     }
 
     @Test
+    void notFoundWithAnotherCodeOrNoCodeIsAnErrorNotAnEmptyResult() {
+        String meeting = client.createMeeting(config, new CreateMeeting("Clase", null));
+
+        // a 404 from a wrong base URL, a proxy or an unknown route does not say NOT_FOUND: it must not read as "deleted" or "no sessions"
+        for (String body : List.of("{\"error\":{\"code\":\"ROUTE_MISSING\",\"message\":\"x\"}}", "<html>404 from a proxy</html>", "")) {
+            fake.failNextWithBody(404, body);
+            assertThatThrownBy(() -> client.meeting(config, meeting))
+                    .isInstanceOfSatisfying(NexoraException.class, e -> assertThat(e.status()).isEqualTo(404));
+            fake.failNextWithBody(404, body);
+            assertThatThrownBy(() -> client.sessions(config, meeting))
+                    .isInstanceOfSatisfying(NexoraException.class, e -> assertThat(e.status()).isEqualTo(404));
+        }
+    }
+
+    @Test
+    void realNotFoundStillMapsToEmptyResults() {
+        fake.failNextWith(404, "NOT_FOUND");
+        assertThat(client.meeting(config, "mtg_" + "0".repeat(26))).isEmpty();
+        fake.failNextWith(404, "NOT_FOUND");
+        assertThat(client.sessions(config, "mtg_" + "0".repeat(26))).isEmpty();
+    }
+
+    @Test
     void endAndDeleteMeeting() {
         String meeting = client.createMeeting(config, new CreateMeeting("Clase", null));
 
