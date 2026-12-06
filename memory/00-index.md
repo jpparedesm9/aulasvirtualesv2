@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-11-23
+actualizado: 2026-12-06
 tags: [memoria, indice]
 ---
 
@@ -25,6 +25,7 @@ tags: [memoria, indice]
 - [[0145-gestion-de-cursos-en-tabla]] — nueva página `/admin/courses` con los cursos en tabla solo para administración (búsqueda, filtros de categoría/período/estado, panel de edición, eliminar con confirmación); filtro `status` en `GET /api/tenant/courses`; `/courses` sigue en tarjetas; límites y seguimientos en el ADR
 - [[0146-video-service-errores-de-computehub]] — los bloqueos de ComputeHub en el servicio de vídeo (`402 TENANT_SUSPENDED`, `403 SERVICE_DISABLED`, `429 BUDGET_EXCEEDED`) tienen código propio, la ingesta espera sin contar fallos y se mantiene el SDK (no se pasa a REST)
 - [[0147-video-sdk-desde-maven-central]] — el SDK de vídeo pasa a la 0.6.0 de Maven Central; se borran `backend/libs-repo` y su `COPY` del `Dockerfile`, sin cambios de código
+- [[0149-reuniones-con-nexora-como-segundo-proveedor]] — las reuniones usan Nexora (ComputeHub) como segundo proveedor por evento e institución, sin grabar primero; el tope de personas lo fija el operador en Nexora (2026-12-06, spec y plan escritos, sin ejecutar)
 - [[0148-documentos-con-la-clave-y-ocr]] — documentos (OCR) se conecta con solo la clave; conversión en `media` con tabla global V65, salidas privadas bajo `/prv/` y página «Probar OCR» (2026-12-04).
 - [[como-desplegar]] — **leer antes de fusionar o desplegar**: flujo por defecto directo a `main` y pasos de «desplegar» (agentes)
 - [[backlog]] — tareas pendientes

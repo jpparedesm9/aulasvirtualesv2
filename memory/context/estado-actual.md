@@ -2,11 +2,15 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-12-04
+actualizado: 2026-12-06
 tags: [contexto, disenador-ia, propuesta, manual-local, intellij, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc, cursos, administracion, tabla]
 ---
 
 # Estado actual
+
+## Reuniones con Nexora en lugar de RealtimeKit (2026-12-06, diseño aprobado, plan escrito, sin ejecutar)
+
+[[0149-reuniones-con-nexora-como-segundo-proveedor]]: el usuario aprobó el diseño (`docs/superpowers/specs/2026-12-06-reuniones-con-nexora-diseno.md`) y se escribió el plan de 9 tareas (`docs/superpowers/plans/2026-12-06-reuniones-con-nexora.md`). Nexora (ComputeHub «Reuniones») se añade como segundo proveedor por evento y por institución; **sin grabar primero** (la grabación llega con el diseño 4 de Nexora; RealtimeKit sigue para lo que grabe). Tope de personas: 100 por defecto, el operador lo sube en Nexora (tarea `0017` de Nexora). **Nada construido, nada desplegado, nada probado contra Nexora real.** Antes de activarlo a usuarios hacen falta en Nexora: cobro verificado en el hub, prueba de corte, ~100 personas, móviles y Safari; y para producción, el hub y Nexora de producción (claves nuevas), que no existen. Siguiente: elegir cómo ejecutar el plan.
 
 ## Documentos (OCR): conexión con la clave y «Probar OCR» (2026-12-04, en `main`, sin desplegar)
 
