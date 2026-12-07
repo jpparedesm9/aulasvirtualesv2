@@ -908,7 +908,9 @@ describe('EventDialog', () => {
       fireEvent.change(when(), { target: { value: '2026-11-03T10:00' } });
       await userEvent.click(platformRadio());
       expect(screen.queryByLabelText(/^Enlace de la reunión/)).toBeNull();
-      expect(screen.getByText('La reunión se abre 15 min antes y se graba automáticamente')).toBeInTheDocument();
+      // neutral: the institution's provider may be Nexora, which never records
+      expect(screen.getByText('La reunión se abre 15 min antes. Se graba solo si el servicio de reuniones de la institución lo permite')).toBeInTheDocument();
+      expect(screen.queryByText(/se graba automáticamente/)).toBeNull();
       await save();
       await waitFor(() => expect(posted).toHaveLength(1));
       expect(posted[0]).toEqual({ title: 'Clase en vivo', description: '', startsAt: '2026-11-03T15:00:00.000Z', durationMinutes: 60, timezone: 'America/Guayaquil',

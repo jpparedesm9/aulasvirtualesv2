@@ -9,6 +9,7 @@ import type { MeetingsDto, NexoraSettings, PlatformHoldDto, RealtimeKitSettings,
 import { requireSession, serverApi } from '@/lib/auth/server';
 import { LOCALE_NAMES, isLocale } from '@/lib/i18n/locale';
 import { STATUS_TONE } from '../tenant-status';
+import { nexoraConnected } from './nexora-connected';
 import { TenantMaintenanceCard } from './tenant-maintenance-card';
 import { TenantMeetingsCard } from './tenant-meetings-card';
 import { TenantQuotaCard } from './tenant-quota-card';
@@ -52,7 +53,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
       </Card>
       <div className="mt-7"><TenantQuotaCard tenantId={tenant.id} initial={quota} /></div>
       <div className="mt-7"><TenantVideoCard tenantId={tenant.id} initial={video} /></div>
-      <div className="mt-7"><TenantMeetingsCard tenantId={tenant.id} configured={rtk?.configured ?? false} nexoraConfigured={nexora?.configured ?? false} initial={meetings} /></div>
+      <div className="mt-7"><TenantMeetingsCard tenantId={tenant.id} configured={rtk?.configured ?? false} nexoraConfigured={nexoraConnected(nexora)} initial={meetings} /></div>
       <div className="mt-7"><TenantMaintenanceCard tenantId={tenant.id} initial={hold} /></div>
     </>
   );

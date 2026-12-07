@@ -3107,7 +3107,7 @@
       "meeting": "Tipo de reunión",
       "meetingExternal": "Enlace externo",
       "meetingPlatform": "Reunión en la plataforma",
-      "meetingPlatformHelp": "La reunión se abre 15 min antes y se graba automáticamente",
+      "meetingPlatformHelp": "La reunión se abre 15 min antes. Se graba solo si el servicio de reuniones de la institución lo permite",
       "meetingSwitchTitle": "¿Quitar la reunión de la plataforma?",
       "meetingSwitchConfirm": "Las grabaciones existentes se conservan.",
       "locationUrlRequired": "Pega el enlace de la reunión.",

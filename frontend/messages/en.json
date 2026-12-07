@@ -3107,7 +3107,7 @@
       "meeting": "Meeting type",
       "meetingExternal": "External link",
       "meetingPlatform": "Meeting on the platform",
-      "meetingPlatformHelp": "The meeting opens 15 min early and is recorded automatically",
+      "meetingPlatformHelp": "The meeting opens 15 min early. It is recorded only if the institution's meeting service allows it",
       "meetingSwitchTitle": "Remove the platform meeting?",
       "meetingSwitchConfirm": "Existing recordings are kept.",
       "locationUrlRequired": "Paste the meeting link.",

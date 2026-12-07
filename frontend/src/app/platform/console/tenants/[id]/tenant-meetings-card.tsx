@@ -32,7 +32,7 @@ export function TenantMeetingsCard({ tenantId, configured, nexoraConfigured = fa
       setState(await api.put<MeetingsDto>(`platform/tenants/${encodeURIComponent(tenantId)}/meetings`, next));
       toast({ title: t('saved'), tone: 'success' });
     } catch (e) {
-      // 409: the server refuses to assign Nexora while the platform has no Nexora key.
+      // 409: the server refuses to start relying on Nexora while it is not connected (key and «Conectar»).
       setError(isApiError(e) && e.status === 409 ? t('nexoraNotConnected') : t('error'));
     } finally {
       setPending(false);
