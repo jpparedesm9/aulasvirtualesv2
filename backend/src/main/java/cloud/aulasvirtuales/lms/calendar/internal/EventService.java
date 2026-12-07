@@ -359,8 +359,10 @@ public class EventService {
         boolean providerChanged = p.meetingProvider() != null;
         boolean location = providerChanged || p.locationKind() != null || p.locationUrl() != null || p.locationAddress() != null;
         // PLATFORM never rewrites an occurrence that already has a provider (it only gives one to those that have none).
-        boolean keep = providerChanged && EventRules.PLATFORM.equals(p.meetingProvider()) && o.meetingProvider() != null;
-        String provider = providerChanged && !keep ? next.meetingProvider() : o.meetingProvider();
+        boolean platform = providerChanged && EventRules.PLATFORM.equals(p.meetingProvider());
+        // PLATFORM on an occurrence that has none gives it the institution's current provider (not the edited occurrence's, which may be older).
+        String provider = !providerChanged ? o.meetingProvider() : !platform ? next.meetingProvider()
+                : o.meetingProvider() != null ? o.meetingProvider() : resolveProvider(EventRules.PLATFORM, null);
         // Cada ocurrencia con reunión en la plataforma conserva su propia URL (con su id), no la de la editada.
         String url = provider != null ? meetingUrl(o.id()) : location ? next.locationUrl() : o.locationUrl();
         String address = provider != null ? null : location ? next.locationAddress() : o.locationAddress();
@@ -440,12 +442,13 @@ public class EventService {
      * más lejos, saldrá por el camino normal.
      */
     private void write(EventStore.Row before, EventStore.Row next, Instant now) {
-        if (!store.update(next)) throw new DomainException(ErrorCode.NOT_FOUND);
         // La reunión del proveedor lleva la duración y la ventana del evento: si cambian, o se quita o cambia el proveedor, la próxima entrada crea otra.
-        // Se anula sin mirar el meetingId leído antes, que una entrada concurrente pudo haber fijado ya.
+        // Se anula sin mirar el meetingId leído antes, que una entrada concurrente pudo haber fijado ya. Va antes del UPDATE: la referencia de
+        // Nexora solo puede existir en un evento NEXORA (CHECK), así que debe borrarse antes de que el proveedor deje de serlo.
         if (!next.startsAt().equals(before.startsAt()) || next.durationMinutes() != before.durationMinutes()
                 || (next.meetingProvider() == null && before.meetingProvider() != null)
                 || (next.meetingProvider() != null && before.meetingProvider() != null && !next.meetingProvider().equals(before.meetingProvider()))) store.clearMeeting(next.id());
+        if (!store.update(next)) throw new DomainException(ErrorCode.NOT_FOUND);
         if (!next.startsAt().equals(before.startsAt()) && before.reminderSentAt() != null && next.startsAt().isAfter(now)) store.clearReminder(next.id());
     }
 

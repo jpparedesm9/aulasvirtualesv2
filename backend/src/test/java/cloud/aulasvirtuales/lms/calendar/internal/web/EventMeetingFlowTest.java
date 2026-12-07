@@ -109,6 +109,20 @@ class EventMeetingFlowTest extends AbstractIntegrationTest {
         return out[0];
     }
 
+    private String meetingRefOf(String eventId) {
+        String[] out = new String[1];
+        superuser(j -> out[0] = j.queryForObject("SELECT meeting_ref FROM event WHERE id = ?", String.class, UUID.fromString(eventId)));
+        return out[0];
+    }
+
+    /** Series of three daily REALTIMEKIT occurrences; returns their ids in date order. */
+    private List<String> realtimeKitSeries() {
+        assertThat(api.post(teacher, events(), MEETING.replace("}", ",\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"count\":3}}"))).hasStatus(201);
+        List<String> ids = TenantApi.json(api.get(student, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z"), "$.events[*].id");
+        assertThat(ids).hasSize(3);
+        return ids;
+    }
+
     private String events() { return "/api/tenant/courses/" + courseId + "/events"; }
 
     private UUID meetingIdOf(String eventId) {
@@ -305,6 +319,101 @@ class EventMeetingFlowTest extends AbstractIntegrationTest {
         for (String k : SettingKeys.NEXORA) settings.clear(BunnyTestSettings.rootId(dataSource), k);
         assertThat(api.patch(teacher, "/api/tenant/events/" + plain, "{\"title\":\"Sigue\",\"meetingProvider\":\"PLATFORM\"}")).hasStatusOk();
         assertThat(storedProvider(plain)).isEqualTo("NEXORA");
+    }
+
+    @Test
+    void explicitProviderChangeClearsTheMeetingAndPlatformKeepsIt() {
+        configureNexora();
+        tenantProvider("NEXORA");
+        String id = TenantApi.json(api.post(teacher, events(), MEETING), "$.id");
+        UUID meeting = UUID.randomUUID();
+        superuser(j -> j.update("UPDATE event SET meeting_id = ? WHERE id = ?", meeting, UUID.fromString(id)));
+        String url = "/api/tenant/events/" + id;
+        // PLATFORM on an event that already has a provider keeps provider and meeting, even though the institution is now NEXORA
+        assertThat(api.patch(teacher, url, "{\"title\":\"A\",\"meetingProvider\":\"PLATFORM\"}")).hasStatusOk();
+        assertThat(storedProvider(id)).isEqualTo("REALTIMEKIT");
+        assertThat(meetingIdOf(id)).isEqualTo(meeting);
+        // asking for the same provider explicitly is not a change
+        assertThat(api.patch(teacher, url, "{\"meetingProvider\":\"REALTIMEKIT\"}")).hasStatusOk();
+        assertThat(meetingIdOf(id)).isEqualTo(meeting);
+        // an explicit change to NEXORA drops the RealtimeKit meeting (the next entry creates the Nexora one)
+        assertThat(api.patch(teacher, url, "{\"meetingProvider\":\"NEXORA\"}")).hasStatusOk();
+        assertThat(storedProvider(id)).isEqualTo("NEXORA");
+        assertThat(meetingIdOf(id)).isNull();
+        assertThat(meetingRefOf(id)).isNull();
+        // a Nexora event with its meeting keeps both under PLATFORM
+        String ref = "mtg_0123456789ABCDEFGHJKMNPQRS";
+        superuser(j -> j.update("UPDATE event SET meeting_id = id, meeting_ref = ? WHERE id = ?", ref, UUID.fromString(id)));
+        assertThat(api.patch(teacher, url, "{\"title\":\"B\",\"meetingProvider\":\"PLATFORM\"}")).hasStatusOk();
+        assertThat(storedProvider(id)).isEqualTo("NEXORA");
+        assertThat(meetingIdOf(id)).isEqualTo(UUID.fromString(id));
+        assertThat(meetingRefOf(id)).isEqualTo(ref);
+        // and an explicit change back to REALTIMEKIT clears both
+        assertThat(api.patch(teacher, url, "{\"meetingProvider\":\"REALTIMEKIT\"}")).hasStatusOk();
+        assertThat(storedProvider(id)).isEqualTo("REALTIMEKIT");
+        assertThat(meetingIdOf(id)).isNull();
+        assertThat(meetingRefOf(id)).isNull();
+    }
+
+    /** Series with mixed providers: #1 REALTIMEKIT (the one edited), #2 NEXORA with a meeting, #3 no provider; the institution is on NEXORA. */
+    private List<String> mixedSeries() {
+        List<String> ids = realtimeKitSeries();
+        configureNexora();
+        tenantProvider("NEXORA");
+        superuser(j -> {
+            j.update("UPDATE event SET meeting_id = ? WHERE id = ?", UUID.randomUUID(), UUID.fromString(ids.get(0)));
+            j.update("UPDATE event SET meeting_provider = 'NEXORA', meeting_id = id, meeting_ref = ? WHERE id = ?", "mtg_0123456789ABCDEFGHJKMNPQRS", UUID.fromString(ids.get(1)));
+            j.update("UPDATE event SET meeting_provider = NULL, meeting_id = NULL, location_url = 'https://zoom.us/j/1' WHERE id = ?", UUID.fromString(ids.get(2)));
+        });
+        return ids;
+    }
+
+    @Test
+    void platformOnAWholeSeriesKeepsExistingProvidersAndGivesTheCurrentOneToTheRest() {
+        List<String> ids = mixedSeries();
+        UUID firstMeeting = meetingIdOf(ids.get(0));
+        assertThat(api.patch(teacher, "/api/tenant/events/" + ids.get(0) + "?scope=ALL", "{\"title\":\"Serie\",\"meetingProvider\":\"PLATFORM\"}")).hasStatusOk();
+        assertThat(storedProvider(ids.get(0))).isEqualTo("REALTIMEKIT");
+        assertThat(storedProvider(ids.get(1))).isEqualTo("NEXORA");
+        assertThat(storedProvider(ids.get(2))).isEqualTo("NEXORA");
+        // the occurrences that kept their provider kept their meeting; the one that adopted it has none yet and its own URL
+        assertThat(meetingIdOf(ids.get(0))).isEqualTo(firstMeeting);
+        assertThat(meetingIdOf(ids.get(1))).isEqualTo(UUID.fromString(ids.get(1)));
+        assertThat(meetingRefOf(ids.get(1))).isEqualTo("mtg_0123456789ABCDEFGHJKMNPQRS");
+        assertThat(meetingIdOf(ids.get(2))).isNull();
+        var third = api.get(student, "/api/tenant/events/" + ids.get(2));
+        assertThat(TenantApi.<String>json(third, "$.locationUrl")).isEqualTo("https://" + t.host() + "/meet/" + ids.get(2));
+        assertThat(TenantApi.<String>json(third, "$.title")).isEqualTo("Serie");
+        assertThat(TenantApi.<String>json(api.get(student, "/api/tenant/events/" + ids.get(1)), "$.title")).isEqualTo("Serie");
+    }
+
+    @Test
+    void platformOnOneOccurrenceTouchesOnlyThatOne() {
+        List<String> ids = mixedSeries();
+        UUID firstMeeting = meetingIdOf(ids.get(0));
+        // the occurrence with a provider keeps it and its meeting
+        assertThat(api.patch(teacher, "/api/tenant/events/" + ids.get(0) + "?scope=THIS", "{\"title\":\"Solo esta\",\"meetingProvider\":\"PLATFORM\"}")).hasStatusOk();
+        assertThat(storedProvider(ids.get(0))).isEqualTo("REALTIMEKIT");
+        assertThat(meetingIdOf(ids.get(0))).isEqualTo(firstMeeting);
+        assertThat(storedProvider(ids.get(1))).isEqualTo("NEXORA");
+        assertThat(storedProvider(ids.get(2))).isNull();
+        // the one with none adopts the current provider; the others are left alone
+        assertThat(api.patch(teacher, "/api/tenant/events/" + ids.get(2) + "?scope=THIS", "{\"meetingProvider\":\"PLATFORM\"}")).hasStatusOk();
+        assertThat(storedProvider(ids.get(2))).isEqualTo("NEXORA");
+        assertThat(storedProvider(ids.get(0))).isEqualTo("REALTIMEKIT");
+        assertThat(meetingIdOf(ids.get(0))).isEqualTo(firstMeeting);
+        assertThat(meetingRefOf(ids.get(1))).isEqualTo("mtg_0123456789ABCDEFGHJKMNPQRS");
+    }
+
+    @Test
+    void explicitProviderOnAWholeSeriesAppliesToEveryOccurrenceAndDropsTheirMeetings() {
+        List<String> ids = mixedSeries();
+        assertThat(api.patch(teacher, "/api/tenant/events/" + ids.get(0) + "?scope=ALL", "{\"meetingProvider\":\"NEXORA\"}")).hasStatusOk();
+        for (String id : ids) assertThat(storedProvider(id)).isEqualTo("NEXORA");
+        // #1 changed provider: its RealtimeKit meeting is gone; #2 was already NEXORA and keeps its own
+        assertThat(meetingIdOf(ids.get(0))).isNull();
+        assertThat(meetingRefOf(ids.get(1))).isEqualTo("mtg_0123456789ABCDEFGHJKMNPQRS");
+        assertThat(meetingIdOf(ids.get(2))).isNull();
     }
 
     @Test
