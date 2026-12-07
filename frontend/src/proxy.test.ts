@@ -611,6 +611,59 @@ describe('proxy app modes', () => {
       } finally { delete process.env.REALTIMEKIT_ORIGINS; }
     });
 
+    describe('NEXORA_ORIGINS', () => {
+      const NEXORA = 'https://nexora.example';
+      const withNexora = async <T,>(value: string, fn: () => Promise<T>) => {
+        process.env.NEXORA_ORIGINS = value;
+        try { return await fn(); } finally { delete process.env.NEXORA_ORIGINS; }
+      };
+      const policy = async (path: string) => (await proxy(tenantReq(path, cookie()))).headers.get('content-security-policy') ?? '';
+      const directive = (csp: string, name: string) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+
+      it('nexoraOriginsAddConnectSrcWithWssTwinOnlyInMeet', async () => {
+        await withNexora(NEXORA, async () => {
+          const csp = await policy('/meet/e1');
+          expect(directive(csp, 'connect-src')).toContain(`${NEXORA} wss://nexora.example`);
+          expect(csp).toContain("worker-src 'self' blob:;");
+          expect(csp).toContain("media-src 'self' blob:;");
+          for (const path of ['/profile', '/courses/c1', '/meeting/e1']) {
+            const other = await policy(path);
+            expect(other).not.toContain('nexora.example');
+            expect(other).not.toContain('worker-src');
+          }
+          expect((await proxy(platformReq('/meet/e1'))).headers.get('content-security-policy')).not.toContain('nexora.example');
+        });
+      });
+
+      it('scriptSrcUnchanged', async () => {
+        const script = async () => directive(await policy('/meet/e1'), 'script-src').replace(/'nonce-[^']+'/, "'nonce-N'");
+        const without = await script();
+        expect(without).toBe("script-src 'self' 'nonce-N' 'strict-dynamic'");
+        await withNexora(NEXORA, async () => {
+          expect(await script()).toBe(without);
+          // img-src does not change either: AulasVirtuales sends no participant pictures to the element
+          expect(directive(await policy('/meet/e1'), 'img-src')).not.toContain('nexora.example');
+        });
+      });
+
+      it('invalidNexoraOriginDropped', async () => {
+        await withNexora("http://plain.example https://bad.example;script-src https://a.example'x https://ok.example", async () => {
+          const csp = await policy('/meet/e1');
+          expect(directive(csp, 'connect-src')).toContain('https://ok.example wss://ok.example');
+          for (const bad of ['plain.example', 'bad.example', 'a.example']) expect(csp).not.toContain(bad);
+          expect(csp.match(/script-src/g)).toHaveLength(1);
+        });
+      });
+
+      it('shares the list with REALTIMEKIT_ORIGINS', async () => {
+        await withRealtime(() => withNexora(NEXORA, async () => {
+          const connect = directive(await policy('/meet/e1'), 'connect-src');
+          expect(connect).toContain('https://*.realtime.example wss://*.realtime.example');
+          expect(connect).toContain(`${NEXORA} wss://nexora.example`);
+        }));
+      });
+    });
+
     it('does not open the meeting policy on platform hosts', async () => {
       const res = await proxy(platformReq('/meet/e1'));
       expect(res.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=()');

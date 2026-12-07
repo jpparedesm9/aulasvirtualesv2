@@ -4309,6 +4309,7 @@
     "dataNotice": "Con el ahorro de datos activo: una reunión consume muchos datos.",
     "recordingNotice": "Esta reunión se graba",
     "recordingQuota": "Tu institución agotó los minutos de grabación de este mes: la reunión se puede hacer, pero no grabar.",
+    "noRecording": "Esta reunión no se graba",
     "closed": "La reunión todavía no está abierta",
     "opensAt": "La reunión se abre a las {time}",
     "ended": "La reunión ya terminó",
@@ -4318,7 +4319,18 @@
     "notAvailable": "Esta reunión no está disponible",
     "providerError": "No pudimos conectar con el servicio de reuniones. Inténtalo de nuevo.",
     "forbidden": "No tienes permiso para entrar a esta reunión",
-    "notFound": "No encontramos esta reunión"
+    "notFound": "No encontramos esta reunión",
+    "serviceSuspended": "El servicio de reuniones de tu institución está suspendido",
+    "serviceDisabled": "El servicio de reuniones de tu institución está desactivado",
+    "serviceBudgetExceeded": "Tu institución alcanzó el límite de uso del servicio de reuniones",
+    "backToEvent": "Volver al evento",
+    "leave": {
+      "ended": "La reunión terminó.",
+      "kicked": "El anfitrión te sacó de la reunión.",
+      "suspended": "La sala se cerró porque el servicio de reuniones de tu institución está suspendido.",
+      "replaced": "Entraste a esta reunión desde otra pestaña o dispositivo, así que esta sesión se cerró.",
+      "error": "Saliste de la reunión por un problema de acceso o de conexión."
+    }
   },
   "groups": {
     "title": "Paralelos",

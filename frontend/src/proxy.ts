@@ -171,10 +171,10 @@ export function proxy(request: NextRequest) {
   const videoUpload = parseOrigins(process.env.VIDEO_UPLOAD_ORIGINS).filter(strictHttps);
   // The video poster is served from the same delivery origin: img-src only (never media-src or script-src), and strict https only.
   const videoServiceImg = videoService.filter(strictHttps);
-  // Only the meeting room (`/meet/*`, never another host or route) receives the RealtimeKit origins and the camera/microphone permission. They are CSP source expressions, not URLs (they admit `*.` at the start of the host), so they do not go through originOf: strict https/wss host only.
+  // Only the meeting room (`/meet/*`, never another host or route) receives the RealtimeKit and Nexora origins and the camera/microphone permission. They are CSP source expressions, not URLs (they admit `*.` at the start of the host), so they do not go through originOf: strict https/wss host only. `script-src` never takes them: Nexora's script is inserted by the page's own nonce-trusted code (`strict-dynamic`).
   const inMeeting = kind === 'tenant' && url.pathname.startsWith('/meet/');
   const realtimeSource = (s: string) => /^(https|wss):\/\/(\*\.)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i.test(s);
-  const realtimeOrigins = inMeeting ? (process.env.REALTIMEKIT_ORIGINS ?? '').split(/[\s,]+/).filter(realtimeSource) : [];
+  const realtimeOrigins = inMeeting ? `${process.env.REALTIMEKIT_ORIGINS ?? ''} ${process.env.NEXORA_ORIGINS ?? ''}`.split(/[\s,]+/).filter(realtimeSource) : [];
   // The theme editor preview (/design?preview=1) is embedded by the app itself in a same-origin iframe; everything else still cannot be framed.
   const selfFraming = kind === 'tenant' && url.pathname === '/design' && requestHeaders.get('x-preview') === '1';
   // The certificate template preview shows the PDF in an <iframe> with a `blob:` URL: only that screen can frame `blob:`.

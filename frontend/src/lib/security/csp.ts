@@ -17,7 +17,7 @@
  *    frameOrigins     - Origins the page can embed in an <iframe> (presigned S3 PDFs) or play in <audio>/<video>. The players go in <MEDIA_FRAME_ORIGINS>.
  *    mediaImgOrigins  - Bunny CDN host for thumbnails (MEDIA_CDN_ORIGINS).
  *    frameOnlyOrigins - Origins that can only be embedded in an <iframe> (video service player, VIDEO_SERVICE_ORIGINS): they never go to media-src.
- *    realtimeOrigins  - RealtimeKit network sources (REALTIMEKIT_ORIGINS, e.g. `https://*.host`): only the meeting page (`/meet/*`) passes them. With them the policy adds `connect-src` (each one and its `wss://` twin), `blob:` in `media-src` and `worker-src 'self' blob:`; without them, none of that exists.
+ *    realtimeOrigins  - Meeting room network sources (REALTIMEKIT_ORIGINS and NEXORA_ORIGINS, e.g. `https://*.host`): only the meeting page (`/meet/*`) passes them. They never reach `script-src`. With them the policy adds `connect-src` (each one and its `wss://` twin), `blob:` in `media-src` and `worker-src 'self' blob:`; without them, none of that exists.
  *    paymentOrigins   - Origins of the PagoPlux Paybox and jQuery (DEFAULT_PAGOPLUX_ORIGINS + PAGOPLUX_ORIGINS): only the payment page (`/pagar`) passes them. With them the policy adds them to `script-src`, `style-src`, `font-src`, `img-src`, `connect-src`, `frame-src` and `form-action`, and adds `script-src-attr` with the hash of the Paybox's only inline handler and, to `frame-src` only, the Cardinal 3DS challenge; empty or absent, the policy is identical to the usual one. It never adds `'unsafe-eval'` or `'unsafe-inline'`.
  */
 export interface CspOrigins {

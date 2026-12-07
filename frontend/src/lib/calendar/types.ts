@@ -57,7 +57,8 @@ export interface CohortOption {
 
 /** Reunión en la plataforma de un evento: la ventana de entrada ([opensAt, closesAt]) y si hay alguien dentro ahora. */
 export interface MeetingView {
-  provider: 'REALTIMEKIT';
+  /** Service that hosts the room: decides the recording notice and the room `/meet/<id>` opens. */
+  provider: 'REALTIMEKIT' | 'NEXORA';
   live: boolean;
   /** informativo: la UI recalcula con opensAt/closesAt/now */
   joinable: boolean;
@@ -73,6 +74,10 @@ export interface MeetingJoin {
   title: string;
   /** Quedan minutos de grabación en el cupo del mes (ADR-0101); si no, la sala avisa al anfitrión antes de grabar. */
   recordingAllowed: boolean;
+  /** Room service: `REALTIMEKIT` opens the Cloudflare kit; `NEXORA`, the `<nexora-meeting>` element served from `serverUrl`. */
+  provider: 'REALTIMEKIT' | 'NEXORA';
+  /** Nexora base URL (`https://…`); only with `NEXORA`, `null` with RealtimeKit. */
+  serverUrl: string | null;
 }
 
 /** Estado de una grabación de la reunión: las tres primeras son transitorias (el servidor sigue trabajando); `READY` y `FAILED` son terminales. */
@@ -172,8 +177,8 @@ export interface EventInput {
   locationKind: LocationKind;
   locationUrl?: string;
   locationAddress?: string;
-  /** `'REALTIMEKIT'` = reunión en la plataforma (sin `locationUrl`). En un PATCH, `''` la quita (y exige un enlace o dirección normales). */
-  meetingProvider?: 'REALTIMEKIT' | '';
+  /** `'PLATFORM'` = in-platform meeting (no `locationUrl`): the server resolves it to the institution's current provider. `'REALTIMEKIT'` is also accepted. In a PATCH, `''` removes it (and requires a normal link or address). */
+  meetingProvider?: 'REALTIMEKIT' | 'PLATFORM' | '';
   coverAssetId?: string;
   recurrence?: RecurrenceInput;
   /** Ausente en un PATCH = sin cambio; si viaja, sustituye la audiencia entera, así que lleva siempre los dos campos (como mucho uno no nulo; `null` y `null` = todo el curso). */

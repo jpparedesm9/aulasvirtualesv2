@@ -4309,6 +4309,7 @@
     "dataNotice": "Data saver is on: a meeting uses a lot of data.",
     "recordingNotice": "This meeting is being recorded",
     "recordingQuota": "Your institution used up this month's recording minutes: the meeting can go ahead, but not be recorded.",
+    "noRecording": "This meeting is not recorded",
     "closed": "The meeting is not open yet",
     "opensAt": "The meeting opens at {time}",
     "ended": "The meeting has ended",
@@ -4318,7 +4319,18 @@
     "notAvailable": "This meeting is not available",
     "providerError": "We could not reach the meeting service. Please try again.",
     "forbidden": "You do not have permission to join this meeting",
-    "notFound": "We could not find this meeting"
+    "notFound": "We could not find this meeting",
+    "serviceSuspended": "Your institution's meeting service is suspended",
+    "serviceDisabled": "Your institution's meeting service is turned off",
+    "serviceBudgetExceeded": "Your institution reached its meeting service usage limit",
+    "backToEvent": "Back to the event",
+    "leave": {
+      "ended": "The meeting has ended.",
+      "kicked": "The host removed you from the meeting.",
+      "suspended": "The room was closed because your institution's meeting service is suspended.",
+      "replaced": "You joined this meeting from another tab or device, so this session was closed.",
+      "error": "You left the meeting because of an access or connection problem."
+    }
   },
   "groups": {
     "title": "Sections",

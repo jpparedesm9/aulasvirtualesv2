@@ -3,19 +3,19 @@ import type { EventInput, EventView, LocationKind } from '@/lib/calendar/types';
 import { isoToZonedLocal, zonedLocalToIso } from '@/lib/calendar/zoned';
 import { isValidZone } from '@/lib/i18n/timezone';
 
-// Borrador del diálogo de evento y su validación, espejo de `EventRules` del backend (lo que no pasa aquí daría 422).
+// Draft of the event dialog and its validation, a mirror of the backend's `EventRules` (what does not pass here would be a 422).
 
 export const DURATIONS: readonly number[] = [30, 45, 60, 90, 120, 180, 240, 480, 1440];
 export const TITLE_MAX = 200;
 export const ADDRESS_MAX = 300;
 export const DESCRIPTION_MAX = 5000;
 const URL_MAX = 512;
-/** `https://` en minúsculas, con host y sin espacios (el backend exige además que `URI.create` lo acepte). */
+/** Lowercase `https://` with a host and no spaces (the backend also requires that `URI.create` accepts it). */
 const HTTPS_URL = /^https:\/\/[^\s/]+\S*$/;
 
 export interface EventDraft {
   title: string;
-  /** Hora de pared en `timezone` («2026-11-03T10:00»), el valor del `<input type="datetime-local">`. */
+  /** Wall-clock time in `timezone` («2026-11-03T10:00»), the value of the `<input type="datetime-local">`. */
   local: string;
   durationMinutes: number;
   timezone: string;
@@ -23,19 +23,19 @@ export interface EventDraft {
   locationUrl: string;
   locationAddress: string;
   description: string;
-  /** «Para»: todo el ámbito del evento (el curso o la institución), una cohorte o un paralelo. */
+  /** «Para» (audience): the whole scope of the event (the course or the institution), one cohort or one group. */
   audience: 'ALL' | 'COHORT' | 'GROUP';
-  /** La cohorte elegida con `audience: 'COHORT'`; `''` = sin elegir. */
+  /** The cohort chosen with `audience: 'COHORT'`; `''` = none chosen. */
   cohortId: string;
-  /** El paralelo elegido con `audience: 'GROUP'`; `''` = sin elegir. */
+  /** The group chosen with `audience: 'GROUP'`; `''` = none chosen. */
   groupId: string;
-  /** Con `locationKind: 'ONLINE'`: enlace externo (`locationUrl`) o reunión en la plataforma (sin enlace). */
+  /** With `locationKind: 'ONLINE'`: external link (`locationUrl`) or in-platform meeting (no link). */
   meeting: 'EXTERNAL' | 'PLATFORM';
-  /** Unidad del curso a la que pertenece la clase; `''` = sin unidad. Solo cuenta en los eventos de un curso. */
+  /** Course unit the class belongs to; `''` = no unit. It only matters in a course's events. */
   sectionId: string;
 }
 
-/** Error por campo: clave relativa a `calendar` («form.titleRequired», «errors.EVENT_TIMEZONE_INVALID»). */
+/** Error per field: key relative to `calendar` («form.titleRequired», «errors.EVENT_TIMEZONE_INVALID»). */
 export type DraftErrors = Partial<Record<keyof EventDraft, string>>;
 
 const schema = z.object({
@@ -54,7 +54,7 @@ const schema = z.object({
   sectionId: z.string(),
 });
 
-/** Borrador inicial: el del evento (hora de pared en SU zona) o uno vacío en la zona del usuario, con la unidad `initialSection` si la hay. */
+/** Initial draft: the event's (wall-clock time in ITS zone) or an empty one in the user's zone, with the unit `initialSection` if any. */
 export function draftFrom(event: EventView | undefined, defaultTimezone: string, initialSection = ''): EventDraft {
   if (!event) return { title: '', local: '', durationMinutes: 60, timezone: defaultTimezone, locationKind: 'ONLINE', locationUrl: '', locationAddress: '', description: '', audience: 'ALL', cohortId: '', groupId: '', meeting: 'EXTERNAL', sectionId: initialSection };
   return {
@@ -65,9 +65,9 @@ export function draftFrom(event: EventView | undefined, defaultTimezone: string,
 }
 
 /**
- * Valida el borrador y calcula `startsAt` (la hora de pared en la zona elegida, en UTC). `durations`: las admitidas (las fijas más, al editar,
- * la que ya tuviera el evento). Devuelve el primer error de cada campo; sin errores, la entrada lista para la API. `inCourse`: el evento es de
- * un curso, y solo entonces viaja la unidad (`sectionId: null` = sin unidad).
+ * Validates the draft and computes `startsAt` (the wall-clock time in the chosen zone, in UTC). `durations`: the allowed ones (the fixed ones plus,
+ * when editing, the one the event already had). Returns the first error of each field; with no errors, the input ready for the API. `inCourse`: the
+ * event belongs to a course, and only then does the unit travel (`sectionId: null` = no unit).
  */
 export function validateDraft(d: EventDraft, durations: readonly number[] = DURATIONS, inCourse = false): { errors: DraftErrors; input: EventInput | null } {
   const errors: DraftErrors = {};
@@ -85,7 +85,7 @@ export function validateDraft(d: EventDraft, durations: readonly number[] = DURA
   const address = d.locationAddress.trim();
   const platform = d.locationKind === 'ONLINE' && d.meeting === 'PLATFORM';
   if (d.locationKind === 'ONLINE') {
-    // La reunión en la plataforma no lleva enlace (el servidor pone el suyo): el enlace solo se exige con «Enlace externo».
+    // The in-platform meeting carries no link (the server sets its own): the link is only required with «Enlace externo».
     if (!platform && !url) errors.locationUrl = 'form.locationUrlRequired';
     else if (!platform && (url.length > URL_MAX || !HTTPS_URL.test(url))) errors.locationUrl = 'form.locationUrlInvalid';
   } else if (!address) errors.locationAddress = 'form.locationAddressRequired';
@@ -97,15 +97,15 @@ export function validateDraft(d: EventDraft, durations: readonly number[] = DURA
     errors,
     input: {
       title: d.title.trim(), description: d.description.trim(), startsAt, durationMinutes: d.durationMinutes, timezone: d.timezone, locationKind: d.locationKind,
-      // Siempre los dos campos: la audiencia que viaja sustituye a la entera y una cohorte y un paralelo a la vez dan 422.
+      // Always both fields: the audience that travels replaces the whole one, and a cohort and a group at once give 422.
       audience: { cohortId: d.audience === 'COHORT' ? d.cohortId : null, groupId: d.audience === 'GROUP' ? d.groupId : null },
       ...(inCourse ? { section: { sectionId: d.sectionId || null } } : {}),
-      ...(platform ? { meetingProvider: 'REALTIMEKIT' as const } : d.locationKind === 'ONLINE' ? { locationUrl: url } : { locationAddress: address }),
+      ...(platform ? { meetingProvider: 'PLATFORM' as const } : d.locationKind === 'ONLINE' ? { locationUrl: url } : { locationAddress: address }),
     },
   };
 }
 
-/** Solo lo que cambia respecto del evento (`startsAt` se compara por instante: la misma hora escrita en otra zona no es un cambio de hora). */
+/** Only what changes with respect to the event (`startsAt` is compared as an instant: the same time written in another zone is not a time change). */
 export function changedFields(event: EventView, input: EventInput): Partial<EventInput> {
   const out: Partial<EventInput> = {};
   if (input.title !== event.title) out.title = input.title;
@@ -115,19 +115,20 @@ export function changedFields(event: EventView, input: EventInput): Partial<Even
   if (input.timezone !== event.timezone) out.timezone = input.timezone;
   const kindChanged = input.locationKind !== event.locationKind;
   if (kindChanged) out.locationKind = input.locationKind;
-  // El proveedor viaja solo si cambia: `''` únicamente al quitárselo a un evento que lo tenía (en uno que nunca lo tuvo, el servidor lo
-  // tomaría por un cambio de lugar). Al quitarlo, el enlace o la dirección normales viajan siempre (el servidor los exige).
-  const platform = input.meetingProvider === 'REALTIMEKIT';
+  // The provider travels only when it changes: `''` only when removing it from an event that had one (on one that never had it, the server
+  // would take it for a place change). When removing it, the normal link or address always travels (the server requires them).
+  // An event that already has a meeting keeps its own (RealtimeKit or Nexora): `'PLATFORM'` is only sent when adding it.
+  const platform = !!input.meetingProvider;
   const dropsProvider = !!event.meeting && !platform;
-  if (platform && !event.meeting) out.meetingProvider = 'REALTIMEKIT';
+  if (platform && !event.meeting) out.meetingProvider = input.meetingProvider;
   else if (dropsProvider) out.meetingProvider = '';
   if (input.locationKind === 'ONLINE' && !platform && (kindChanged || dropsProvider || input.locationUrl !== event.locationUrl)) out.locationUrl = input.locationUrl;
   if (input.locationKind === 'IN_PERSON' && (kindChanged || dropsProvider || input.locationAddress !== event.locationAddress)) out.locationAddress = input.locationAddress;
-  // La audiencia solo viaja si cambió (ausente = sin cambio) y entonces con los dos campos: la enviada sustituye a la entera.
+  // The audience only travels if it changed (absent = no change) and then with both fields: the one sent replaces the whole one.
   const cohortId = input.audience?.cohortId ?? null;
   const groupId = input.audience?.groupId ?? null;
   if (cohortId !== (event.cohort?.id ?? null) || groupId !== (event.group?.id ?? null)) out.audience = { cohortId, groupId };
-  // La unidad, igual: solo si cambió (`sectionId: null` la quita).
+  // The unit likewise: only if it changed (`sectionId: null` removes it).
   if (input.section && input.section.sectionId !== (event.section?.id ?? null)) out.section = input.section;
   if (input.coverAssetId) out.coverAssetId = input.coverAssetId;
   return out;

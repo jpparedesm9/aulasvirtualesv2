@@ -75,6 +75,13 @@ describe('buildCsp', () => {
     expect(c).toContain("media-src 'self' blob:;");
     expect(c).toContain("worker-src 'self' blob:;");
   });
+  it('realtime origins never change script-src', () => {
+    const base = buildCsp('n', { imgOrigins: [], connectOrigins: [] });
+    const withRealtime = buildCsp('n', { imgOrigins: [], connectOrigins: [], realtimeOrigins: ['https://nexora.example'] });
+    const script = (p: string) => p.split(';').find((d) => d.trim().startsWith('script-src ')) ?? '';
+    expect(script(withRealtime)).toBe(script(base));
+    expect(script(withRealtime)).toContain("'strict-dynamic'");
+  });
   it('blobMedia adds blob: to media-src only (the upload dialog probes the local video with an objectURL)', () => {
     const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], frameOrigins: ['https://s3.example'] }, { blobMedia: true });
     expect(c).toContain("media-src 'self' https://s3.example blob:;");

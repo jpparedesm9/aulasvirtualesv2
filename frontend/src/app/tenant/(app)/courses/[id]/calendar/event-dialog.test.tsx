@@ -901,7 +901,7 @@ describe('EventDialog', () => {
       await userEvent.click(within(alert).getByRole('button', { name: 'Guardar' }));
     };
 
-    it('creates a platform meeting without a url', async () => {
+    it('createsWithPlatformProvider: creates a platform meeting without a url', async () => {
       dialog();
       expect(externalRadio()).toBeChecked();
       await userEvent.type(title(), 'Clase en vivo');
@@ -912,7 +912,7 @@ describe('EventDialog', () => {
       await save();
       await waitFor(() => expect(posted).toHaveLength(1));
       expect(posted[0]).toEqual({ title: 'Clase en vivo', description: '', startsAt: '2026-11-03T15:00:00.000Z', durationMinutes: 60, timezone: 'America/Guayaquil',
-        locationKind: 'ONLINE', meetingProvider: 'REALTIMEKIT', audience: { cohortId: null, groupId: null }, section: { sectionId: null } });
+        locationKind: 'ONLINE', meetingProvider: 'PLATFORM', audience: { cohortId: null, groupId: null }, section: { sectionId: null } });
       expect(posted[0]).not.toHaveProperty('locationUrl');
     });
 
@@ -989,11 +989,22 @@ describe('EventDialog', () => {
       await userEvent.click(platformRadio());
       await save();
       await waitFor(() => expect(patched).toHaveLength(1));
-      expect(patched[0]).toEqual({ meetingProvider: 'REALTIMEKIT' });
+      expect(patched[0]).toEqual({ meetingProvider: 'PLATFORM' });
     });
 
     it('editing a platform meeting without changing the choice sends no provider and no url', async () => {
       dialog({ event: platformEvent() });
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Otro');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ title: 'Otro' });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('editKeepsExistingProvider: editing a Nexora meeting sends neither provider nor url', async () => {
+      dialog({ event: event({ meeting: platformMeeting({ provider: 'NEXORA' }), locationUrl: 'https://aulas.test/meet/e1' }) });
+      expect(platformRadio()).toBeChecked();
       await userEvent.clear(title());
       await userEvent.type(title(), 'Otro');
       await save();
