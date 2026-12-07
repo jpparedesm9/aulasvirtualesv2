@@ -10,9 +10,11 @@ import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
+import cloud.aulasvirtuales.lms.calendar.internal.MeetingService.MeetingJoin;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeNexora;
 import cloud.aulasvirtuales.lms.support.FakeRealtimeKit;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
@@ -49,8 +51,9 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
     @Autowired PlatformSettings settings;
     @MockitoBean CalendarClock clock;
     final FakeRealtimeKit rtk = FakeRealtimeKit.get();
+    final FakeNexora nexora = FakeNexora.get();
     TestFixtures.ProvisionedTenant t; TenantApi api; String teacher, student, outsider, courseId, eventId;
-    UUID rootId;
+    UUID rootId, teacherId, studentId;
 
     // 15:00 a 16:00 UTC: la ventana de entrada es 14:45 a 18:00.
     static final String MEETING = """
@@ -62,6 +65,7 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
     @BeforeEach
     void seed() {
         rtk.reset();
+        nexora.reset();
         when(clock.now()).thenReturn(Instant.parse("2026-11-02T15:00:00Z"));
         rootId = BunnyTestSettings.rootId(dataSource);
         configureRealtimeKit();
@@ -69,8 +73,8 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
         api = new TenantApi(mvc, t.host());
         String admin = api.login(t.adminEmail(), t.adminPassword());
         courseId = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"JOIN1\",\"fullName\":\"Entrada 1\"}"), "$.id");
-        UUID teacherId = UUID.fromString(api.createUser(admin, "profe"));
-        UUID studentId = UUID.fromString(api.createUser(admin, "alumna"));
+        teacherId = UUID.fromString(api.createUser(admin, "profe"));
+        studentId = UUID.fromString(api.createUser(admin, "alumna"));
         api.createUser(admin, "ajena");
         enrol(admin, teacherId, "teacher");
         enrol(admin, studentId, "student");
@@ -86,6 +90,7 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
     @AfterEach
     void cleanUp() {
         for (String k : SettingKeys.REALTIMEKIT) settings.clear(rootId, k);
+        for (String k : SettingKeys.NEXORA) settings.clear(rootId, k);
         if (t == null) return;
         superuser(j -> j.update("DELETE FROM tenant WHERE id = ?", t.tenantId()));
     }
@@ -357,5 +362,164 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
             for (IThrowableProxy p = e.getThrowableProxy(); p != null; p = p.getCause()) assertThat(p.getMessage()).doesNotContain(token);
             assertThat(String.valueOf(e.getArgumentArray() == null ? "" : List.of(e.getArgumentArray()))).doesNotContain(token);
         }
+    }
+
+    // --- Nexora (spec 2026-12-06 §4.3) ---
+
+    /** Connects Nexora (the fake) and makes {@code eventId} a NEXORA event created the day before; the clock ends inside its window. */
+    private void nexoraEvent() {
+        settings.update(rootId, Map.of(SettingKeys.NEXORA_API_KEY, "nx_TestKeySecret9876abcd", SettingKeys.NEXORA_BASE_URL, nexora.baseUrl()));
+        when(clock.now()).thenReturn(Instant.parse("2026-11-02T15:00:00Z"));
+        eventId = TenantApi.json(api.post(teacher, events(), MEETING.replace("REALTIMEKIT", "NEXORA")), "$.id");
+        when(clock.now()).thenReturn(IN_WINDOW);
+    }
+
+    private String meetingRef() {
+        String[] out = new String[1];
+        superuser(j -> out[0] = j.queryForObject("SELECT meeting_ref FROM event WHERE id = ?", String.class, UUID.fromString(eventId)));
+        return out[0];
+    }
+
+    @Test
+    void nexoraJoinCreatesMeetingOnceAndIssuesHostToken() {
+        nexoraEvent();
+        var host = join(teacher);
+        assertThat(host).hasStatusOk();
+        assertThat(TenantApi.<String>json(host, "$.role")).isEqualTo("HOST");
+        assertThat(TenantApi.<String>json(host, "$.provider")).isEqualTo("NEXORA");
+        assertThat(TenantApi.<String>json(host, "$.serverUrl")).isEqualTo(nexora.baseUrl());
+        assertThat(TenantApi.<Boolean>json(host, "$.recordingAllowed")).isFalse();
+        assertThat(TenantApi.<String>json(host, "$.token")).isEqualTo("fake-nexora-token-" + teacherId);
+        assertThat(host.getResponse().getHeader("Cache-Control")).contains("no-store");
+        var created = nexora.lastCreateMeeting();
+        assertThat(created.path("title").asString("")).isEqualTo("Clase en vivo");
+        assertThat(created.path("metadata").asString("")).isEqualTo(t.tenantId() + "/" + eventId);
+        assertThat(created.has("maxParticipants")).isFalse();
+        assertThat(created.has("permissions")).isFalse();
+        assertThat(nexora.participants().getFirst().body().path("role").asString("")).isEqualTo("host");
+        // our key is the event's own id; Nexora's id lives in meeting_ref
+        assertThat(meetingId()).isEqualTo(UUID.fromString(eventId));
+        assertThat(meetingRef()).isEqualTo(nexora.participants().getFirst().meetingId()).startsWith("mtg_");
+        assertThat(join(student)).hasStatusOk();
+        assertThat(join(teacher)).hasStatusOk();
+        assertThat(nexora.meetingsCreated()).isEqualTo(1);
+        assertThat(nexora.participants()).extracting(FakeNexora.Participant::meetingId).containsOnly(meetingRef());
+        assertThat(rtk.requests()).isEmpty();
+    }
+
+    @Test
+    void nexoraJoinIssuesParticipantTokenWithExpiryAtWindowClose() {
+        nexoraEvent();
+        var r = join(student);
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<String>json(r, "$.role")).isEqualTo("PARTICIPANT");
+        assertThat(TenantApi.<String>json(r, "$.expiresAt")).isEqualTo(CLOSES);
+        var body = nexora.participants().getFirst().body();
+        assertThat(body.path("role").asString("")).isEqualTo("participant");
+        assertThat(body.path("externalId").asString("")).isEqualTo(studentId.toString());
+        assertThat(body.path("name").asString("")).isNotBlank();
+        assertThat(Instant.parse(body.path("expiresAt").asString(""))).isEqualTo(Instant.parse(CLOSES));
+    }
+
+    @Test
+    void nexoraConcurrentFirstEntriesCreateOneMeeting() throws Exception {
+        nexoraEvent();
+        nexora.setCreateMeetingDelayMillis(300);   // the creation lasts long enough for the other entries to overlap with it
+        int callers = 4;
+        List<MvcTestResult> results = joinConcurrently(callers, null);
+        for (MvcTestResult r : results) assertThat(r).hasStatusOk();
+        assertThat(nexora.meetingsCreated()).isEqualTo(1);
+        assertThat(nexora.participants()).hasSize(callers);
+        assertThat(nexora.participants()).extracting(FakeNexora.Participant::meetingId).containsOnly(meetingRef());
+        assertThat(meetingId()).isEqualTo(UUID.fromString(eventId));
+    }
+
+    @Test
+    void nexoraJoinRecordsJoinWithEventIdAsMeetingKey() {
+        nexoraEvent();
+        assertThat(join(student)).hasStatusOk();
+        assertThat(join(student)).hasStatusOk();   // a re-entry is not a second row
+        List<Map<String, Object>> rows = new ArrayList<>();
+        superuser(j -> rows.addAll(j.queryForList("SELECT meeting_id, user_id FROM event_meeting_join WHERE event_id = ?", UUID.fromString(eventId))));
+        assertThat(rows).hasSize(1);
+        assertThat(rows.getFirst().get("meeting_id")).isEqualTo(UUID.fromString(eventId));
+        assertThat(rows.getFirst().get("user_id")).isEqualTo(studentId);
+    }
+
+    @Test
+    void nexoraJoinWhenUnconfiguredIs409NotConfigured() {
+        nexoraEvent();
+        for (String k : SettingKeys.NEXORA) settings.clear(rootId, k);
+        assertThat(join(student)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_CONFIGURED");
+        assertThat(nexora.requests()).isEmpty();
+        assertThat(meetingId()).isNull();
+    }
+
+    @Test
+    void nexoraSuspendedMapsToServiceSuspendedCode() {
+        nexoraEvent();
+        nexora.failNextWith(402, "TENANT_SUSPENDED");
+        var r = join(teacher);
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETING_SERVICE_SUSPENDED");
+        assertThat(TenantApi.body(r)).doesNotContain(FakeNexora.ERROR_MARKER);
+        assertThat(meetingId()).isNull();
+        assertThat(meetingRef()).isNull();
+        nexora.failNextWith(403, "SERVICE_DISABLED");
+        assertThat(join(teacher)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETING_SERVICE_DISABLED");
+        nexora.failNextWith(403, "KEY_SERVICE_MISMATCH");
+        assertThat(join(teacher)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETING_SERVICE_DISABLED");
+        nexora.failNextWith(401, "INVALID_KEY");
+        assertThat(join(teacher)).hasStatus(502).bodyJson().extractingPath("$.code").isEqualTo("MEETING_PROVIDER_ERROR");
+        nexora.failNextWith(429, "RATE_LIMITED");
+        assertThat(join(teacher)).hasStatus(502).bodyJson().extractingPath("$.code").isEqualTo("MEETING_PROVIDER_ERROR");
+        nexora.failNextWith(503, "UNAVAILABLE");
+        assertThat(join(teacher)).hasStatus(502).bodyJson().extractingPath("$.code").isEqualTo("MEETING_PROVIDER_ERROR");
+        assertThat(meetingId()).isNull();
+        // and the next entry does create it
+        assertThat(join(teacher)).hasStatusOk();
+        assertThat(nexora.meetingsCreated()).isEqualTo(1);
+    }
+
+    @Test
+    void nexoraBudgetMapsToBudgetCode() {
+        nexoraEvent();
+        nexora.failNextWith(402, "BUDGET_EXCEEDED");
+        assertThat(join(teacher)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETING_SERVICE_BUDGET_EXCEEDED");
+        // also when the meeting exists and the token is what fails: the meeting is kept
+        assertThat(join(teacher)).hasStatusOk();
+        String ref = meetingRef();
+        nexora.failNextWith(402, "BUDGET_EXCEEDED");
+        assertThat(join(student)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETING_SERVICE_BUDGET_EXCEEDED");
+        assertThat(meetingRef()).isEqualTo(ref);
+        assertThat(nexora.meetingsCreated()).isEqualTo(1);
+    }
+
+    @Test
+    void realtimeKitJoinUnchanged() {
+        var r = join(teacher);
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<String>json(r, "$.provider")).isEqualTo("REALTIMEKIT");
+        assertThat(TenantApi.<Object>json(r, "$.serverUrl")).isNull();
+        assertThat(rtk.meetingsCreated()).isEqualTo(1);
+        assertThat(nexora.requests()).isEmpty();
+        assertThat(meetingId()).isNotNull().isNotEqualTo(UUID.fromString(eventId));
+    }
+
+    @Test
+    void joinResponseToStringHidesToken() {
+        var j = new MeetingJoin("secret-participant-token", "HOST", Instant.parse(CLOSES), "Clase", false, "NEXORA", nexora.baseUrl());
+        assertThat(j.toString()).doesNotContain("secret-participant-token").contains("token=****").contains("NEXORA").contains(nexora.baseUrl());
+    }
+
+    @Test
+    void closedWindowStillMeetingClosed() {
+        nexoraEvent();
+        when(clock.now()).thenReturn(Instant.parse("2026-11-03T14:00:00Z"));
+        var r = join(student);
+        assertThat(r).hasStatus(409);
+        assertThat(TenantApi.<String>json(r, "$.code")).isEqualTo("MEETING_CLOSED");
+        assertThat(TenantApi.<String>json(r, "$.closesAt")).isEqualTo(CLOSES);
+        assertThat(nexora.requests()).isEmpty();
+        assertThat(meetingId()).isNull();
     }
 }

@@ -72,6 +72,7 @@ public final class FakeNexora {
     private final AtomicReference<String> redirectNext = new AtomicReference<>();
     private volatile String secret = "";
     private volatile String webhookUrl;
+    private volatile long createMeetingDelayMillis;
 
     private FakeNexora() {
         try {
@@ -102,6 +103,7 @@ public final class FakeNexora {
         failNextBody.set(null);
         redirectNext.set(null);
         webhookUrl = null;
+        createMeetingDelayMillis = 0;
         secretVersion.set(0);
         setSecret("whsec-fake-" + newBody(24));
     }
@@ -130,6 +132,9 @@ public final class FakeNexora {
 
     /** The next request to the API answers 302 with this {@code Location}; a client that follows it makes a second request. */
     public void redirectNextTo(String location) { redirectNext.set(location); }
+
+    /** {@code POST /v1/meetings} waits this long before answering, so that concurrent first entries overlap with the creation. */
+    public void setCreateMeetingDelayMillis(long millis) { createMeetingDelayMillis = millis; }
 
     /** Sessions that {@code GET /v1/meetings/{id}/sessions} returns for a meeting (with no attendances). */
     public void sessions(String meetingId, List<SessionInfo> list) { sessions.put(meetingId, List.copyOf(list)); }
@@ -171,6 +176,15 @@ public final class FakeNexora {
         return sb.toString();
     }
 
+    private static void sleep(long millis) {
+        if (millis <= 0) return;
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private void handle(HttpExchange ex) throws IOException {
         try {
             String method = ex.getRequestMethod();
@@ -210,6 +224,7 @@ public final class FakeNexora {
                 error(ex, 400, "VALIDATION_ERROR");
                 return;
             }
+            sleep(createMeetingDelayMillis);
             String id = newId("mtg");
             meetingBodies.add(req);
             meetingStatus.put(id, "idle");

@@ -63,16 +63,19 @@ public class EventService {
     private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier; private final AttendanceStore attendance;
     private final EventCohorts eventCohorts; private final EventGroups eventGroups; private final Cohorts cohorts; private final CourseGroups courseGroups; private final Materials materials; private final TenantLookup tenants;
     private final RecordingStore recordings; private final TransactionTemplate isolated; private final NexoraConfigProvider nexora;
+    private final NexoraMeetingBackend nexoraMeetings;
 
     public EventService(EventStore store, SeriesStore seriesStore, EventAccess access, Courses courses, UserAccounts users, Assets assets, CalendarClock clock,
                         EventNotifier notifier, AttendanceStore attendance, EventCohorts eventCohorts, EventGroups eventGroups, Cohorts cohorts,
                         CourseGroups courseGroups, Materials materials,
-                        TenantLookup tenants, RecordingStore recordings, PlatformTransactionManager txm, NexoraConfigProvider nexora) {
+                        TenantLookup tenants, RecordingStore recordings, PlatformTransactionManager txm, NexoraConfigProvider nexora,
+                        NexoraMeetingBackend nexoraMeetings) {
         this.store = store; this.seriesStore = seriesStore; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.notifier = notifier;
         this.attendance = attendance; this.eventCohorts = eventCohorts; this.eventGroups = eventGroups; this.cohorts = cohorts;
         this.courseGroups = courseGroups; this.materials = materials; this.tenants = tenants;
         this.recordings = recordings;
         this.nexora = nexora;
+        this.nexoraMeetings = nexoraMeetings;
         this.isolated = new TransactionTemplate(txm);
         this.isolated.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -258,14 +261,17 @@ public class EventService {
     }
 
     /**
-     * El evento editado es el ancla nueva y la regeneración se aplica desde él: las ocurrencias anteriores (pasadas o futuras) se quedan.
-     * La regla y los huecos se calculan y validan antes de escribir (una regla inválida no borra nada). Sin regla nueva ({@code newRule}
-     * nulo), una regla por {@code count} se reescala para que el total planificado no cambie (ver {@link #rescaled}); con regla nueva,
-     * {@code count} cuenta desde el ancla. Las futuras no desprendidas desde la editada (o desde su hora nueva, si es anterior) se borran
-     * antes de escribirla, para que su día nuevo no choque con la ocurrencia que lo ocupaba (UNIQUE (series_id, series_date)); si ese día
-     * lo sigue ocupando una fila que se queda (anterior, desprendida o pasada), 409 y la transacción se deshace. Después se insertan los
-     * días generados que no ocupe ya una fila que queda. Lo regenerado nace con {@code seriesCohort} o {@code seriesGroup} (la audiencia de
-     * la serie tras la edición), y el ancla también si queda en el futuro; un ancla que sigue en el pasado conserva la suya (R2).
+     * Function: regenerate
+     *
+     * The edited event is the new anchor and the regeneration applies from it: the earlier occurrences (past or future) stay. The rule
+     * and the slots are computed and validated before writing (an invalid rule deletes nothing). Without a new rule ({@code newRule}
+     * null), a {@code count} rule is rescaled so that the planned total does not change (see {@link #rescaled}); with a new rule,
+     * {@code count} counts from the anchor. The future non-detached occurrences from the edited one (or from its new time, if earlier)
+     * are deleted before writing it, so that its new day does not clash with the occurrence that held it (UNIQUE (series_id,
+     * series_date)); if that day is still held by a row that stays (earlier, detached or past), 409 and the transaction is rolled back.
+     * Then the generated days not already held by a remaining row are inserted. What is regenerated is born with {@code seriesCohort} or
+     * {@code seriesGroup} (the series audience after the edit), and so is the anchor if it is in the future; an anchor still in the past
+     * keeps its own (R2). The Nexora meetings of the deleted occurrences are deleted in Nexora after the commit, best effort.
      */
     private EventView regenerate(EventStore.Row e, EventStore.Row next, Recurrence newRule, SeriesStore.SeriesRow series, UUID seriesCohort,
                                  UUID seriesGroup, LocalDate originalDay, LocalDateTime local, ZoneId zone, Instant now) {
@@ -274,7 +280,11 @@ public class EventService {
         Recurrence rule = (newRule != null ? newRule : rescaled(series, originalDay, anchor)).withStartDay(anchor);
         List<LocalDate> days = upcoming(OccurrenceGenerator.dates(rule, anchor, series.excludedDates()), anchor, local.toLocalTime(), zone, now);
         Instant from = e.startsAt().isBefore(next.startsAt()) ? e.startsAt() : next.startsAt();
-        store.deleteFutureOfSeries(series.id(), from.isAfter(now) ? from : now, true, e.id());
+        Instant deleteFrom = from.isAfter(now) ? from : now;
+        List<MeetingBackend.Handle> dropped = lockNexoraMeetings(store.futureOfSeries(series.id(), deleteFrom).stream()
+                .filter(o -> !o.detached() && !o.id().equals(e.id())).toList());
+        store.deleteFutureOfSeries(series.id(), deleteFrom, true, e.id());
+        afterCommitInNexora(dropped, true);
         Set<LocalDate> taken = store.allOfSeries(series.id()).stream().filter(r -> !r.id().equals(e.id()))
                 .map(EventStore.Row::seriesDate).collect(Collectors.toCollection(HashSet::new));
         if (taken.contains(anchor)) throw new DomainException(ErrorCode.CONFLICT);
@@ -437,17 +447,25 @@ public class EventService {
     }
 
     /**
-     * Escribe la fila (404 si otra transacción la borró mientras tanto). Si cambió la hora de un evento ya recordado que sigue en el
-     * futuro, se desarma el recordatorio: si queda dentro del aviso previo, la siguiente pasada lo reenvía con la hora nueva; si queda
-     * más lejos, saldrá por el camino normal.
+     * Function: write
+     *
+     * Writes the row (404 if another transaction deleted it meanwhile). If the start of an already reminded event that is still in the
+     * future changed, the reminder is reset: if it now falls inside the reminder lead, the next pass sends it again with the new time;
+     * if further away, it goes out the normal way. A discarded Nexora meeting is ended in Nexora after the commit, best effort.
      */
     private void write(EventStore.Row before, EventStore.Row next, Instant now) {
-        // La reunión del proveedor lleva la duración y la ventana del evento: si cambian, o se quita o cambia el proveedor, la próxima entrada crea otra.
-        // Se anula sin mirar el meetingId leído antes, que una entrada concurrente pudo haber fijado ya. Va antes del UPDATE: la referencia de
-        // Nexora solo puede existir en un evento NEXORA (CHECK), así que debe borrarse antes de que el proveedor deje de serlo.
+        // The provider's meeting carries the event's duration and window: if they change, or the provider is dropped or changed, the next
+        // entry creates another one. It is cleared without looking at the meetingId read before, which a concurrent entry may have set
+        // already. It goes before the UPDATE: a Nexora reference can only exist on a NEXORA event (CHECK), so it must be cleared before the
+        // provider stops being NEXORA.
         if (!next.startsAt().equals(before.startsAt()) || next.durationMinutes() != before.durationMinutes()
                 || (next.meetingProvider() == null && before.meetingProvider() != null)
-                || (next.meetingProvider() != null && before.meetingProvider() != null && !next.meetingProvider().equals(before.meetingProvider()))) store.clearMeeting(next.id());
+                || (next.meetingProvider() != null && before.meetingProvider() != null && !next.meetingProvider().equals(before.meetingProvider()))) {
+            // the Nexora meeting is read under the row lock (an entry may be creating it right now) and ended in Nexora after the commit
+            String ref = store.lockMeetingRef(next.id()).orElse(null);
+            store.clearMeeting(next.id());
+            if (ref != null) afterCommitInNexora(List.of(new MeetingBackend.Handle(next.id(), ref)), false);
+        }
         if (!store.update(next)) throw new DomainException(ErrorCode.NOT_FOUND);
         if (!next.startsAt().equals(before.startsAt()) && before.reminderSentAt() != null && next.startsAt().isAfter(now)) store.clearReminder(next.id());
     }
@@ -458,33 +476,40 @@ public class EventService {
     }
 
     /**
-     * Borra un evento. {@code THIS}: esa fila; si era de una serie, su día queda excluido para que una regeneración no lo resucite, y si
-     * era la última la serie desaparece. {@code ALL} con serie: todas las ocurrencias futuras (también las desprendidas); las pasadas se
-     * quedan y la serie termina en la última, o desaparece si no queda ninguna. {@code ALL} sin serie es lo mismo que {@code THIS}. Una fila
-     * de serie bloquea antes su serie, como las ediciones. Avisa una sola vez, tras el commit, y solo si lo borrado era futuro.
+     * Function: delete
+     *
+     * Deletes an event. {@code THIS}: that row; if it belonged to a series, its day is excluded so that a regeneration does not bring it
+     * back, and if it was the last one the series disappears. {@code ALL} with a series: every future occurrence (detached ones too); the
+     * past ones stay and the series ends at the last of them, or disappears if none is left. {@code ALL} without a series is the same as
+     * {@code THIS}. A series row locks its series first, like edits do. It notifies once, after the commit, and only if what was deleted
+     * was in the future. The Nexora meetings of the deleted events are deleted in Nexora after the commit, best effort.
      */
     @Transactional
     public void delete(UUID id, Scope scope) {
         EventStore.Row e = require(id);
         if (!access.canEdit(e)) throw new DomainException(ErrorCode.FORBIDDEN);
-        if (!(e.seriesId() != null && scope == Scope.ALL)) access.requireCourseWritable(e.courseId());   // «Todos» de una serie: tras requireEditsSeries
+        if (!(e.seriesId() != null && scope == Scope.ALL)) access.requireCourseWritable(e.courseId());   // "All" of a series: after requireEditsSeries
         Instant now = clock.now();
         if (e.seriesId() == null) {
             List<UUID> orphans = recordings.unpublishedAssetIds(List.of(e.id()));
+            List<MeetingBackend.Handle> meetings = lockNexoraMeetings(List.of(e));
             deleteRow(e);
             deleteAssetsAfterCommit(orphans);
+            afterCommitInNexora(meetings, true);
             if (!e.startsAt().isBefore(now)) notifier.cancelled(e, null);
             return;
         }
         UUID seriesId = e.seriesId();
-        // Se relee la fila bajo el bloqueo: otro borrado o edición pudo adelantarse mientras se esperaba.
+        // The row is read again under the lock: another deletion or edit may have got there first while waiting.
         SeriesStore.SeriesRow series = seriesStore.lockForUpdate(seriesId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         e = require(id);
         if (scope == Scope.ALL) requireEditsSeries(e, series);
         if (scope == Scope.THIS) {
             List<UUID> orphans = recordings.unpublishedAssetIds(List.of(e.id()));
+            List<MeetingBackend.Handle> meetings = lockNexoraMeetings(List.of(e));
             deleteRow(e);
             deleteAssetsAfterCommit(orphans);
+            afterCommitInNexora(meetings, true);
             seriesStore.addExcluded(seriesId, e.seriesDate());
             if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
             if (!e.startsAt().isBefore(now)) notifier.cancelled(e, null);
@@ -492,11 +517,13 @@ public class EventService {
         }
         List<EventStore.Row> future = store.futureOfSeries(seriesId, now);
         List<UUID> orphans = recordings.unpublishedAssetIds(future.stream().map(EventStore.Row::id).toList());
+        List<MeetingBackend.Handle> meetings = lockNexoraMeetings(future);
         store.deleteFutureOfSeries(seriesId, now, false, null);
         deleteAssetsAfterCommit(orphans);
+        afterCommitInNexora(meetings, true);
         if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
         else seriesStore.endAt(seriesId, store.lastOfSeries(seriesId).orElseThrow().seriesDate());
-        // Un solo aviso, el de la primera futura; si caen más, {1} lo dice para que no parezca una sola clase.
+        // A single notice, for the first future one; if more go, {1} says so, so that it does not look like a single class.
         if (!future.isEmpty()) notifier.cancelled(future.get(0), future.size() > 1 ? " · se cancelan también las siguientes de la serie (" + (future.size() - 1) + ")" : null);
     }
 
@@ -505,9 +532,12 @@ public class EventService {
     }
 
     /**
-     * Los assets de las grabaciones sin publicar de eventos ya borrados (sus filas cayeron con el evento): sin esto quedarían huérfanos. Se
-     * borran TRAS el commit del borrado del evento, cada uno en su propia transacción: si uno no se puede borrar (p. ej. ya es el vídeo de un
-     * curso, FK) o falla el almacenamiento, ese asset se queda como está y el evento sigue borrado. Solo se registra la clase del error y el id.
+     * Function: deleteAssetsAfterCommit
+     *
+     * The assets of the unpublished recordings of events already deleted (their rows went with the event): without this they would be
+     * orphaned. They are deleted AFTER the commit of the event deletion, each in its own transaction: if one cannot be deleted (e.g. it is
+     * already a course's video, FK) or storage fails, that asset stays as it is and the event stays deleted. Only the error class and the
+     * id are logged.
      */
     private void deleteAssetsAfterCommit(List<UUID> assetIds) {
         if (assetIds.isEmpty()) return;
@@ -522,6 +552,64 @@ public class EventService {
                     }
                 }
             }
+        });
+    }
+
+    /**
+     * Function: lockNexoraMeetings
+     *
+     * The Nexora meetings of events about to be deleted, read under each row's lock ({@link EventStore#lockMeetingRef}): an entry that is
+     * creating one right now finishes first, so its meeting is not left behind in Nexora.
+     *
+     * Parameters:
+     *
+     *    rows - Events about to be deleted; only the NEXORA ones are looked at.
+     *
+     * Returns:
+     *
+     *    One handle (event id, Nexora reference) per event that has a Nexora meeting.
+     */
+    private List<MeetingBackend.Handle> lockNexoraMeetings(List<EventStore.Row> rows) {
+        return rows.stream().filter(r -> EventRules.NEXORA.equals(r.meetingProvider()))
+                .flatMap(r -> store.lockMeetingRef(r.id()).map(ref -> new MeetingBackend.Handle(r.id(), ref)).stream()).toList();
+    }
+
+    /**
+     * Function: afterCommitInNexora
+     *
+     * Ends (a discarded meeting: the hour, duration or provider changed) or deletes (the event was deleted) Nexora meetings AFTER the
+     * commit, best effort: Nexora disconnected or failing never makes the save or the deletion fail, and nothing is undone. Without a
+     * transaction (cannot happen today) it runs at once. Only the class of the error and the reference are logged.
+     *
+     * Parameters:
+     *
+     *    meetings - Meetings to end or delete; nothing happens if empty.
+     *    delete   - True to delete them, false to end them.
+     */
+    private void afterCommitInNexora(List<MeetingBackend.Handle> meetings, boolean delete) {
+        if (meetings.isEmpty()) return;
+        Runnable work = () -> {
+            if (!nexora.current().isConfigured()) {
+                log.info("Nexora no está conectada: {} reunión(es) descartada(s) quedan sin cerrar en Nexora", meetings.size());
+                return;
+            }
+            for (MeetingBackend.Handle m : meetings) {
+                try {
+                    if (delete) nexoraMeetings.delete(m);
+                    else nexoraMeetings.end(m);
+                } catch (RuntimeException ex) {
+                    log.warn("No se pudo {} la reunión de Nexora {} del evento {} ({})", delete ? "borrar" : "terminar", m.ref(), m.key(),
+                            ex.getClass().getSimpleName());
+                }
+            }
+        };
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            work.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() { work.run(); }
         });
     }
 

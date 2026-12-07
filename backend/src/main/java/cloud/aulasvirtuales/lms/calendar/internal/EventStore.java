@@ -157,6 +157,25 @@ public class EventStore {
     }
 
     /**
+     * Function: lockMeetingRef
+     *
+     * Locks the event row until the end of the transaction and reads its Nexora reference. A plain {@code FOR UPDATE}: if an entry is
+     * creating the meeting right now (it holds the row lock), this waits for it and reads the reference it stored, so a meeting that is
+     * about to be discarded or deleted is never missed.
+     *
+     * Parameters:
+     *   eventId - event id.
+     *
+     * Returns:
+     *   Nexora's meeting id of the event, or empty if the event does not exist or has none.
+     */
+    @Transactional
+    public Optional<String> lockMeetingRef(UUID eventId) {
+        return jdbc.sql("SELECT meeting_ref FROM event WHERE id = :id FOR UPDATE").param("id", eventId)
+                .query((rs, n) -> Optional.ofNullable(rs.getString(1))).optional().flatMap(ref -> ref);
+    }
+
+    /**
      * Function: recordSession
      *
      * Records a metered Nexora session once: a repeated notice for the same session inserts nothing, so it never bills twice.

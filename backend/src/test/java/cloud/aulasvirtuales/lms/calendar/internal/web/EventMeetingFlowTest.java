@@ -6,6 +6,8 @@ import static org.mockito.Mockito.when;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
 import cloud.aulasvirtuales.lms.calendar.internal.EventStore;
+import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraClient;
+import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraConfigProvider;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
@@ -39,6 +41,8 @@ class EventMeetingFlowTest extends AbstractIntegrationTest {
     @Autowired TransactionTemplate tx;
     @Autowired PlatformSettings settings;
     @Autowired DataSource dataSource;
+    @Autowired NexoraClient nexoraClient;
+    @Autowired NexoraConfigProvider nexoraConfig;
     // Reloj fijo, un día antes de la clase del 3 de noviembre.
     @MockitoBean CalendarClock clock;
     TestFixtures.ProvisionedTenant t; TenantApi api; String teacher, student, courseId;
@@ -462,5 +466,105 @@ class EventMeetingFlowTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<Boolean>json(api.get(student, "/api/tenant/courses/" + courseId + "/calendar/upcoming"), "$.meetingsEnabled")).isTrue();
         superuser(j -> j.update("UPDATE tenant_quota SET meetings_enabled = false WHERE tenant_id = ?", t.tenantId()));
         assertThat(TenantApi.<Boolean>json(api.get(student, range), "$.meetingsEnabled")).isFalse();
+    }
+
+    // --- discarding a Nexora meeting ends or deletes it in Nexora, best effort (spec 2026-12-06 §4.3) ---
+
+    /** A NEXORA event whose meeting really exists in the fake (meeting_id = event id, meeting_ref = Nexora's id); returns the ref. */
+    private String nexoraEventWithMeeting(String[] idOut) {
+        configureNexora();
+        FakeNexora.get().reset();
+        String id = TenantApi.json(api.post(teacher, events(), MEETING.replace("REALTIMEKIT", "NEXORA")), "$.id");
+        String ref = nexoraClient.createMeeting(nexoraConfig.require(), new NexoraClient.CreateMeeting("Clase en vivo", null));
+        superuser(j -> j.update("UPDATE event SET meeting_id = id, meeting_ref = ? WHERE id = ?", ref, UUID.fromString(id)));
+        idOut[0] = id;
+        return ref;
+    }
+
+    private boolean nexoraReceived(String method, String path) {
+        return FakeNexora.get().requests().stream().anyMatch(r -> r.method().equals(method) && r.path().equals(path));
+    }
+
+    @Test
+    void changingStartDiscardsNexoraMeetingAndEndsItRemotely() {
+        String[] id = new String[1];
+        String ref = nexoraEventWithMeeting(id);
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id[0], "{\"title\":\"Otro título\"}")).hasStatusOk();
+        assertThat(nexoraReceived("POST", "/v1/meetings/" + ref + "/end")).isFalse();   // nothing that touches the window
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id[0], "{\"startsAt\":\"2026-11-03T16:00:00Z\"}")).hasStatusOk();
+        assertThat(meetingIdOf(id[0])).isNull();
+        assertThat(meetingRefOf(id[0])).isNull();
+        assertThat(nexoraReceived("POST", "/v1/meetings/" + ref + "/end")).isTrue();
+    }
+
+    @Test
+    void changingStartSurvivesNexoraDown() {
+        String[] id = new String[1];
+        String ref = nexoraEventWithMeeting(id);
+        FakeNexora.get().failNextWith(503, "UNAVAILABLE");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id[0], "{\"durationMinutes\":90}")).hasStatusOk();
+        assertThat(meetingIdOf(id[0])).isNull();
+        assertThat(meetingRefOf(id[0])).isNull();
+        assertThat(nexoraReceived("POST", "/v1/meetings/" + ref + "/end")).isTrue();
+        // Nexora disconnected meanwhile: the event is still saved, and nothing is sent
+        String ref2 = nexoraClient.createMeeting(nexoraConfig.require(), new NexoraClient.CreateMeeting("Clase en vivo", null));
+        superuser(j -> j.update("UPDATE event SET meeting_id = id, meeting_ref = ? WHERE id = ?", ref2, UUID.fromString(id[0])));
+        for (String k : SettingKeys.NEXORA) settings.clear(BunnyTestSettings.rootId(dataSource), k);
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id[0], "{\"startsAt\":\"2026-11-03T17:00:00Z\"}")).hasStatusOk();
+        assertThat(meetingRefOf(id[0])).isNull();
+        assertThat(nexoraReceived("POST", "/v1/meetings/" + ref2 + "/end")).isFalse();
+    }
+
+    @Test
+    void deletingEventDeletesRemoteMeeting() {
+        String[] id = new String[1];
+        String ref = nexoraEventWithMeeting(id);
+        assertThat(api.delete(teacher, "/api/tenant/events/" + id[0])).hasStatus(204);
+        assertThat(nexoraReceived("DELETE", "/v1/meetings/" + ref)).isTrue();
+        // Nexora down: the event is deleted anyway
+        String[] other = new String[1];
+        String ref2 = nexoraEventWithMeeting(other);
+        FakeNexora.get().failNextWith(500, "INTERNAL");
+        assertThat(api.delete(teacher, "/api/tenant/events/" + other[0])).hasStatus(204);
+        assertThat(api.get(teacher, "/api/tenant/events/" + other[0])).hasStatus(404);
+        assertThat(nexoraReceived("DELETE", "/v1/meetings/" + ref2)).isTrue();
+    }
+
+    @Test
+    void deletingAWholeSeriesDeletesTheRemoteMeetingsOfItsOccurrences() {
+        configureNexora();
+        FakeNexora.get().reset();
+        assertThat(api.post(teacher, events(), MEETING.replace("REALTIMEKIT", "NEXORA")
+                .replace("}", ",\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"count\":3}}"))).hasStatus(201);
+        List<String> ids = TenantApi.json(api.get(student, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z"), "$.events[*].id");
+        assertThat(ids).hasSize(3);
+        String a = nexoraClient.createMeeting(nexoraConfig.require(), new NexoraClient.CreateMeeting("A", null));
+        String b = nexoraClient.createMeeting(nexoraConfig.require(), new NexoraClient.CreateMeeting("B", null));
+        superuser(j -> {
+            j.update("UPDATE event SET meeting_id = id, meeting_ref = ? WHERE id = ?", a, UUID.fromString(ids.get(0)));
+            j.update("UPDATE event SET meeting_id = id, meeting_ref = ? WHERE id = ?", b, UUID.fromString(ids.get(2)));
+        });
+        assertThat(api.delete(teacher, "/api/tenant/events/" + ids.get(0) + "?scope=ALL")).hasStatus(204);
+        assertThat(nexoraReceived("DELETE", "/v1/meetings/" + a)).isTrue();
+        assertThat(nexoraReceived("DELETE", "/v1/meetings/" + b)).isTrue();
+    }
+
+    @Test
+    void regeneratingASeriesDeletesTheRemoteMeetingsOfTheDroppedOccurrences() {
+        configureNexora();
+        FakeNexora.get().reset();
+        assertThat(api.post(teacher, events(), MEETING.replace("REALTIMEKIT", "NEXORA")
+                .replace("}", ",\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"count\":3}}"))).hasStatus(201);
+        List<String> ids = TenantApi.json(api.get(student, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z"), "$.events[*].id");
+        String a = nexoraClient.createMeeting(nexoraConfig.require(), new NexoraClient.CreateMeeting("A", null));
+        String b = nexoraClient.createMeeting(nexoraConfig.require(), new NexoraClient.CreateMeeting("B", null));
+        superuser(j -> {
+            j.update("UPDATE event SET meeting_id = id, meeting_ref = ? WHERE id = ?", a, UUID.fromString(ids.get(0)));
+            j.update("UPDATE event SET meeting_id = id, meeting_ref = ? WHERE id = ?", b, UUID.fromString(ids.get(1)));
+        });
+        // moving the first one a day later regenerates the series from it: #1 is moved (its meeting ended), #2 is deleted (its meeting deleted)
+        assertThat(api.patch(teacher, "/api/tenant/events/" + ids.get(0) + "?scope=ALL", "{\"startsAt\":\"2026-11-04T15:00:00Z\"}")).hasStatusOk();
+        assertThat(nexoraReceived("POST", "/v1/meetings/" + a + "/end")).isTrue();
+        assertThat(nexoraReceived("DELETE", "/v1/meetings/" + b)).isTrue();
     }
 }
