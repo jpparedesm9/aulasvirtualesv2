@@ -1,3 +1,4 @@
+-- compat: additive
 -- Nexora as a second meeting provider next to RealtimeKit (spec docs/superpowers/specs/2026-12-06-reuniones-con-nexora-diseno.md §4.1).
 -- Additive. No GRANT: the runtime role gets privileges through default privileges, as in V9+.
 
@@ -8,7 +9,7 @@ ALTER TABLE event ADD CONSTRAINT event_meeting_provider_check
   CHECK (meeting_provider IS NULL OR meeting_provider IN ('REALTIMEKIT', 'NEXORA'));
 ALTER TABLE event ADD COLUMN meeting_ref text;
 ALTER TABLE event ADD CONSTRAINT event_meeting_ref_ck
-  CHECK (meeting_ref IS NULL OR meeting_provider = 'NEXORA');
+  CHECK (meeting_ref IS NULL OR meeting_provider IS NOT DISTINCT FROM 'NEXORA');
 CREATE UNIQUE INDEX event_meeting_ref_uq ON event(meeting_ref) WHERE meeting_ref IS NOT NULL;
 
 -- ---------------------------------------------------------------- 2. provider chosen per tenant (NULL = platform default)

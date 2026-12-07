@@ -71,6 +71,17 @@ class V66MigrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void meetingRefRejectedWithNullProvider() {
+        var t = fixtures.provision("v66g");
+        String ref = newRef();
+        owner(t.tenantId(), j -> {
+            assertThatThrownBy(() -> event(j, t.tenantId(), t.adminUserId(), null, ref))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            return null;
+        });
+    }
+
+    @Test
     void meetingRefIsUnique() {
         var t = fixtures.provision("v66c");
         String ref = newRef();
