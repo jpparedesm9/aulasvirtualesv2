@@ -4634,3 +4634,116 @@ El sandbox de PagoPlux rechaza hoy las transacciones (§54, caso abierto con su 
 3. Si aparece un RUC real que no cumple el dígito verificador (aviso del SRI), la validación de sociedades se relaja con un cambio de código.
 
 Tampoco probados: el sandbox de PayPal desde el checkout nuevo y el checkout de membresía con perfiles personales en un navegador.
+
+## 58. Reuniones con Nexora como segundo proveedor (**V66 aditiva**, sin etiqueta ni despliegue)
+
+Spec `docs/superpowers/specs/2026-12-06-reuniones-con-nexora-diseno.md` · plan `docs/superpowers/plans/2026-12-06-reuniones-con-nexora.md` · decisiones y desviaciones: ADR [[0149-reuniones-con-nexora-como-segundo-proveedor]] (`memory/decisions/0149-reuniones-con-nexora-como-segundo-proveedor.md`). Implementado en `main` (commits `91b3a631..d8f43732`: V66, cliente, ajustes, proveedor por institución, entrada, webhook, sala y consola); **sin empujar, sin etiquetar, sin desplegar y sin probar nunca contra un Nexora real**: las pruebas usan un servidor falso (`FakeNexora`) y el navegador solo se simuló en pruebas de componentes. Requiere V65 ya aplicada: Flyway 65 → 66.
+
+> **Defecto conocido antes de empujar (2026-12-06):** `backend/src/main/resources/db/migration/V66__nexora_meetings.sql` no tiene `-- compat: additive` en su **primera línea** (empieza con comentarios de descripción) y `MigrationHeaderTest.everyMigrationFromV40CarriesACompatHeader` falla; es la única falla de `./mvnw verify` (5479 pruebas). Hay que mover esa línea al principio del archivo antes de empujar a `main`; la migración sigue siendo aditiva.
+
+> **Nada de esto lo ejecuta un agente.** Cada paso de 58.2 a 58.7 que crea, cambia o gasta algo (Cloudflare, ComputeHub, Nexora, la base, secretos, despliegues, activar una institución, la reunión de prueba) lo aprueba el usuario, uno por uno, y lo ejecuta él o lo hace con su aprobación expresa. La clave `nx_` la crea el usuario en la consola de ComputeHub y la pega él en la consola de AulasVirtuales: **nunca pasa por un chat, el repositorio ni un `.env`** (los secretos viven en `~/.config/computehub/`).
+
+**Qué hace:** las reuniones en la plataforma (§34) admiten un segundo proveedor, **Nexora** (servicio «Reuniones» de ComputeHub, sobre el SFU de Cloudflare, 0,001 USD por minuto-participante). El proveedor se guarda **por evento** (`event.meeting_provider` = `REALTIMEKIT` o `NEXORA`) y se decide al crear la reunión: anulador por institución (`tenant_quota.meetings_provider`), si no, el predeterminado de la plataforma (ajuste `meetings.provider`), si no, `REALTIMEKIT`. Los eventos ya creados **conservan** su proveedor aunque cambie el valor vigente. **Nexora no graba**: la grabación llega con otro diseño de Nexora; mientras tanto, lo que deba grabarse sigue con RealtimeKit (que permanece completo, §34). Con Nexora la sala muestra el aviso «Esta reunión no se graba» y `recordingAllowed` es siempre falso.
+
+**Migración `V66__nexora_meetings.sql` (aditiva):**
+
+- `event.meeting_provider` admite también `NEXORA` (se recrea el CHECK `event_meeting_provider_check`); `event.meeting_ref text` (id `mtg_…` de Nexora; `NULL` salvo en eventos Nexora; CHECK `event_meeting_ref_ck` e índice único parcial `event_meeting_ref_uq`). Para un evento Nexora, **`event.meeting_id` = `event.id`** (no es uuid de Nexora; es la clave de «en curso» y de las entradas).
+- `tenant_quota.meetings_provider text` (`NULL`, `REALTIMEKIT` o `NEXORA`; `NULL` = el predeterminado de la plataforma).
+- Tabla nueva `event_meeting_session` (PK `session_id` de Nexora, `tenant_id`, `event_id` con `ON DELETE CASCADE`, `minutes`, `created_at`) con **RLS forzada** y política `tenant_isolation`. Es el registro de idempotencia del cobro: **queda FUERA de los respaldos por institución** (se añadió a la lista de exclusión de `BackupFlowTest`). `event.meeting_ref` sí se respalda; tras restaurar, un evento puede conservar un `meeting_ref` de una reunión que ya no exista en Nexora (no probado: la entrada fallaría; cambiar la hora del evento descarta la reunión y la próxima entrada crea otra).
+- Un backend anterior ignora las columnas y la tabla nuevas.
+
+**Ajustes de plataforma** (cifrados con `SETTINGS_MASTER_KEY`; se editan en `https://admin.<dominio>/console/settings/nexora`, «Reuniones (Nexora)»): `meetings.nexora.api_key` (secreto, `nx_…`), `meetings.nexora.base_url` (no secreto; «Avanzado»), `meetings.nexora.webhook_secret` (secreto; **lo escribe «Conectar», no se pega a mano**) y `meetings.provider` (predeterminado de la plataforma). Se aplican en menos de un minuto, sin reiniciar. API: `GET|PUT /api/platform/settings/nexora`, `POST …/test` y `POST …/connect`.
+
+**Variables.** Backend, opcionales y **sin pasar por `infra/compose.prod.yml`** (como las de RealtimeKit y vídeo: solo hace falta añadirlas al entorno del contenedor `app` si se usan):
+
+- `CALENDAR_NEXORA_BASE_URL`: base de Nexora cuando el ajuste `meetings.nexora.base_url` está vacío. **Por defecto es vacía**: sin ella y sin el ajuste, Nexora cuenta como «no configurado» aunque haya clave. Lo normal es poner la URL en la consola (campo «Avanzado») en vez de usar esta variable. Solo `https`, o `http` a `localhost`/`127.0.0.1`.
+- `CALENDAR_NEXORA_WEBHOOK_BASE_URL`: base pública del API con la que «Conectar» compone la URL del webhook que registra en Nexora (`<base>/api/webhooks/nexora`). Por defecto `https://api.${APP_BASE_DOMAIN}`; solo hace falta si el API público no está en `api.<dominio>`.
+
+Frontend (Worker **público**, `frontend/wrangler.jsonc`): **`NEXORA_ORIGINS`**, hoy `""`. Es el origen `https` de Nexora (p. ej. el de staging, `https://nexora-staging.kiwikoders.com`); la CSP de **`/meet/*`** lo suma a `connect-src` con su gemela `wss://` (más `worker-src` y `media-src blob:`, como con RealtimeKit) y **nunca** a `script-src`. Mientras esté vacío, la sala de Nexora no puede conectar. Los orígenes que no sean `https://` o `wss://` válidos se descartan sin aviso. El Worker de administración no la usa.
+
+### 58.1 Qué hay en el código (resumen operativo)
+
+- **Cliente** (`calendar.internal.nexora`): llama a Nexora con `Bearer nx_…`, sin seguir redirecciones, con plazo total de 15 s y respuestas de hasta 256 KiB; solo conserva el `error.code` de Nexora (nunca cuerpos ni la clave) en excepciones y registros. Un 404 solo significa «reunión inexistente» si trae el código `NOT_FOUND`.
+- **Entrar** (`POST /api/tenant/events/{id}/meeting/join`): el proveedor del evento elige el `MeetingBackend`. Orden de comprobaciones: interruptor de la institución (`meetings_enabled`), cupo de minutos del plan, proveedor configurado (409 `MEETINGS_NOT_CONFIGURED`), ventana (409 `MEETING_CLOSED`). La reunión de Nexora se crea en la primera entrada (un solo creador; los demás esperan); el token se emite con rol `host` o `participant`, `externalId` = id del usuario y caducidad = cierre de la ventana. La respuesta lleva `provider` y `serverUrl`; la sala (`<nexora-meeting>`) carga el script `…/ui/v1/nexora-meeting.js` desde `serverUrl`.
+- **Errores de ComputeHub** (409): `MEETING_SERVICE_SUSPENDED` (402 `TENANT_SUSPENDED`), `MEETING_SERVICE_DISABLED` (403 `SERVICE_DISABLED` o `KEY_SERVICE_MISMATCH`), `MEETING_SERVICE_BUDGET_EXCEEDED` (402 `BUDGET_EXCEEDED`); cualquier otro fallo, 502 `MEETING_PROVIDER_ERROR`. Cada uno con su texto en la sala.
+- **Webhook** `POST /api/webhooks/nexora` (público, 300 por minuto e IP, cuerpo máximo 256 KB): cabecera `Nexora-Signature: t=<epoch>,v1=<hex>` (HMAC-SHA256 de `t.cuerpo` con el secreto del webhook; tolerancia de 300 s; 400 solo con firma ausente o inválida, cuerpo demasiado grande o no JSON; 200 con todo lo demás, incluso lo ignorado). Atiende `meeting.started` y `meeting.ended`; la institución y el evento salen de `data.metadata` (`<tenantId>/<eventId>`) **solo después de verificar la firma**.
+- **Cobro de minutos** (`tenant_usage_month.meeting_minutes`): `meeting.ended` registra la sesión en `event_meeting_session` y, solo si esa fila se insertó nueva, suma `ceil(participantMinutes)` minutos de participante al uso de la institución. Una entrega repetida o fuera de orden cuenta una sola vez. `meeting.started` solo enciende el punto «En curso» y `meeting_held_at`.
+- **Conciliación**: el barrido de grabaciones (`RecordingService.sweep`, cada 15 min) pregunta a Nexora las sesiones de los eventos Nexora «en curso» pasados de duración + 2 h y mete las que el webhook no entregó (con `ceil(participantSeconds / 60)`), y apaga «En curso» solo si Nexora respondió y no queda ninguna sesión abierta. El barrido de RealtimeKit **ya no** toca eventos Nexora (no se cobra dos veces).
+- **Recogida del secreto**: cada 10 min como máximo (en memoria, por JVM) `NexoraSecretRefresher` vuelve a pedir el secreto del webhook **solo si ya hay uno guardado** y lo reemplaza si Nexora lo rotó. Si no hay secreto guardado, no hace nada: el primer secreto solo lo guarda «Conectar».
+- **Asistencia** (certificados): sigue contando la entrada del usuario a la sala, como con RealtimeKit; `meeting.ended` y la conciliación también marcan el evento como celebrado (`meeting_held_at`).
+- **Al cambiar la hora o duración, o borrar un evento Nexora**, la reunión se descarta (`meeting_id`/`meeting_ref` a `NULL`) y, **después del commit**, se termina (cambio) o se borra (borrado, incluida la de las ocurrencias de una serie) en Nexora; si Nexora falla o no está conectado el evento se guarda igual y queda solo un aviso en el registro.
+
+### 58.2 Prerrequisitos fuera de este repositorio (los pone el usuario)
+
+1. **Hub de ComputeHub y entorno de Nexora arriba.** Hoy **solo existe staging** (`nexora-staging.kiwikoders.com`); **producción no existe** (ni el hub ni Nexora). Staging de Nexora usa las llaves de Cloudflare del spike; producción tendrá llaves nuevas. Por eso, hasta que exista producción, lo único que se puede ensayar con AulasVirtuales es contra staging, **desde local o desde `testing`** de un entorno que el usuario decida; no se activa en instituciones reales.
+2. **Proyecto de AulasVirtuales en ComputeHub** con el servicio **«Reuniones»** activado, precio y saldo (sin saldo, Nexora responde 402 `BUDGET_EXCEEDED` y la sala muestra «presupuesto agotado»).
+3. **Clave `nx_`:** la crea el usuario en la consola de ComputeHub (en el proyecto, servicio «Reuniones») y la guarda en `~/.config/computehub/`. Se pega después en AulasVirtuales (58.4). No se escribe en este documento, en un chat ni en el entorno.
+
+### 58.3 Desplegar el backend y los Workers (aprobación del usuario; flujo por etiqueta)
+
+Se sigue el flujo de [[como-desplegar]] (§6.5.6 y §6.5.7): fusionar y empujar a `main`, esperar la CI verde de ese commit, el `approve` del usuario en el host y la etiqueta `vX.Y.Z` (una etiqueta nueva menor, porque V66 es aditiva). **Nada de esto sin la orden del usuario; `main` no despliega.** Orden: **backend antes que frontend** (el frontend nuevo lee `provider` y `serverUrl` de `join` y envía `meetingProvider: "PLATFORM"`; contra un backend anterior, `PLATFORM` sería rechazado).
+
+1. **Respaldo previo** y ensayo de V66 sobre una copia, como en §34.4 pasos 1 y 2 (versión esperada 65). Comprobar tras la migración: `event_meeting_session` con `relrowsecurity` y `relforcerowsecurity` en `true` y política `tenant_isolation`; `event.meeting_ref` y `tenant_quota.meetings_provider` existen; los conteos de `event` y `tenant_quota` no cambian; `aulas_app` sigue sin superusuario ni `bypassrls`.
+2. **Backend** (`deploy.sh <etiqueta>`): Flyway 65 → 66. Si el API público no es `api.<dominio>`, añadir `CALENDAR_NEXORA_WEBHOOK_BASE_URL` al entorno del contenedor `app`.
+3. **Workers** (`make deploy-workers`, los cuatro): **antes**, poner en `frontend/wrangler.jsonc` `NEXORA_ORIGINS` con el origen de Nexora (staging o, cuando exista, producción) en un commit aparte. `pnpm build` debe terminar con «✔ Presupuesto OK» (`/tenant/meet/[eventId]` 768 de 840 KB medidos el 2026-12-06). El Worker de administración hace falta por la página de ajustes y la ficha de la institución.
+
+### 58.4 Conectar en la consola de plataforma (aprobación del usuario)
+
+En `https://admin.<dominio>/console/settings/nexora`:
+
+1. Pegar la clave `nx_` (el campo no la vuelve a mostrar; en blanco al guardar la conserva). En «Avanzado», escribir la URL base de Nexora (obligatoria mientras `CALENDAR_NEXORA_BASE_URL` esté vacía) y **Guardar**. Cambiar de clave borra el secreto de webhook guardado: hay que volver a «Conectar».
+2. **«Probar conexión»**: llama a `GET /v1/key` de Nexora y exige `service = meetings`. No guarda nada. Resultados con nombre propio: `not-configured`, `INVALID_KEY`, `KEY_SERVICE_MISMATCH` (la clave es de otro servicio), `TENANT_SUSPENDED`, `SERVICE_DISABLED`, `BUDGET_EXCEEDED`, `RATE_LIMITED`, `timeout`, `unreachable`; cualquier otro, «Nexora respondió con el código X».
+3. **«Conectar»** (usa la clave **guardada**, no la que se esté escribiendo): registra en Nexora la URL del webhook (`<API público>/api/webhooks/nexora`) y guarda el secreto de firma que Nexora devuelve. La consola muestra la URL y un botón «Copiar». Nexora limita «Conectar» a 10 por minuto. **Sin «Conectar» no hay webhook:** la sala funciona, pero el evento no se marca «en curso» ni se cobran minutos (la conciliación solo alcanza eventos ya marcados en curso).
+4. Dejar el **predeterminado de la plataforma en RealtimeKit** por ahora: pasar a Nexora todo lo nuevo de golpe no es el plan (58.5). La consola avisa si se elige Nexora sin estar conectado, pero **la API no lo impide** (los eventos nuevos fallarían con 409 `MEETINGS_NOT_CONFIGURED`).
+
+### 58.5 Activar por institución, empezando por `testing` (aprobación del usuario)
+
+En la ficha de la institución (consola de plataforma), tarjeta «Reuniones en la plataforma»: el interruptor (`meetings_enabled`, §34.3) y un selector «Proveedor» (por defecto de la plataforma / RealtimeKit / Nexora). **Cada guardado envía el interruptor y el proveedor juntos** (el `PUT` reemplaza todo el estado: un cuerpo sin `provider` borra el anulador). Elegir Nexora exige Nexora conectado en la plataforma (409 si no hay clave guardada). La tarjeta muestra el «Proveedor efectivo». Auditoría: `calendar.meetings.update` con `provider=<X|default>`. Empezar por `testing`; hasta que se asigne, nada cambia para nadie. Un evento nuevo con «Reunión en la plataforma» toma el proveedor efectivo **en ese momento**; la interfaz del evento no deja elegir proveedor.
+
+### 58.6 Primera prueba real (aprobación expresa del usuario: gasta SFU y saldo)
+
+**Pendiente, no hecha.** Con 58.2 a 58.5 listos y `testing` en Nexora:
+
+1. Crear un evento ONLINE con «Reunión en la plataforma», que empiece en menos de 15 min.
+2. **Dos personas** (docente y alumno, dos navegadores; Nexora solo se ha probado hasta ahora en Chrome de macOS) entran, se ven y se oyen un par de minutos, y salen. Vigilar la consola del navegador (CSP) y el punto «En curso» del evento.
+3. Comparar los minutos: en AulasVirtuales, `tenant_usage_month.meeting_minutes` de `testing` (rol dueño) y `event_meeting_session.minutes` del evento, contra «Uso y cobro» del proyecto en la consola de ComputeHub. **Es el coste real del SFU y lo único que valida el cobro de punta a punta.** Esperar una diferencia pequeña por el redondeo (ver 58.8).
+4. Mirar el registro del backend: ninguna línea debe llevar tokens, la clave ni el secreto del webhook; solo ids y nombres de excepción.
+
+### 58.7 Reversión
+
+- **La normal, sin tocar el esquema:** volver el proveedor de la institución (o el predeterminado de la plataforma) a `REALTIMEKIT` en la consola: los eventos **nuevos** salen en RealtimeKit. Los eventos Nexora ya creados **conservan** su proveedor y siguen entrando por Nexora mientras Nexora esté configurado; si Nexora se desconecta, `join` responde 409 `MEETINGS_NOT_CONFIGURED` para ellos. No hay pantalla para mover un evento existente de proveedor: solo por API, con `meetingProvider` explícito en el `PATCH` del evento (descarta su reunión actual). Apagar `meetings_enabled` de la institución corta todas las entradas de los dos proveedores (409 `MEETINGS_NOT_ENABLED`).
+- **V66 es aditiva**: un backend anterior ignora las columnas y la tabla nuevas. **No hace falta restaurar el respaldo.** Un frontend anterior no usa Nexora (si encuentra un evento Nexora abre la sala de RealtimeKit y falla): si se vuelve atrás el backend o el frontend, primero poner todas las instituciones en RealtimeKit y esperar a que terminen las reuniones en curso. No hay migración inversa y no se recomienda quitar el esquema.
+
+### 58.8 Límites conocidos y lo que NO está verificado
+
+**Límites de producto**
+
+- **Sin grabación** con Nexora. Una clase que deba grabarse sigue en RealtimeKit.
+- **100 personas por sala** por defecto (límite de Nexora). AulasVirtuales no envía `maxParticipants`; subirlo lo hace el operador en Nexora (tarea `0017` de Nexora, **aún no construida**).
+- **Nada medido por encima de 3 personas en vivo**; en Nexora faltan además la prueba de corte, ~100 personas, cámara real, Safari y móviles (solo Chrome de macOS).
+- Elegir Nexora en un evento nuevo no tiene control propio: lo decide la institución (58.5).
+
+**Sin verificar en navegador real (hacerlo en la primera prueba, 58.6)**
+
+- Que el script del elemento se inserte desde `serverUrl` con `script-src` en `strict-dynamic` **sin nonce** (el código que lo inserta es de confianza, pero solo se simuló en pruebas).
+- La **altura real** de `<nexora-meeting>` dentro del contenedor flex de `/meet/*`.
+- El **origen de Nexora en la CSP**: abrir `/meet/<id>` con la consola y la pestaña Red abiertas y anotar todo origen bloqueado, como en §34.3.
+- En desarrollo local con Nexora en `http://localhost`: la CSP solo admite `https`/`wss`, así que la sala no conectaría contra un Nexora local sin `https`.
+
+**Hallazgos de la revisión que importan al operar (aplazados, no corregidos)**
+
+- **Pérdida silenciosa posible de minutos:** el webhook registra la sesión en `event_meeting_session` y **después** suma los minutos al uso (transacción aparte). Si esa suma falla entre las dos, el reintento de Nexora ve la sesión ya registrada y **no cuenta** esos minutos, y la conciliación tampoco. Vigilar un `meeting_minutes` bajo frente a «Uso y cobro» de ComputeHub.
+- **Redondeo distinto:** el webhook cobra `ceil(participantMinutes)` (con dos decimales) y la conciliación `ceil(participantSeconds / 60)`; la misma sesión puede dar 1 minuto de diferencia según el camino.
+- **Sin límite de espera al cargar la sala:** si el script carga pero el elemento no se registra, la sala se queda en «cargando» sin error.
+- **Texto del formulario del evento:** el diálogo dice «se graba automáticamente» aunque la institución use Nexora (el formulario no conoce el proveedor); es falso para Nexora.
+- **Institución asignada a Nexora y Nexora desconectado:** `PUT … {enabled:false, provider:NEXORA}` responde 409 mientras Nexora no esté conectado (la comprobación corre aunque se esté apagando). Para apagarla por API basta mandar `provider: null` o `REALTIMEKIT` en el mismo cuerpo; en la tarjeta, primero cambiar el selector a «Por defecto» o «RealtimeKit» y después el interruptor. Un 409 de la tarjeta se interpreta por el estado HTTP, no por el código.
+- **Series:** una edición de toda la serie que **regenera** las ocurrencias futuras (cambio de regla, día o zona) les da a todas el proveedor de la fila editada, aunque se pidiera el de la plataforma (solo importa en series con proveedores mezclados, que nacen de ediciones por ocurrencia).
+- **Llamadas a Nexora en el hilo de la petición:** terminar o borrar una reunión tras guardar o borrar un evento espera hasta 15 s si Nexora está caído; la conexión de base de datos sigue ocupada en ese tiempo.
+- **Evento «en curso» eterno:** si Nexora queda sin configurar o inalcanzable, un evento Nexora que quedó «en curso» no se apaga solo (a propósito, para no perder minutos cobrables; Nexora borra las sesiones a los 90 días).
+- **Comprobación de conexión por institución:** `material` no puede depender de `calendar`, así que asignar Nexora a una institución exige solo que la clave esté guardada; la creación de eventos sí exige la configuración completa (clave y URL válidas).
+- Una reunión que Nexora descarta tras un cambio de hora solo se **termina**, no se borra, hasta que se borre el evento; entrar justo en el segundo de cierre da 502 y no `MEETING_CLOSED`.
+
+**Observaciones**
+
+- Los comentarios nuevos van en inglés (Natural Docs); queda por traducir lo que el cambio no tocó.
+- El texto de errores de Nexora que ve el usuario sale de las claves `error.meeting.service-suspended|service-disabled|budget-exceeded` (es/en).

@@ -1,12 +1,29 @@
 ---
 tipo: conocimiento
-actualizado: 2026-12-04
+actualizado: 2026-12-06
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## Reuniones con Nexora: lo que enseñó construirlas contra un servidor falso (2026-12-06) — ver [[0149-reuniones-con-nexora-como-segundo-proveedor]]
+- **Escanear los pares de tareas que comparten archivo o interfaz ANTES de despachar encontró cuatro choques** (las constantes `SettingKeys` que usaba una tarea y definía otra, `http` en `127.0.0.1` frente al servidor falso, el campo `provider` que la consola necesitaba y el barrido de RealtimeKit que habría cobrado dos veces los eventos Nexora). Resolverlos en el plan costó minutos; en código habrían sido rondas de revisión.
+- **Las pruebas de series y de cambio de proveedor encontraron dos errores reales en el código ya «verde»:** (1) un `CHECK` entre columnas (`meeting_ref IS NULL OR meeting_provider = 'NEXORA'`) obliga a **limpiar la reunión antes del `UPDATE`** que cambia el proveedor, o la fila se rechaza con 409; (2) con `PLATFORM` en una serie completa, las ocurrencias sin proveedor heredaban el de la fila editada en vez del vigente de la institución. Probar cada combinación (una ocurrencia, toda la serie, proveedores mezclados) antes de dar por buena una tarea.
+- **Las pruebas dirigidas por tarea no sustituyen a la suite completa:** nueve tareas con sus pruebas en verde y la única falla de `mvnw verify` fue `MigrationHeaderTest` (la primera línea de V66 debe ser `-- compat: additive`), una guarda transversal que ninguna tarea corría. Correr la suite completa una vez por ola, no solo al final.
+- **Un `CHECK` con `NULL` pasa en silencio:** `meeting_ref IS NULL OR meeting_provider = 'NEXORA'` acepta una fila con proveedor `NULL` y referencia no nula (`NULL = 'NEXORA'` es desconocido, no falso). Quien necesite la garantía debe usar `IS NOT DISTINCT FROM`. Aplazado (V66 ya escrita y sin desplegar; ver el ADR).
+- **Una lectura bajo RLS necesita `@Transactional(readOnly = true)` aunque no escriba:** la institución se enlaza con la transacción; sin ella `EventStore.meetingRef` no veía la fila y devolvía vacío, sin error.
+- **La base de las pruebas persiste entre ejecuciones:** identificadores fijos (`rms_…`, refs) chocaban en la segunda corrida; usar aleatorios. Un temporizador en memoria de un singleton (`CalendarJobs`, ventana de 10 min de la recogida del secreto) vuelve dependiente del orden a dos pruebas separadas: una sola prueba secuencial. Las pruebas que cambian ajustes de plataforma los borran en `@AfterEach`.
+- **`BackupFlowTest` exige que toda tabla con institución esté en el respaldo o en su lista de exclusión:** `event_meeting_session` (registro de idempotencia del cobro) se excluyó a propósito.
+- **Un 404 no significa «no existe»:** un cliente que lo lee por el estado HTTP toma por «reunión borrada» una URL base equivocada o un proxy. Se decide por el código del cuerpo (`NOT_FOUND`). `RealtimeKitClient` (línea 110) tiene el mismo patrón; no se tocó.
+- **Un refresco de secreto no puede crear la conexión:** la primera versión guardaba el primer secreto que devolvía `connect` sin URL, con lo que `connected` quedaba en verdadero sin que Nexora tuviera registrado ningún webhook. Solo «Conectar» guarda el primero; el refresco solo recoge rotaciones.
+- **Idempotencia del webhook de cobro:** clave primaria `session_id` + `INSERT … ON CONFLICT DO NOTHING`; solo quien inserta cobra, **después** del commit, de modo que una transacción fallida se reintenta y cobra una vez. Hay que cubrir `ended` antes de `started`, un `ended` tardío de una sesión anterior (no apaga la sesión nueva) y la conciliación (misma tabla, así que no duplica). **Agujero conocido:** si el cobro (transacción aparte) falla después de registrar la sesión, el reintento ve la fila y esos minutos se pierden sin ruido. Un indicador `metered` o una línea `ERROR` con el id de sesión lo cerraría.
+- **Dos redondeos para el mismo dato:** el webhook trae `participantMinutes` con dos decimales y la conciliación trae segundos; `ceil` de cada uno puede diferir en un minuto. Elegir una unidad antes de medir.
+- **`strict-dynamic` permite que un script de confianza inserte otro sin nonce:** por eso el origen de Nexora va en `connect-src` (y su gemela `wss://`) y **nunca** en `script-src`, y el script del elemento lo inserta nuestro código desde una `serverUrl` que solo el backend decide. **No se probó en un navegador real**; es lo primero que hay que mirar en la prueba real.
+- **Reglas de lint que mordieron:** `react-hooks/refs` rechaza pasar un `ref` objeto a `createElement` (usar un `ref` de función guardado en estado); la prueba de zonas de i18n exige declarar cada espacio de nombres nuevo en `zones.ts`.
+- **Un `PUT` que reemplaza todo el estado exige que el cliente mande todo:** `PUT …/meetings` con solo `enabled` borra el anulador de proveedor; la interfaz manda siempre `{enabled, provider}`, incluso al mover el interruptor.
+- **Un módulo no puede preguntar a otro por dependencia circular (`material` ↔ `calendar`):** la comprobación «Nexora conectado» por institución se redujo a «hay clave guardada»; la completa (clave y URL) solo corre al crear eventos. Cuesta una aceptación demasiado amplia, no una caída.
 
 ## Documentos y el servicio falso (2026-12-04) — ver [[0148-documentos-con-la-clave-y-ocr]]
 - **`VideoServiceTestSettings.clear` borra también la URL base:** una llamada posterior en la misma prueba va al servicio público real. Reponer `media.videoservice.api_base_url` antes de seguir.
