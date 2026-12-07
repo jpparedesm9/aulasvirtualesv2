@@ -167,6 +167,15 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void nexoraWebhookIsLimitedToThreeHundredPerMinutePerIp() throws Exception {
+        String path = "/api/webhooks/nexora";
+        for (int i = 0; i < 300; i++) assertThat(request("POST", path, "203.0.113.50")).isEqualTo(200);
+        assertThat(request("POST", path, "203.0.113.50")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.51")).isEqualTo(200);          // per IP
+        assertThat(request("GET", path, "203.0.113.50")).isEqualTo(200);           // only POST
+    }
+
+    @Test
     void paypalWebhookBurstsOfVerifiedEventsAreNotLimited() throws Exception {
         // las renovaciones se cobran a la vez: una ráfaga legítima (200) no gasta cupo
         for (int i = 0; i < 200; i++) assertThat(request("POST", "/api/webhooks/paypal", "203.0.113.20")).isEqualTo(200);

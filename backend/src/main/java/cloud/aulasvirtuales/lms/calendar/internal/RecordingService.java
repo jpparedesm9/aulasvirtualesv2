@@ -53,11 +53,13 @@ public class RecordingService {
     private final RealtimeKitConfigProvider config; private final RealtimeKitClient client; private final RecordingImportQueue imports;
 
     private final UsageMeter usage;
+    private final NexoraMeetingEvents nexora;
 
     RecordingService(JdbcTemplate jdbc, RecordingStore recordings, EventStore events, CalendarClock clock, PlatformTransactionManager txm,
                      ApplicationEventPublisher publisher, RealtimeKitConfigProvider config, RealtimeKitClient client, RecordingImportQueue imports,
-                     UsageMeter usage) {
+                     UsageMeter usage, NexoraMeetingEvents nexora) {
         this.usage = usage;
+        this.nexora = nexora;
         this.jdbc = jdbc; this.recordings = recordings; this.events = events; this.clock = clock;
         this.tx = new TransactionTemplate(txm); this.publisher = publisher;
         this.config = config; this.client = client; this.imports = imports;
@@ -104,15 +106,21 @@ public class RecordingService {
     }
 
     /**
-     * Red de seguridad de los avisos perdidos, en el tenant actual (lo llama {@code CalendarJobs.tick} dentro de {@code runAs}). Cada fila y
-     * cada paso van aislados: un fallo se registra y no detiene al resto.
-     * <ol>
-     *   <li>{@code RECORDING}/{@code UPLOADING} sin cambios desde hace 30 min: se consulta la API y se aplica como si hubiera llegado el
-     *       webhook; si la API no la conoce y tiene más de 7 días, {@code FAILED rtk-missing}.</li>
-     *   <li>{@code IMPORTING} que nadie tiene (arrendamiento vencido): se encola su importación. Sin RealtimeKit configurado no se hace
-     *       ni (1) ni (2).</li>
-     *   <li>Eventos «en curso» desde hace más que su duración más 2 h: el aviso de fin no llegó, se limpia.</li>
-     * </ol>
+     * Function: sweep
+     *
+     * Safety net for lost notices, in the current tenant ({@code CalendarJobs.tick} calls it inside {@code runAs}). Each row and each
+     * step is isolated: a failure is logged and does not stop the rest.
+     *
+     * 1. {@code RECORDING}/{@code UPLOADING} unchanged for 30 min: the API is asked and the answer applied as if the webhook had arrived;
+     *    if the API does not know it and it is older than 7 days, {@code FAILED rtk-missing}.
+     * 2. {@code IMPORTING} that nobody holds (lease expired): its import is queued. Without RealtimeKit configured neither (1) nor (2) run.
+     * 3. NEXORA events "live" for longer than their duration plus 2 h: reconciled with Nexora's sessions
+     *    ({@link NexoraMeetingEvents#reconcile}), which meters the missing ones and clears the mark.
+     * 4. Other events "live" for longer than their duration plus 2 h: the "ended" notice did not arrive; RealtimeKit ones are metered
+     *    with the estimate and all are cleared (NEXORA ones only through step 3).
+     *
+     * Parameters:
+     *   now - current instant.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void sweep(Instant now) {
@@ -121,14 +129,15 @@ public class RecordingService {
             guarded("sondeo de grabaciones", () -> pollStale(cfg, now));
             guarded("importaciones pendientes", this::resumeImports);
         }
+        guarded("reuniones de Nexora en curso", () -> nexora.reconcile(now));
         guarded("eventos en curso", () -> {
-            // Sin aviso de fin: se mide la duración planificada (es lo que se esperó) y se limpia. Cada fila se reclama antes de medirla: las
-            // dos réplicas corren este barrido y, sin el reclamo, ambas medían la misma reunión.
+            // No "ended" notice: the planned duration is metered (it is what was expected) and the mark cleared. Each row is claimed before
+            // metering it: both replicas run this sweep and, without the claim, both metered the same meeting.
             UUID tenant = TenantContext.require();
             for (EventStore.LiveMeeting live : events.staleLive(now)) {
                 if (events.claimLive(live.eventId(), live.liveSince())) meter(tenant, live, live.liveSince().plus(Duration.ofMinutes(live.durationMinutes())));
             }
-            int cleared = events.clearStaleLive(now);   // las que no tienen reunión (no se miden)
+            int cleared = events.clearStaleLive(now);   // the ones without a meeting (not metered)
             if (cleared > 0) log.info("{} eventos en curso sin aviso de fin: limpiados", cleared);
         });
     }

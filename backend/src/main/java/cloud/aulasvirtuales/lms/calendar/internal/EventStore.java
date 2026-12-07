@@ -222,23 +222,132 @@ public class EventStore {
     public record LiveMeeting(UUID eventId, UUID meetingId, Instant liveSince, int durationMinutes) { }
 
     /**
-     * Quita el «en curso» a los eventos cuya reunión empezó hace más que su duración más 2 h (el aviso de que terminó nunca llegó). Devuelve
-     * cuántos.
+     * Function: clearStaleLive
+     *
+     * Clears the "live" mark of the events whose meeting started longer ago than their duration plus 2 h (the "ended" notice never
+     * arrived). A NEXORA event with a Nexora meeting is left alone: {@link #staleLiveNexora} lists it and the sweep clears it only after
+     * reconciling its sessions with Nexora.
+     *
+     * Parameters:
+     *   now - current instant.
+     *
+     * Returns:
+     *   how many events were cleared.
      */
     @Transactional
     public int clearStaleLive(Instant now) {
         return jdbc.sql("UPDATE event SET meeting_live_since = NULL WHERE meeting_live_since IS NOT NULL"
+                + " AND NOT (meeting_provider = 'NEXORA' AND meeting_ref IS NOT NULL)"
                 + " AND meeting_live_since < CAST(:now AS timestamptz) - (duration_minutes * interval '1 minute' + interval '2 hours')")
                 .param("now", odt(now)).update();
     }
 
-    /** Eventos «en curso» cuyo aviso de fin no llegó (misma condición que {@link #clearStaleLive}), para medirlos antes de limpiarlos. */
+    /**
+     * Function: staleLive
+     *
+     * RealtimeKit events "live" whose "ended" notice did not arrive (same age condition as {@link #clearStaleLive}), to meter them with
+     * the estimate before clearing them. Only REALTIMEKIT: a NEXORA event has {@code meeting_id} = its own id and is metered from Nexora's
+     * real sessions; estimating it here as well would bill it twice.
+     *
+     * Parameters:
+     *   now - current instant.
+     *
+     * Returns:
+     *   the stale RealtimeKit meetings.
+     */
     @Transactional(readOnly = true)
     public List<LiveMeeting> staleLive(Instant now) {
         return jdbc.sql("SELECT id, meeting_id, meeting_live_since, duration_minutes FROM event WHERE meeting_live_since IS NOT NULL AND meeting_id IS NOT NULL"
+                + " AND meeting_provider = 'REALTIMEKIT'"
                 + " AND meeting_live_since < CAST(:now AS timestamptz) - (duration_minutes * interval '1 minute' + interval '2 hours')")
                 .param("now", odt(now)).query((rs, n) -> new LiveMeeting(rs.getObject("id", UUID.class), rs.getObject("meeting_id", UUID.class),
                         instant(rs, "meeting_live_since"), rs.getInt("duration_minutes"))).list();
+    }
+
+    /** NEXORA event "live" past its duration plus 2 h: its Nexora meeting and the "live since" read (to clear it only if unchanged). */
+    public record NexoraLive(UUID eventId, String meetingRef, Instant liveSince) { }
+
+    /**
+     * Function: staleLiveNexora
+     *
+     * NEXORA events "live" past their duration plus 2 h (same age condition as {@link #clearStaleLive}), whose "ended" notice may have
+     * been lost: the sweep reconciles them with Nexora's sessions.
+     *
+     * Parameters:
+     *   now - current instant.
+     *
+     * Returns:
+     *   the stale NEXORA events of the current tenant.
+     */
+    @Transactional(readOnly = true)
+    public List<NexoraLive> staleLiveNexora(Instant now) {
+        return jdbc.sql("SELECT id, meeting_ref, meeting_live_since FROM event WHERE meeting_live_since IS NOT NULL AND meeting_provider = 'NEXORA'"
+                        + " AND meeting_ref IS NOT NULL"
+                        + " AND meeting_live_since < CAST(:now AS timestamptz) - (duration_minutes * interval '1 minute' + interval '2 hours')")
+                .param("now", odt(now)).query((rs, n) -> new NexoraLive(rs.getObject("id", UUID.class), rs.getString("meeting_ref"),
+                        instant(rs, "meeting_live_since"))).list();
+    }
+
+    /**
+     * Function: startNexoraSession
+     *
+     * A Nexora room session started. Only for the event's current meeting ({@code meeting_ref} = {@code ref}): marks the event as held
+     * (first time only) and "live" since {@code since}, unless that session was already recorded as ended (its "ended" notice arrived
+     * first) or the event is already live with a later session (a late start of an earlier session).
+     *
+     * Parameters:
+     *   eventId - event id.
+     *   ref - Nexora meeting id of the notice.
+     *   sessionId - Nexora session id.
+     *   since - start of the session.
+     *
+     * Returns:
+     *   true if the event's current meeting is {@code ref}.
+     */
+    @Transactional
+    public boolean startNexoraSession(UUID eventId, String ref, String sessionId, Instant since) {
+        return jdbc.sql("UPDATE event SET meeting_held_at = COALESCE(meeting_held_at, CAST(:since AS timestamptz)),"
+                        + " meeting_live_since = CASE WHEN NOT EXISTS (SELECT 1 FROM event_meeting_session s WHERE s.session_id = :s)"
+                        + " AND (meeting_live_since IS NULL OR meeting_live_since <= CAST(:since AS timestamptz))"
+                        + " THEN CAST(:since AS timestamptz) ELSE meeting_live_since END"
+                        + " WHERE id = :id AND meeting_ref = :ref")
+                .param("id", eventId).param("ref", ref).param("s", sessionId).param("since", odt(since)).update() == 1;
+    }
+
+    /**
+     * Function: endNexoraSession
+     *
+     * A Nexora room session ended: the event stops being "live" only if {@code ref} is still its current meeting and the live mark is
+     * not from a later session ({@code endedAt} null skips that check).
+     *
+     * Parameters:
+     *   eventId - event id.
+     *   ref - Nexora meeting id of the notice.
+     *   endedAt - end of the session, or null.
+     *
+     * Returns:
+     *   true if the live mark was cleared.
+     */
+    @Transactional
+    public boolean endNexoraSession(UUID eventId, String ref, Instant endedAt) {
+        return jdbc.sql("UPDATE event SET meeting_live_since = NULL WHERE id = :id AND meeting_ref = :ref AND meeting_live_since IS NOT NULL"
+                        + " AND (CAST(:ended AS timestamptz) IS NULL OR meeting_live_since <= CAST(:ended AS timestamptz))")
+                .param("id", eventId).param("ref", ref).param("ended", odt(endedAt)).update() == 1;
+    }
+
+    /**
+     * Function: markHeld
+     *
+     * Records that the event's meeting was held (first time only), for live attendance. Used when a session is known only from its end.
+     *
+     * Parameters:
+     *   eventId - event id.
+     *   at - when the session started.
+     */
+    @Transactional
+    public void markHeld(UUID eventId, Instant at) {
+        jdbc.sql("UPDATE event SET meeting_held_at = COALESCE(meeting_held_at, CAST(:at AS timestamptz)) WHERE id = :id")
+                .param("id", eventId).param("at", odt(at)).update();
     }
 
     /** La reunión en curso de ese id de RealtimeKit (vacío si no está en curso). */

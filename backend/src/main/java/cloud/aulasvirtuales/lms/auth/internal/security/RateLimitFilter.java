@@ -143,6 +143,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/webhooks/video-service", 300),
                 // RealtimeKit webhook: same criterion (several notices per meeting and recording)
                 Map.entry("/api/webhooks/realtimekit", 300),
+                // Nexora webhook: same criterion (a few notices per meeting and session, retried on failure)
+                Map.entry("/api/webhooks/nexora", 300),
                 // PayPal webhook: each call costs a verification against PayPal; legitimate traffic is a few per minute
                 Map.entry("/api/webhooks/paypal", 60),
                 // PagoPlux webhook: legitimate traffic (200, also the quarantine of an authenticated but unreadable notice) spends no quota; credential

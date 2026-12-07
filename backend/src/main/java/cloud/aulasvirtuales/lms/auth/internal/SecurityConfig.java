@@ -72,6 +72,8 @@ public class SecurityConfig {
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/video-service").permitAll();
                     // RealtimeKit webhook: public; authenticates by the RSA signature of the raw bytes (RealtimeKitWebhookController).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/realtimekit").permitAll();
+                    // Nexora webhook: public; authenticates by the HMAC of the raw bytes (NexoraWebhookController).
+                    a.requestMatchers(HttpMethod.POST, "/api/webhooks/nexora").permitAll();
                     // PayPal webhook: public; authenticates by verifying the signature with PayPal (PayPalWebhookService).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/paypal").permitAll();
                     // PagoPlux webhook: public; authenticates with Basic Auth against the portal settings (WebhookService).
@@ -119,6 +121,7 @@ public class SecurityConfig {
                 paths.matcher(HttpMethod.POST, "/api/webhooks/bunny-stream"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/video-service"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/realtimekit"),
+                paths.matcher(HttpMethod.POST, "/api/webhooks/nexora"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/paypal"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/pagoplux"),
                 devScorm,
