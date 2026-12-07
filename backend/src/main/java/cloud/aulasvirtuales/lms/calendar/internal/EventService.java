@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.calendar.internal;
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.Author;
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.EventView;
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.SeriesView;
+import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraConfigProvider;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.enrollment.Cohorts;
@@ -45,7 +46,7 @@ public class EventService {
     private static final Logger log = LoggerFactory.getLogger(EventService.class);
     /**
      * {@code audience}: nulo = sin cambio (al crear, sin cohorte ni paralelo); si viene, es la audiencia completa. {@code meetingProvider}: nulo = sin reunión en la plataforma (al editar, sin
-     * cambio); vacío = quitarla; {@code REALTIMEKIT}. {@code section}: nulo = sin cambio (al crear, sin unidad).
+     * cambio); vacío = quitarla; {@code REALTIMEKIT}, {@code NEXORA} o {@code PLATFORM} (el proveedor vigente de la institución, que un evento ya con proveedor conserva). {@code section}: nulo = sin cambio (al crear, sin unidad).
      */
     public record Spec(UUID courseId, String title, String description, Instant startsAt, Integer durationMinutes, String timezone,
                        String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, Recurrence recurrence, AudienceChange audience,
@@ -61,16 +62,17 @@ public class EventService {
     private final EventStore store; private final SeriesStore seriesStore; private final EventAccess access; private final Courses courses; private final UserAccounts users;
     private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier; private final AttendanceStore attendance;
     private final EventCohorts eventCohorts; private final EventGroups eventGroups; private final Cohorts cohorts; private final CourseGroups courseGroups; private final Materials materials; private final TenantLookup tenants;
-    private final RecordingStore recordings; private final TransactionTemplate isolated;
+    private final RecordingStore recordings; private final TransactionTemplate isolated; private final NexoraConfigProvider nexora;
 
     public EventService(EventStore store, SeriesStore seriesStore, EventAccess access, Courses courses, UserAccounts users, Assets assets, CalendarClock clock,
                         EventNotifier notifier, AttendanceStore attendance, EventCohorts eventCohorts, EventGroups eventGroups, Cohorts cohorts,
                         CourseGroups courseGroups, Materials materials,
-                        TenantLookup tenants, RecordingStore recordings, PlatformTransactionManager txm) {
+                        TenantLookup tenants, RecordingStore recordings, PlatformTransactionManager txm, NexoraConfigProvider nexora) {
         this.store = store; this.seriesStore = seriesStore; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.notifier = notifier;
         this.attendance = attendance; this.eventCohorts = eventCohorts; this.eventGroups = eventGroups; this.cohorts = cohorts;
         this.courseGroups = courseGroups; this.materials = materials; this.tenants = tenants;
         this.recordings = recordings;
+        this.nexora = nexora;
         this.isolated = new TransactionTemplate(txm);
         this.isolated.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -85,6 +87,7 @@ public class EventService {
         EventRules.requireDuration(s.durationMinutes() == null ? -1 : s.durationMinutes());
         String provider = EventRules.requireMeetingProvider(s.meetingProvider(), s.locationKind());
         if (provider != null) requireMeetingsEnabled();
+        provider = resolveProvider(provider, null);
         UUID id = UUID.randomUUID();
         // Con reunión en la plataforma la URL la fija el servidor (con el id del evento); la que llegue se ignora.
         String[] loc = provider != null ? new String[] { meetingUrl(id), null }
@@ -328,6 +331,7 @@ public class EventService {
         String requested = p.meetingProvider();
         String provider = EventRules.requireMeetingProvider(requested == null ? e.meetingProvider() : requested, kind);
         if (provider != null && e.meetingProvider() == null) requireMeetingsEnabled();
+        provider = resolveProvider(provider, e.meetingProvider());
         // Al quitar la reunión, la URL de la plataforma no se conserva: hace falta la que mande el cuerpo.
         boolean dropping = provider == null && e.meetingProvider() != null;
         String url = p.locationUrl() != null ? p.locationUrl() : (sameKind && !dropping ? e.locationUrl() : null);
@@ -354,7 +358,9 @@ public class EventService {
     private EventStore.Row copyEdited(EventStore.Row o, EventStore.Row next, Spec p, Instant startsAt) {
         boolean providerChanged = p.meetingProvider() != null;
         boolean location = providerChanged || p.locationKind() != null || p.locationUrl() != null || p.locationAddress() != null;
-        String provider = providerChanged ? next.meetingProvider() : o.meetingProvider();
+        // PLATFORM never rewrites an occurrence that already has a provider (it only gives one to those that have none).
+        boolean keep = providerChanged && EventRules.PLATFORM.equals(p.meetingProvider()) && o.meetingProvider() != null;
+        String provider = providerChanged && !keep ? next.meetingProvider() : o.meetingProvider();
         // Cada ocurrencia con reunión en la plataforma conserva su propia URL (con su id), no la de la editada.
         String url = provider != null ? meetingUrl(o.id()) : location ? next.locationUrl() : o.locationUrl();
         String address = provider != null ? null : location ? next.locationAddress() : o.locationAddress();
@@ -375,6 +381,35 @@ public class EventService {
         boolean ok = materials.section(sectionId, now).filter(ref -> ref.courseId().equals(courseId)).isPresent();
         if (!ok) throw new DomainException(ErrorCode.VALIDATION);
         return sectionId;
+    }
+
+    /**
+     * Function: resolveProvider
+     *
+     * Turns the validated request into the provider the event will store. {@code PLATFORM} means "the institution's current provider"
+     * for an event that has none yet; an event that already has one keeps it, so changing the institution's provider never rewrites
+     * existing events. Adopting {@code NEXORA} (new or explicit) requires Nexora connected; keeping a NEXORA event does not, so it stays
+     * editable if Nexora is disconnected afterwards.
+     *
+     * Parameters:
+     *
+     *    requested - Output of {@code EventRules.requireMeetingProvider}: null, REALTIMEKIT, NEXORA or PLATFORM.
+     *    existing  - The provider the event already stores; null if it has none.
+     *
+     * Returns:
+     *
+     *    Null (no meeting), {@code REALTIMEKIT} or {@code NEXORA}.
+     *
+     * Throws:
+     *
+     *    DomainException with {@code MEETINGS_NOT_CONFIGURED} (409) if the result is NEXORA, newly adopted, and Nexora is not configured.
+     */
+    private String resolveProvider(String requested, String existing) {
+        if (requested == null) return null;
+        String provider = EventRules.PLATFORM.equals(requested) ? (existing != null ? existing : materials.meetingsProvider()) : requested;
+        if (EventRules.NEXORA.equals(provider) && !provider.equals(existing) && !nexora.current().isConfigured())
+            throw new DomainException(ErrorCode.MEETINGS_NOT_CONFIGURED);
+        return provider;
     }
 
     /** Reunión en la plataforma ⇒ 409 {@code MEETINGS_NOT_ENABLED} si la institución no la tiene activada. */
@@ -406,10 +441,11 @@ public class EventService {
      */
     private void write(EventStore.Row before, EventStore.Row next, Instant now) {
         if (!store.update(next)) throw new DomainException(ErrorCode.NOT_FOUND);
-        // La reunión de RealtimeKit lleva la duración y la ventana del evento: si cambian, o se quita el proveedor, la próxima entrada crea otra.
+        // La reunión del proveedor lleva la duración y la ventana del evento: si cambian, o se quita o cambia el proveedor, la próxima entrada crea otra.
         // Se anula sin mirar el meetingId leído antes, que una entrada concurrente pudo haber fijado ya.
         if (!next.startsAt().equals(before.startsAt()) || next.durationMinutes() != before.durationMinutes()
-                || (next.meetingProvider() == null && before.meetingProvider() != null)) store.clearMeeting(next.id());
+                || (next.meetingProvider() == null && before.meetingProvider() != null)
+                || (next.meetingProvider() != null && before.meetingProvider() != null && !next.meetingProvider().equals(before.meetingProvider()))) store.clearMeeting(next.id());
         if (!next.startsAt().equals(before.startsAt()) && before.reminderSentAt() != null && next.startsAt().isAfter(now)) store.clearReminder(next.id());
     }
 

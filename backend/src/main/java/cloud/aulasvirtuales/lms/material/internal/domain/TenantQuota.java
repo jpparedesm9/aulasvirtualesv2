@@ -16,6 +16,7 @@ public class TenantQuota {
     @Column(name = "max_file_bytes") private Long maxFileBytes;
     @Enumerated(EnumType.STRING) @Column(name = "video_provider") private MediaProvider videoProvider;
     @Column(name = "meetings_enabled", nullable = false) private boolean meetingsEnabled;
+    @Column(name = "meetings_provider") private String meetingsProvider;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
 
     protected TenantQuota() { }
@@ -44,6 +45,19 @@ public class TenantQuota {
 
     public void setMeetingsEnabled(boolean meetingsEnabled) {
         this.meetingsEnabled = meetingsEnabled;
+        this.updatedAt = Instant.now();
+    }
+
+    /**
+     * Function: getMeetingsProvider
+     *
+     * Meeting provider assigned to the institution ({@code REALTIMEKIT} or {@code NEXORA}); null = the platform's. Only the superadmin
+     * changes it; the controller validates the value (the table also has a CHECK).
+     */
+    public String getMeetingsProvider() { return meetingsProvider; }
+
+    public void setMeetingsProvider(String meetingsProvider) {
+        this.meetingsProvider = meetingsProvider;
         this.updatedAt = Instant.now();
     }
 

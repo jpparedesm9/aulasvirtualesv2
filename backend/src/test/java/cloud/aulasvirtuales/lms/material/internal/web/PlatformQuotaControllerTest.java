@@ -3,13 +3,17 @@ package cloud.aulasvirtuales.lms.material.internal.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.FakeBunny;
+import cloud.aulasvirtuales.lms.support.FakeNexora;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +33,7 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
     @Autowired PlatformSettings settings;
     @Autowired DataSource dataSource;
     @Autowired TestFixtures fixtures;
+    @Autowired Materials materials;
 
     String root;
     UUID rootId;
@@ -47,6 +52,7 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
     void clearDefaults() {
         for (String k : SettingKeys.MATERIAL_DEFAULTS) settings.clear(rootId, k);
         BunnyTestSettings.clear(settings, rootId);
+        for (String k : SettingKeys.NEXORA) settings.clear(rootId, k);
     }
 
     MvcTestResult get(String uri) { return mvc.get().uri(uri).header("Host", HOST).header("Authorization", "Bearer " + root).exchange(); }
@@ -149,5 +155,51 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
         assertThat(r).bodyJson().extractingPath("$.maxVideoBytes").isNull();
         assertThat(r).bodyJson().extractingPath("$.effectiveVideoBytesLimit").isEqualTo(21_474_836_480L);
         assertThat(r).bodyJson().extractingPath("$.effectiveMaxVideoBytes").isEqualTo(1_073_741_824);
+    }
+
+    private void connectNexora() {
+        settings.update(rootId, Map.of(SettingKeys.NEXORA_API_KEY, "nx_TestKeySecret9876abcd", SettingKeys.NEXORA_BASE_URL, FakeNexora.get().baseUrl()));
+    }
+
+    /** The per-institution meeting provider rides on the meetings endpoint: null = the platform's; the PUT is audited. */
+    @Test
+    void providerOverrideRoundTripsAndAudits() {
+        String uri = "/api/platform/tenants/" + t.tenantId() + "/meetings";
+        connectNexora();
+        var assigned = put(uri, "{\"enabled\":true,\"provider\":\"NEXORA\"}");
+        assertThat(assigned).hasStatusOk().bodyJson().extractingPath("$.provider").isEqualTo("NEXORA");
+        assertThat(assigned).bodyJson().extractingPath("$.effectiveProvider").isEqualTo("NEXORA");
+        assertThat(assigned).bodyJson().extractingPath("$.enabled").isEqualTo(true);
+        assertThat(get(uri)).hasStatusOk().bodyJson().extractingPath("$.provider").isEqualTo("NEXORA");
+        assertThat(TenantContext.runAs(t.tenantId(), materials::meetingsProvider)).isEqualTo("NEXORA");
+        assertThat(settings.recentAudit(20)).anySatisfy(a -> {
+            assertThat(a.action()).isEqualTo("calendar.meetings.update");
+            assertThat(a.detail()).isEqualTo("tenant=" + t.tenantId() + " enabled=true provider=NEXORA");
+        });
+
+        // an override can pin REALTIMEKIT while the platform default is NEXORA
+        settings.update(rootId, Map.of(SettingKeys.MEETINGS_PROVIDER, "NEXORA"));
+        assertThat(put(uri, "{\"enabled\":true,\"provider\":\"REALTIMEKIT\"}")).hasStatusOk().bodyJson().extractingPath("$.effectiveProvider").isEqualTo("REALTIMEKIT");
+
+        // null (or absent) = the platform's
+        var cleared = put(uri, "{\"enabled\":true,\"provider\":null}");
+        assertThat(cleared).hasStatusOk().bodyJson().extractingPath("$.provider").isNull();
+        assertThat(cleared).bodyJson().extractingPath("$.effectiveProvider").isEqualTo("NEXORA");
+        settings.clear(rootId, SettingKeys.MEETINGS_PROVIDER);
+        assertThat(put(uri, "{\"enabled\":true}")).hasStatusOk().bodyJson().extractingPath("$.effectiveProvider").isEqualTo("REALTIMEKIT");
+        assertThat(TenantContext.runAs(t.tenantId(), materials::meetingsProvider)).isEqualTo("REALTIMEKIT");
+        assertThat(settings.recentAudit(20)).anySatisfy(a -> assertThat(a.detail()).isEqualTo("tenant=" + t.tenantId() + " enabled=true provider=default"));
+    }
+
+    @Test
+    void invalidProviderRejected() {
+        String uri = "/api/platform/tenants/" + t.tenantId() + "/meetings";
+        for (String bad : new String[] { "ZOOM", "nexora", "PLATFORM", "" }) {
+            assertThat(put(uri, "{\"enabled\":true,\"provider\":\"" + bad + "\"}")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        }
+        // NEXORA needs Nexora connected (spec 4.7); REALTIMEKIT does not
+        assertThat(put(uri, "{\"enabled\":true,\"provider\":\"NEXORA\"}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_CONFIGURED");
+        assertThat(get(uri)).hasStatusOk().bodyJson().extractingPath("$.provider").isNull();
+        assertThat(put(uri, "{\"enabled\":true,\"provider\":\"REALTIMEKIT\"}")).hasStatusOk();
     }
 }

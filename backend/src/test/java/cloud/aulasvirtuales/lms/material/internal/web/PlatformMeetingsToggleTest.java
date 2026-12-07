@@ -63,7 +63,7 @@ class PlatformMeetingsToggleTest extends AbstractIntegrationTest {
         assertThat(put(uri(), "{\"enabled\":true}")).hasStatusOk();
         assertThat(settings.recentAudit(10)).anySatisfy(a -> {
             assertThat(a.action()).isEqualTo("calendar.meetings.update");
-            assertThat(a.detail()).isEqualTo("tenant=" + t.tenantId() + " enabled=true");
+            assertThat(a.detail()).isEqualTo("tenant=" + t.tenantId() + " enabled=true provider=default");
         });
     }
 

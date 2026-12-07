@@ -15,6 +15,7 @@ import java.util.UUID;
 
 public final class EventRequests {
     private EventRequests() { }
+    /** {@code meetingProvider}: nulo = sin reunión de la plataforma; {@code PLATFORM} = el proveedor vigente de la institución; {@code REALTIMEKIT} o {@code NEXORA} lo fijan. */
     public record Create(@NotBlank(message = "{validation.required}") @Size(max = 200) String title, @Size(max = 5000) String description,
                          @NotNull Instant startsAt, @NotNull Integer durationMinutes, @NotBlank @Size(max = 64) String timezone,
                          @NotBlank String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId,
@@ -25,7 +26,7 @@ public final class EventRequests {
                     section == null ? null : section.toChange());
         }
     }
-    /** {@code meetingProvider}: nulo = sin cambio; vacío = quitar la reunión de la plataforma; {@code REALTIMEKIT}. */
+    /** {@code meetingProvider}: nulo = sin cambio; vacío = quitar la reunión de la plataforma; {@code PLATFORM} = el proveedor vigente (un evento que ya tiene uno lo conserva); {@code REALTIMEKIT} o {@code NEXORA}. */
     public record Update(@Size(max = 200) String title, @Size(max = 5000) String description, Instant startsAt, Integer durationMinutes,
                          @Size(max = 64) String timezone, String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId,
                          RecurrenceBody recurrence, AudienceBody audience,

@@ -177,6 +177,10 @@ public class MaterialService implements Materials {
 
     @Override
     @Transactional(readOnly = true)
+    public String meetingsProvider() { return quotas.meetingsProvider(); }
+
+    @Override
+    @Transactional(readOnly = true)
     public void checkFileUpload(long sizeBytes) { quotas.checkFileUpload(sizeBytes); }
 
     @Override

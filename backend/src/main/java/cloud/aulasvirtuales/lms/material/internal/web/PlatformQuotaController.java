@@ -98,19 +98,48 @@ public class PlatformQuotaController {
     @GetMapping("/tenants/{tenantId}/meetings")
     public MeetingsDto meetings(@PathVariable UUID tenantId) {
         requireTenant(tenantId);
-        return TenantContext.runAs(tenantId, () -> new MeetingsDto(tenantId, quotas.meetingsEnabled()));
+        return TenantContext.runAs(tenantId, () -> meetingsView(tenantId));
     }
 
-    /** Interruptor de reuniones por institución; auditado. No comprueba que RealtimeKit esté configurado: eso lo hace el calendario al entrar. */
+    /**
+     * Function: updateMeetings
+     *
+     * Meetings switch and meeting provider of an institution; audited ({@code calendar.meetings.update}). It does not check that
+     * RealtimeKit is configured (the calendar does that on entry), but assigning {@code NEXORA} requires Nexora connected.
+     *
+     * Throws:
+     *
+     *    DomainException with {@code VALIDATION} (422) if {@code provider} is not REALTIMEKIT or NEXORA; {@code MEETINGS_NOT_CONFIGURED} (409)
+     *    if it is NEXORA and the platform has no Nexora key.
+     */
     @PutMapping("/tenants/{tenantId}/meetings")
     public MeetingsDto updateMeetings(@PathVariable UUID tenantId, @RequestBody MeetingsUpdate body) {
         requireTenant(tenantId);
+        String provider = body.provider();
+        if (provider != null && !QuotaService.MEETING_PROVIDERS.contains(provider)) throw new DomainException(ErrorCode.VALIDATION);
+        if ("NEXORA".equals(provider)) requireNexoraConnected();
         MeetingsDto out = TenantContext.runAs(tenantId, () -> {
             quotas.setMeetingsEnabled(body.enabled());
-            return new MeetingsDto(tenantId, quotas.meetingsEnabled());
+            quotas.setMeetingsProvider(provider);
+            return meetingsView(tenantId);
         });
-        settings.recordAudit(actor(), "calendar.meetings.update", null, "tenant=" + tenantId + " enabled=" + body.enabled());
+        settings.recordAudit(actor(), "calendar.meetings.update", null, "tenant=" + tenantId + " enabled=" + body.enabled()
+                + " provider=" + (provider == null ? "default" : provider));
         return out;
+    }
+
+    private MeetingsDto meetingsView(UUID tenantId) {
+        TenantQuota o = quotas.override().orElse(null);
+        return new MeetingsDto(tenantId, quotas.meetingsEnabled(), o == null ? null : o.getMeetingsProvider(), quotas.meetingsProvider());
+    }
+
+    /**
+     * Nexora counts as connected when the platform has its API key; the base URL falls back to a default, so the key is what is missing in
+     * practice. The calendar's own check ({@code NexoraConfig#isConfigured}) cannot be called from here without a module cycle.
+     */
+    private void requireNexoraConnected() {
+        String key = settings.snapshot().values().get(SettingKeys.NEXORA_API_KEY);
+        if (key == null || key.isBlank()) throw new DomainException(ErrorCode.MEETINGS_NOT_CONFIGURED);
     }
 
     private VideoProviderDto videoProviderView(UUID tenantId) {

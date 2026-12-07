@@ -6,11 +6,16 @@ import static org.mockito.Mockito.when;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
 import cloud.aulasvirtuales.lms.calendar.internal.EventStore;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeNexora;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
@@ -19,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
+import javax.sql.DataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -31,9 +37,15 @@ class EventMeetingFlowTest extends AbstractIntegrationTest {
     @Autowired Environment env;
     @Autowired EventStore eventStore;
     @Autowired TransactionTemplate tx;
+    @Autowired PlatformSettings settings;
+    @Autowired DataSource dataSource;
     // Reloj fijo, un día antes de la clase del 3 de noviembre.
     @MockitoBean CalendarClock clock;
     TestFixtures.ProvisionedTenant t; TenantApi api; String teacher, student, courseId;
+
+    static final String PLATFORM_MEETING = """
+            {"title":"Clase en vivo","description":"","startsAt":"2026-11-03T15:00:00Z","durationMinutes":60,
+             "timezone":"America/Guayaquil","locationKind":"ONLINE","meetingProvider":"PLATFORM"}""";
 
     static final String MEETING = """
             {"title":"Clase en vivo","description":"","startsAt":"2026-11-03T15:00:00Z","durationMinutes":60,
@@ -58,6 +70,9 @@ class EventMeetingFlowTest extends AbstractIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+        UUID root = BunnyTestSettings.rootId(dataSource);
+        settings.clear(root, SettingKeys.MEETINGS_PROVIDER);
+        for (String k : SettingKeys.NEXORA) settings.clear(root, k);
         if (t == null) return;
         superuser(j -> j.update("DELETE FROM tenant WHERE id = ?", t.tenantId()));
     }
@@ -76,6 +91,22 @@ class EventMeetingFlowTest extends AbstractIntegrationTest {
         } finally {
             ds.destroy();
         }
+    }
+
+    /** Connects Nexora (pointing at the fake) the way the superadmin would. */
+    private void configureNexora() {
+        settings.update(BunnyTestSettings.rootId(dataSource), Map.of(SettingKeys.NEXORA_API_KEY, "nx_TestKeySecret9876abcd",
+                SettingKeys.NEXORA_BASE_URL, FakeNexora.get().baseUrl()));
+    }
+
+    private void tenantProvider(String provider) {
+        superuser(j -> j.update("UPDATE tenant_quota SET meetings_provider = ? WHERE tenant_id = ?", provider, t.tenantId()));
+    }
+
+    private String storedProvider(String eventId) {
+        String[] out = new String[1];
+        superuser(j -> out[0] = j.queryForObject("SELECT meeting_provider FROM event WHERE id = ?", String.class, UUID.fromString(eventId)));
+        return out[0];
     }
 
     private String events() { return "/api/tenant/courses/" + courseId + "/events"; }
@@ -208,6 +239,82 @@ class EventMeetingFlowTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<String>json(added, "$.locationUrl")).isEqualTo("https://" + t.host() + "/meet/" + id);
         assertThat(api.patch(teacher, "/api/tenant/events/" + id, "{\"title\":\"X\"}")).hasStatusOk();
         assertThat(TenantApi.<String>json(api.get(student, "/api/tenant/events/" + id), "$.meeting.provider")).isEqualTo("REALTIMEKIT");
+    }
+
+    @Test
+    void createWithPlatformUsesTenantOverrideNexora() {
+        configureNexora();
+        tenantProvider("NEXORA");
+        var r = api.post(teacher, events(), PLATFORM_MEETING);
+        assertThat(r).hasStatus(201);
+        String id = TenantApi.json(r, "$.id");
+        assertThat(TenantApi.<String>json(r, "$.meeting.provider")).isEqualTo("NEXORA");
+        assertThat(TenantApi.<String>json(r, "$.locationUrl")).isEqualTo("https://" + t.host() + "/meet/" + id);
+        assertThat(storedProvider(id)).isEqualTo("NEXORA");
+        // the override wins over the platform setting
+        settings.update(BunnyTestSettings.rootId(dataSource), Map.of(SettingKeys.MEETINGS_PROVIDER, "REALTIMEKIT"));
+        assertThat(storedProvider(TenantApi.json(api.post(teacher, events(), PLATFORM_MEETING), "$.id"))).isEqualTo("NEXORA");
+    }
+
+    @Test
+    void createWithPlatformDefaultsToRealtimeKitUntilPlatformSwitches() {
+        var first = api.post(teacher, events(), PLATFORM_MEETING);
+        assertThat(first).hasStatus(201);
+        assertThat(TenantApi.<String>json(first, "$.meeting.provider")).isEqualTo("REALTIMEKIT");
+        configureNexora();
+        settings.update(BunnyTestSettings.rootId(dataSource), Map.of(SettingKeys.MEETINGS_PROVIDER, "NEXORA"));
+        var second = api.post(teacher, events(), PLATFORM_MEETING);
+        assertThat(second).hasStatus(201);
+        assertThat(TenantApi.<String>json(second, "$.meeting.provider")).isEqualTo("NEXORA");
+        assertThat(storedProvider(TenantApi.json(second, "$.id"))).isEqualTo("NEXORA");
+        // an institution pinned to REALTIMEKIT is not moved by the platform switch
+        tenantProvider("REALTIMEKIT");
+        assertThat(TenantApi.<String>json(api.post(teacher, events(), PLATFORM_MEETING), "$.meeting.provider")).isEqualTo("REALTIMEKIT");
+    }
+
+    @Test
+    void createWithNexoraWithoutConfigurationIs409NotConfigured() {
+        tenantProvider("NEXORA");
+        assertThat(api.post(teacher, events(), PLATFORM_MEETING)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_CONFIGURED");
+        assertThat(api.post(teacher, events(), MEETING.replace("REALTIMEKIT", "NEXORA"))).hasStatus(409)
+                .bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_CONFIGURED");
+        // adding it to an existing event without a provider is refused too
+        String id = TenantApi.json(api.post(teacher, events(), MEETING.replace(",\"meetingProvider\":\"REALTIMEKIT\"", ",\"locationUrl\":\"https://zoom.us/j/1\"")), "$.id");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id, "{\"meetingProvider\":\"PLATFORM\"}")).hasStatus(409)
+                .bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_CONFIGURED");
+        assertThat(storedProvider(id)).isNull();
+    }
+
+    @Test
+    void existingRealtimeKitEventKeepsProviderAfterSwitch() {
+        String id = TenantApi.json(api.post(teacher, events(), PLATFORM_MEETING), "$.id");
+        assertThat(storedProvider(id)).isEqualTo("REALTIMEKIT");
+        configureNexora();
+        tenantProvider("NEXORA");
+        // editing it, even asking for PLATFORM again, does not rewrite it
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id, "{\"title\":\"Otro\",\"meetingProvider\":\"PLATFORM\"}")).hasStatusOk();
+        assertThat(storedProvider(id)).isEqualTo("REALTIMEKIT");
+        assertThat(TenantApi.<String>json(api.get(student, "/api/tenant/events/" + id), "$.meeting.provider")).isEqualTo("REALTIMEKIT");
+        // an event with no meeting that gets one now takes the current provider
+        String plain = TenantApi.json(api.post(teacher, events(), MEETING.replace(",\"meetingProvider\":\"REALTIMEKIT\"", ",\"locationUrl\":\"https://zoom.us/j/1\"")), "$.id");
+        var added = api.patch(teacher, "/api/tenant/events/" + plain, "{\"meetingProvider\":\"PLATFORM\"}");
+        assertThat(added).hasStatusOk();
+        assertThat(TenantApi.<String>json(added, "$.meeting.provider")).isEqualTo("NEXORA");
+        assertThat(storedProvider(plain)).isEqualTo("NEXORA");
+        // and an event that is NEXORA stays editable after Nexora is disconnected
+        for (String k : SettingKeys.NEXORA) settings.clear(BunnyTestSettings.rootId(dataSource), k);
+        assertThat(api.patch(teacher, "/api/tenant/events/" + plain, "{\"title\":\"Sigue\",\"meetingProvider\":\"PLATFORM\"}")).hasStatusOk();
+        assertThat(storedProvider(plain)).isEqualTo("NEXORA");
+    }
+
+    @Test
+    void explicitRealtimeKitStillAccepted() {
+        configureNexora();
+        tenantProvider("NEXORA");
+        var r = api.post(teacher, events(), MEETING);
+        assertThat(r).hasStatus(201);
+        assertThat(TenantApi.<String>json(r, "$.meeting.provider")).isEqualTo("REALTIMEKIT");
+        assertThat(storedProvider(TenantApi.json(r, "$.id"))).isEqualTo("REALTIMEKIT");
     }
 
     @Test

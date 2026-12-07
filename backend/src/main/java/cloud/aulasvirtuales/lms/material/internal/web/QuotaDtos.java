@@ -28,9 +28,14 @@ public final class QuotaDtos {
                                  Long videoBytesLimit, Long maxVideoBytes, long effectiveVideoBytesLimit,
                                  long effectiveMaxVideoBytes, long videoBytesUsed) { }
 
-    public record MeetingsUpdate(boolean enabled) { }
+    /**
+     * {@code provider}: the institution's own meeting provider ({@code REALTIMEKIT} or {@code NEXORA}); null or absent = the platform's.
+     * Like the quota PUT it replaces the whole state: a client that sends only {@code enabled} clears the assignment.
+     */
+    public record MeetingsUpdate(boolean enabled, String provider) { }
 
-    public record MeetingsDto(UUID tenantId, boolean enabled) { }
+    /** {@code provider}: what was assigned (null = the platform's); {@code effectiveProvider}: the one new meetings really use. */
+    public record MeetingsDto(UUID tenantId, boolean enabled, String provider, String effectiveProvider) { }
 
     /** Proveedor de vídeo asignado a la institución. Nulo = defecto de la plataforma; YOUTUBE se rechaza (422). Un cuerpo vacío {} equivale a nulo (defecto de la plataforma). */
     public record VideoProviderUpdate(MediaProvider videoProvider) { }

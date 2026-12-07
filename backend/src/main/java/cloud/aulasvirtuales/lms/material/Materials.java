@@ -210,4 +210,16 @@ public interface Materials {
      * enforced, the plan itself. {@code false} if the superadmin has never touched it and the plan does not include them.
      */
     boolean meetingsEnabled();
+    /**
+     * Function: meetingsProvider
+     *
+     * The video-meeting provider the current institution's new meetings use: the institution's own assignment when it has one, else the
+     * platform setting {@code meetings.provider}, else {@code REALTIMEKIT}. It does not look at whether the provider is connected nor at
+     * {@link #meetingsEnabled()}; existing events keep the provider they were created with.
+     *
+     * Returns:
+     *
+     *    {@code REALTIMEKIT} or {@code NEXORA}.
+     */
+    String meetingsProvider();
 }

@@ -42,11 +42,30 @@ final class EventRules {
         }
         throw new DomainException(ErrorCode.EVENT_LOCATION_INVALID);
     }
-    static final String REALTIMEKIT = "REALTIMEKIT";
-    /** Proveedor de reunión: nulo o vacío ⇒ ninguno; {@code REALTIMEKIT} exige un evento ONLINE; cualquier otro valor ⇒ 422. */
+    static final String REALTIMEKIT = "REALTIMEKIT", NEXORA = "NEXORA", PLATFORM = "PLATFORM";
+    /**
+     * Function: requireMeetingProvider
+     *
+     * Validates the requested platform-meeting provider. {@code PLATFORM} is not a provider but "the institution's current one": the
+     * caller resolves it (see {@code EventService}).
+     *
+     * Parameters:
+     *
+     *    provider     - Requested value; null or empty = no platform meeting.
+     *    locationKind - Event location kind; a platform meeting needs {@code ONLINE}.
+     *
+     * Returns:
+     *
+     *    Null (no meeting), or the value as given: {@code REALTIMEKIT}, {@code NEXORA} or {@code PLATFORM}.
+     *
+     * Throws:
+     *
+     *    DomainException with {@code EVENT_LOCATION_INVALID} (422) for any other value or a non-online event.
+     */
     static String requireMeetingProvider(String provider, String locationKind) {
         if (provider == null || provider.isEmpty()) return null;
-        if (!REALTIMEKIT.equals(provider) || !"ONLINE".equals(locationKind)) throw new DomainException(ErrorCode.EVENT_LOCATION_INVALID);
+        boolean known = REALTIMEKIT.equals(provider) || NEXORA.equals(provider) || PLATFORM.equals(provider);
+        if (!known || !"ONLINE".equals(locationKind)) throw new DomainException(ErrorCode.EVENT_LOCATION_INVALID);
         return provider;
     }
     static String requireTitle(String t) {

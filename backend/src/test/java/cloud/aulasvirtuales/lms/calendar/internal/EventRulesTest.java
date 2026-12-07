@@ -35,6 +35,20 @@ class EventRulesTest {
                 .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.EVENT_LOCATION_INVALID);
     }
 
+    @Test
+    void platformIsAcceptedAndNexoraIsAccepted() {
+        assertThat(EventRules.requireMeetingProvider("PLATFORM", "ONLINE")).isEqualTo("PLATFORM");
+        assertThat(EventRules.requireMeetingProvider("NEXORA", "ONLINE")).isEqualTo("NEXORA");
+        assertThat(EventRules.requireMeetingProvider("REALTIMEKIT", "ONLINE")).isEqualTo("REALTIMEKIT");
+        for (String p : new String[] { "PLATFORM", "NEXORA" }) {
+            assertThatThrownBy(() -> EventRules.requireMeetingProvider(p, "IN_PERSON")).isInstanceOf(DomainException.class)
+                    .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.EVENT_LOCATION_INVALID);
+        }
+        // case matters: the stored value is checked by a CHECK constraint
+        assertThatThrownBy(() -> EventRules.requireMeetingProvider("nexora", "ONLINE")).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.EVENT_LOCATION_INVALID);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { "Clase\nen vivo", "Clase\ren vivo", "Clase\r\nen vivo" })
     void titleRejectsLineBreaks(String title) {

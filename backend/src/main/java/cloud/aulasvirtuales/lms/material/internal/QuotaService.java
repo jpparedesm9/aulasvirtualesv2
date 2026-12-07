@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.ToLongFunction;
 import org.springframework.beans.factory.annotation.Value;
@@ -59,6 +60,7 @@ public class QuotaService implements VideoLimits {
     public static final long BUILTIN_VIDEO_BYTES_LIMIT = 21_474_836_480L; // 20 GiB of video per institution (S3 + Bunny, ADR-0028)
     public static final long BUILTIN_MAX_VIDEO_BYTES = 1_073_741_824L;    // 1 GiB per video
     static final long VIDEO_SERVICE_MAX_VIDEO_BYTES = 5_000_000_000L;      // video service cutoff (5 decimal GB, spec §3.2)
+    static final String DEFAULT_MEETINGS_PROVIDER = "REALTIMEKIT";        // meeting provider when neither the institution nor the platform chose one
     static final long BUILTIN_BUNNY_CUT_MAX_BYTES = 5_368_709_120L;       // base of Bunny's anti-cost cutoff with no value of its own (the one from before V13)
 
     /**
@@ -217,6 +219,54 @@ public class QuotaService implements VideoLimits {
         UUID tenantId = TenantContext.require();
         TenantQuota q = quotas.findById(tenantId).orElseGet(() -> new TenantQuota(tenantId));
         q.setMeetingsEnabled(enabled);
+        return quotas.save(q);
+    }
+
+    /** Meeting providers an institution or the platform can choose; also the values of the {@code tenant_quota.meetings_provider} CHECK. */
+    public static final Set<String> MEETING_PROVIDERS = Set.of(DEFAULT_MEETINGS_PROVIDER, "NEXORA");
+
+    /**
+     * Function: meetingsProvider
+     *
+     * Provider of the current institution's new meetings: its own assignment, else the platform setting {@code meetings.provider}, else
+     * {@code REALTIMEKIT}. A stored value that is not a known provider is ignored (the registry validates the setting on write).
+     *
+     * Returns:
+     *
+     *    {@code REALTIMEKIT} or {@code NEXORA}.
+     */
+    public String meetingsProvider() {
+        String own = override().map(TenantQuota::getMeetingsProvider).orElse(null);
+        if (own != null && MEETING_PROVIDERS.contains(own)) return own;
+        return platformMeetingsProvider();
+    }
+
+    /** The platform's meeting provider ({@code meetings.provider}); {@code REALTIMEKIT} when unset or not a known provider. */
+    public String platformMeetingsProvider() {
+        String v = settings.snapshot().values().get(SettingKeys.MEETINGS_PROVIDER);
+        return v != null && MEETING_PROVIDERS.contains(v) ? v : DEFAULT_MEETINGS_PROVIDER;
+    }
+
+    /**
+     * Function: setMeetingsProvider
+     *
+     * Platform API only. Assigns (or clears with null) the current institution's meeting provider, creating the quota row if needed. It
+     * does not check that Nexora is connected: the controller does (this module cannot see the calendar's configuration).
+     *
+     * Parameters:
+     *
+     *    provider - {@code REALTIMEKIT}, {@code NEXORA} or null for the platform's.
+     *
+     * Throws:
+     *
+     *    DomainException with {@code VALIDATION} (422) for any other value.
+     */
+    @Transactional
+    public TenantQuota setMeetingsProvider(String provider) {
+        if (provider != null && !MEETING_PROVIDERS.contains(provider)) throw new DomainException(ErrorCode.VALIDATION);
+        UUID tenantId = TenantContext.require();
+        TenantQuota q = quotas.findById(tenantId).orElseGet(() -> new TenantQuota(tenantId));
+        q.setMeetingsProvider(provider);
         return quotas.save(q);
     }
 
