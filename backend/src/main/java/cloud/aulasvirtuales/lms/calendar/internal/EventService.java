@@ -284,7 +284,7 @@ public class EventService {
         List<MeetingBackend.Handle> dropped = lockNexoraMeetings(store.futureOfSeries(series.id(), deleteFrom).stream()
                 .filter(o -> !o.detached() && !o.id().equals(e.id())).toList());
         store.deleteFutureOfSeries(series.id(), deleteFrom, true, e.id());
-        afterCommitInNexora(dropped, true);
+        afterCommitInNexora(dropped);
         Set<LocalDate> taken = store.allOfSeries(series.id()).stream().filter(r -> !r.id().equals(e.id()))
                 .map(EventStore.Row::seriesDate).collect(Collectors.toCollection(HashSet::new));
         if (taken.contains(anchor)) throw new DomainException(ErrorCode.CONFLICT);
@@ -400,8 +400,11 @@ public class EventService {
      *
      * Turns the validated request into the provider the event will store. {@code PLATFORM} means "the institution's current provider"
      * for an event that has none yet; an event that already has one keeps it, so changing the institution's provider never rewrites
-     * existing events. Adopting {@code NEXORA} (new or explicit) requires Nexora connected; keeping a NEXORA event does not, so it stays
-     * editable if Nexora is disconnected afterwards.
+     * existing events. Adopting {@code NEXORA} (new or explicit) requires Nexora connected (key and webhook secret,
+     * {@link cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraConfig#isConnected}); keeping a NEXORA event does not, so it stays
+     * editable if Nexora is disconnected afterwards. An explicit {@code NEXORA} is only accepted when the institution's provider is NEXORA
+     * or the event already is NEXORA: an editor in an institution still on RealtimeKit cannot opt into Nexora. An explicit
+     * {@code REALTIMEKIT} is always accepted (recorded classes need it).
      *
      * Parameters:
      *
@@ -414,12 +417,15 @@ public class EventService {
      *
      * Throws:
      *
-     *    DomainException with {@code MEETINGS_NOT_CONFIGURED} (409) if the result is NEXORA, newly adopted, and Nexora is not configured.
+     *    DomainException with {@code VALIDATION} (422) for an explicit NEXORA that neither the institution nor the event has;
+     *    {@code MEETINGS_NOT_CONFIGURED} (409) if the result is NEXORA, newly adopted, and Nexora is not connected.
      */
     private String resolveProvider(String requested, String existing) {
         if (requested == null) return null;
+        if (EventRules.NEXORA.equals(requested) && !requested.equals(existing) && !EventRules.NEXORA.equals(materials.meetingsProvider()))
+            throw new DomainException(ErrorCode.VALIDATION);
         String provider = EventRules.PLATFORM.equals(requested) ? (existing != null ? existing : materials.meetingsProvider()) : requested;
-        if (EventRules.NEXORA.equals(provider) && !provider.equals(existing) && !nexora.current().isConfigured())
+        if (EventRules.NEXORA.equals(provider) && !provider.equals(existing) && !nexora.current().isConnected())
             throw new DomainException(ErrorCode.MEETINGS_NOT_CONFIGURED);
         return provider;
     }
@@ -451,7 +457,8 @@ public class EventService {
      *
      * Writes the row (404 if another transaction deleted it meanwhile). If the start of an already reminded event that is still in the
      * future changed, the reminder is reset: if it now falls inside the reminder lead, the next pass sends it again with the new time;
-     * if further away, it goes out the normal way. A discarded Nexora meeting is ended in Nexora after the commit, best effort.
+     * if further away, it goes out the normal way. A discarded Nexora meeting is deleted in Nexora after the commit, best effort, so its
+     * old tokens stop working and the class cannot split across two rooms (its late "ended" notice is still metered).
      */
     private void write(EventStore.Row before, EventStore.Row next, Instant now) {
         // The provider's meeting carries the event's duration and window: if they change, or the provider is dropped or changed, the next
@@ -461,10 +468,10 @@ public class EventService {
         if (!next.startsAt().equals(before.startsAt()) || next.durationMinutes() != before.durationMinutes()
                 || (next.meetingProvider() == null && before.meetingProvider() != null)
                 || (next.meetingProvider() != null && before.meetingProvider() != null && !next.meetingProvider().equals(before.meetingProvider()))) {
-            // the Nexora meeting is read under the row lock (an entry may be creating it right now) and ended in Nexora after the commit
+            // the Nexora meeting is read under the row lock (an entry may be creating it right now) and deleted in Nexora after the commit
             String ref = store.lockMeetingRef(next.id()).orElse(null);
             store.clearMeeting(next.id());
-            if (ref != null) afterCommitInNexora(List.of(new MeetingBackend.Handle(next.id(), ref)), false);
+            if (ref != null) afterCommitInNexora(List.of(new MeetingBackend.Handle(next.id(), ref)));
         }
         if (!store.update(next)) throw new DomainException(ErrorCode.NOT_FOUND);
         if (!next.startsAt().equals(before.startsAt()) && before.reminderSentAt() != null && next.startsAt().isAfter(now)) store.clearReminder(next.id());
@@ -495,7 +502,7 @@ public class EventService {
             List<MeetingBackend.Handle> meetings = lockNexoraMeetings(List.of(e));
             deleteRow(e);
             deleteAssetsAfterCommit(orphans);
-            afterCommitInNexora(meetings, true);
+            afterCommitInNexora(meetings);
             if (!e.startsAt().isBefore(now)) notifier.cancelled(e, null);
             return;
         }
@@ -509,7 +516,7 @@ public class EventService {
             List<MeetingBackend.Handle> meetings = lockNexoraMeetings(List.of(e));
             deleteRow(e);
             deleteAssetsAfterCommit(orphans);
-            afterCommitInNexora(meetings, true);
+            afterCommitInNexora(meetings);
             seriesStore.addExcluded(seriesId, e.seriesDate());
             if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
             if (!e.startsAt().isBefore(now)) notifier.cancelled(e, null);
@@ -520,7 +527,7 @@ public class EventService {
         List<MeetingBackend.Handle> meetings = lockNexoraMeetings(future);
         store.deleteFutureOfSeries(seriesId, now, false, null);
         deleteAssetsAfterCommit(orphans);
-        afterCommitInNexora(meetings, true);
+        afterCommitInNexora(meetings);
         if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
         else seriesStore.endAt(seriesId, store.lastOfSeries(seriesId).orElseThrow().seriesDate());
         // A single notice, for the first future one; if more go, {1} says so, so that it does not look like a single class.
@@ -577,16 +584,16 @@ public class EventService {
     /**
      * Function: afterCommitInNexora
      *
-     * Ends (a discarded meeting: the hour, duration or provider changed) or deletes (the event was deleted) Nexora meetings AFTER the
-     * commit, best effort: Nexora disconnected or failing never makes the save or the deletion fail, and nothing is undone. Without a
-     * transaction (cannot happen today) it runs at once. Only the class of the error and the reference are logged.
+     * Deletes Nexora meetings that were discarded (the hour, duration or provider changed) or whose event was deleted, AFTER the commit,
+     * best effort: Nexora not configured or failing never makes the save or the deletion fail, and nothing is undone. Deleting ends the
+     * session in progress, so its "ended" notice still arrives and is metered. Without a transaction (cannot happen today) it runs at
+     * once. Only the class of the error and the reference are logged.
      *
      * Parameters:
      *
-     *    meetings - Meetings to end or delete; nothing happens if empty.
-     *    delete   - True to delete them, false to end them.
+     *    meetings - Meetings to delete; nothing happens if empty.
      */
-    private void afterCommitInNexora(List<MeetingBackend.Handle> meetings, boolean delete) {
+    private void afterCommitInNexora(List<MeetingBackend.Handle> meetings) {
         if (meetings.isEmpty()) return;
         Runnable work = () -> {
             if (!nexora.current().isConfigured()) {
@@ -595,11 +602,9 @@ public class EventService {
             }
             for (MeetingBackend.Handle m : meetings) {
                 try {
-                    if (delete) nexoraMeetings.delete(m);
-                    else nexoraMeetings.end(m);
+                    nexoraMeetings.delete(m);
                 } catch (RuntimeException ex) {
-                    log.warn("No se pudo {} la reunión de Nexora {} del evento {} ({})", delete ? "borrar" : "terminar", m.ref(), m.key(),
-                            ex.getClass().getSimpleName());
+                    log.warn("No se pudo borrar la reunión de Nexora {} del evento {} ({})", m.ref(), m.key(), ex.getClass().getSimpleName());
                 }
             }
         };

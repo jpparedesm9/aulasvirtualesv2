@@ -17,8 +17,9 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 /**
  * Class: V66MigrationTest
  *
- * V66: Nexora as a second meeting provider (event.meeting_provider and event.meeting_ref checks, unique ref),
- * tenant_quota.meetings_provider and the tenant-isolated event_meeting_session table.
+ * V66: Nexora as a second meeting provider (event.meeting_provider and event.meeting_ref checks, unique ref, the
+ * event.meeting_reconciled_at stamp), tenant_quota.meetings_provider and the tenant-isolated event_meeting_session table, whose rows
+ * outlive their event.
  */
 class V66MigrationTest extends AbstractIntegrationTest {
     @Autowired JdbcTemplate jdbc;   // runtime role (aulas_app), no tenant in the session
@@ -123,6 +124,38 @@ class V66MigrationTest extends AbstractIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM event_meeting_session", Integer.class)).isZero();
         assertThat(countAsTenant(b.tenantId())).isZero();
         assertThat(countAsTenant(a.tenantId())).isEqualTo(1);
+    }
+
+    @Test
+    void sessionRowsOutliveTheirEvent() {
+        var t = fixtures.provision("v66h");
+        String session = "rms_" + UUID.randomUUID().toString().replace("-", "");
+        owner(t.tenantId(), j -> {
+            UUID ev = event(j, t.tenantId(), t.adminUserId(), "NEXORA", null);
+            j.update("INSERT INTO event_meeting_session(tenant_id, session_id, event_id, minutes) VALUES (?, ?, ?, 7)", t.tenantId(), session, ev);
+            j.update("DELETE FROM event WHERE id = ?", ev);
+            // the billing record stays, without its event (ON DELETE SET NULL)
+            assertThat(j.queryForList("SELECT event_id, minutes FROM event_meeting_session WHERE session_id = ?", session))
+                    .singleElement().satisfies(r -> {
+                        assertThat(r.get("event_id")).isNull();
+                        assertThat(r.get("minutes")).isEqualTo(7);
+                    });
+            // and a session known only by its tenant can be stored directly
+            j.update("INSERT INTO event_meeting_session(tenant_id, session_id, event_id, minutes) VALUES (?, ?, NULL, 1)", t.tenantId(), session + "b");
+            return null;
+        });
+    }
+
+    @Test
+    void eventHasANullableReconciledStamp() {
+        var t = fixtures.provision("v66i");
+        owner(t.tenantId(), j -> {
+            UUID ev = event(j, t.tenantId(), t.adminUserId(), "NEXORA", newRef());
+            assertThat(j.queryForObject("SELECT meeting_reconciled_at FROM event WHERE id = ?", java.sql.Timestamp.class, ev)).isNull();
+            j.update("UPDATE event SET meeting_reconciled_at = now() WHERE id = ?", ev);
+            assertThat(j.queryForObject("SELECT meeting_reconciled_at FROM event WHERE id = ?", java.sql.Timestamp.class, ev)).isNotNull();
+            return null;
+        });
     }
 
     /** Counts event_meeting_session rows with the runtime role as the given tenant; the pooled connection is reset afterwards. */

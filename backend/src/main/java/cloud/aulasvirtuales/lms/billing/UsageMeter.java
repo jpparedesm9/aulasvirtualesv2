@@ -7,7 +7,8 @@ import java.util.UUID;
  *
  * Metering of monthly usage per institution (ADR-0101). It is called by the modules that spend costly resources (AI, meetings, recording,
  * transcription) after consuming them; each call is atomic, overflows to the packs when the plan's allowance runs out and never throws: a
- * metering failure is logged and does not break the operation it measures. The gates (can I consume?) are in {@link Entitlements}.
+ * metering failure is logged and does not break the operation it measures (except <addMeetingMinutesInTransaction>, which takes part in
+ * the caller's transaction and throws). The gates (can I consume?) are in {@link Entitlements}.
  */
 public interface UsageMeter {
     /**
@@ -32,6 +33,23 @@ public interface UsageMeter {
      *    participantMinutes - Minutes per participant consumed.
      */
     void addMeetingMinutes(UUID tenantId, int participantMinutes);
+    /**
+     * Function: addMeetingMinutesInTransaction
+     *
+     * Like <addMeetingMinutes>, but INSIDE the caller's transaction (it must exist) and failing loudly: used when the metered fact is
+     * recorded in that same transaction (a Nexora session), so a metering failure rolls the record back and a retry meters again. The
+     * caller takes the usage row's lock last. The cached entitlement is invalidated after the commit.
+     *
+     * Parameters:
+     *
+     *    tenantId          - Institution that consumes.
+     *    participantMinutes - Minutes per participant consumed; zero or negative does nothing.
+     *
+     * Throws:
+     *
+     *    IllegalTransactionStateException without a transaction; any metering failure (the caller's transaction then rolls back).
+     */
+    void addMeetingMinutesInTransaction(UUID tenantId, int participantMinutes);
     /**
      * Function: addRecordingMinutes
      *

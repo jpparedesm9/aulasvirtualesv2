@@ -9,7 +9,8 @@ import java.net.URI;
  * Parameters:
  * apiKey - Bearer key of the tenant ("nx_...").
  * baseUrl - Base URL of Nexora, with the setting's fallback already applied. https, or http only for localhost or 127.0.0.1.
- * webhookSecret - HMAC secret of the webhooks; empty until "connect" has been run. It is not needed to create meetings.
+ * webhookSecret - HMAC secret of the webhooks; empty until "connect" has been run. Without it Nexora is configured but not connected
+ *                 (see <isConnected>).
  */
 public record NexoraConfig(String apiKey, String baseUrl, String webhookSecret) {
 
@@ -29,6 +30,21 @@ public record NexoraConfig(String apiKey, String baseUrl, String webhookSecret) 
     public boolean isConfigured() {
         return !apiKey.isEmpty() && isSecureOrLocal(baseUrl);
     }
+
+    /**
+     * Function: isConnected
+     * Whether Nexora can be relied on: configured AND "connect" was run (a webhook secret is stored). With the key alone meetings could
+     * be created, but no webhook would arrive: nothing would go live and only the sweep would meter the minutes. Creating or joining
+     * meetings, adopting NEXORA for an event and assigning NEXORA to an institution require it; ending, deleting and reconciling
+     * existing meetings only need <isConfigured>.
+     *
+     * Returns:
+     * True when the key, an acceptable base URL and the webhook secret are all present.
+     */
+    public boolean isConnected() {
+        return isConfigured() && !webhookSecret.isEmpty();
+    }
+
 
     /**
      * Function: isSecureOrLocal

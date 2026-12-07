@@ -157,9 +157,8 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
         assertThat(r).bodyJson().extractingPath("$.effectiveMaxVideoBytes").isEqualTo(1_073_741_824);
     }
 
-    private void connectNexora() {
-        settings.update(rootId, Map.of(SettingKeys.NEXORA_API_KEY, "nx_TestKeySecret9876abcd", SettingKeys.NEXORA_BASE_URL, FakeNexora.get().baseUrl()));
-    }
+    /** Key saved and "Conectar" pressed (a webhook secret stored). */
+    private void connectNexora() { settings.update(rootId, FakeNexora.get().connectedSettings()); }
 
     /** The per-institution meeting provider rides on the meetings endpoint: null = the platform's; the PUT is audited. */
     @Test
@@ -189,6 +188,35 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
         assertThat(put(uri, "{\"enabled\":true}")).hasStatusOk().bodyJson().extractingPath("$.effectiveProvider").isEqualTo("REALTIMEKIT");
         assertThat(TenantContext.runAs(t.tenantId(), materials::meetingsProvider)).isEqualTo("REALTIMEKIT");
         assertThat(settings.recentAudit(20)).anySatisfy(a -> assertThat(a.detail()).isEqualTo("tenant=" + t.tenantId() + " enabled=true provider=default"));
+    }
+
+    @Test
+    void nexoraWithTheKeyButNotConnectedCannotBeAssigned() {
+        String uri = "/api/platform/tenants/" + t.tenantId() + "/meetings";
+        settings.update(rootId, FakeNexora.get().keyOnlySettings());
+        assertThat(put(uri, "{\"enabled\":true,\"provider\":\"NEXORA\"}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_CONFIGURED");
+        // nor through the platform default
+        settings.update(rootId, Map.of(SettingKeys.MEETINGS_PROVIDER, "NEXORA"));
+        assertThat(put(uri, "{\"enabled\":true}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_CONFIGURED");
+        settings.clear(rootId, SettingKeys.MEETINGS_PROVIDER);
+        assertThat(get(uri)).hasStatusOk().bodyJson().extractingPath("$.provider").isNull();
+    }
+
+    @Test
+    void anInstitutionOnNexoraCanBeTurnedOffOrLeftAsIsAfterNexoraIsDisconnected() {
+        String uri = "/api/platform/tenants/" + t.tenantId() + "/meetings";
+        connectNexora();
+        assertThat(put(uri, "{\"enabled\":true,\"provider\":\"NEXORA\"}")).hasStatusOk();
+        for (String k : SettingKeys.NEXORA) settings.clear(rootId, k);
+        // unchanged: no check
+        assertThat(put(uri, "{\"enabled\":true,\"provider\":\"NEXORA\"}")).hasStatusOk();
+        // turning it off never fails
+        var off = put(uri, "{\"enabled\":false,\"provider\":\"NEXORA\"}");
+        assertThat(off).hasStatusOk().bodyJson().extractingPath("$.enabled").isEqualTo(false);
+        // but turning it back on with Nexora disconnected does
+        assertThat(put(uri, "{\"enabled\":true,\"provider\":\"NEXORA\"}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_CONFIGURED");
+        // and moving it to RealtimeKit is always possible
+        assertThat(put(uri, "{\"enabled\":true,\"provider\":\"REALTIMEKIT\"}")).hasStatusOk();
     }
 
     @Test

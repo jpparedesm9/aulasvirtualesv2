@@ -31,6 +31,16 @@ class NexoraConfigTest {
     }
 
     @Test
+    void connectedNeedsKeyBaseUrlAndWebhookSecret() {
+        assertThat(new NexoraConfig(KEY, "https://nexora.example.com", SECRET).isConnected()).isTrue();
+        // the key alone: meetings could be created, but no webhook would ever arrive (nothing goes live, nothing is metered)
+        assertThat(new NexoraConfig(KEY, "https://nexora.example.com", null).isConnected()).isFalse();
+        assertThat(new NexoraConfig(KEY, "https://nexora.example.com", "  ").isConnected()).isFalse();
+        assertThat(new NexoraConfig("", "https://nexora.example.com", SECRET).isConnected()).isFalse();
+        assertThat(new NexoraConfig(KEY, "http://nexora.example.com", SECRET).isConnected()).isFalse();
+    }
+
+    @Test
     void insecureBaseUrlRejectedExceptLocalhost() {
         assertThat(new NexoraConfig(KEY, "http://nexora.example.com", "").isConfigured()).isFalse();
         assertThat(new NexoraConfig(KEY, "ftp://nexora.example.com", "").isConfigured()).isFalse();

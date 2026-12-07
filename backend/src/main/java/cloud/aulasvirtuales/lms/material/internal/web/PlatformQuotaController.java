@@ -105,20 +105,24 @@ public class PlatformQuotaController {
      * Function: updateMeetings
      *
      * Meetings switch and meeting provider of an institution; audited ({@code calendar.meetings.update}). It does not check that
-     * RealtimeKit is configured (the calendar does that on entry), but assigning {@code NEXORA} requires Nexora connected.
+     * RealtimeKit is configured (the calendar does that on entry). Nexora must be connected only when the institution STARTS relying on
+     * it: the result is enabled with effective provider NEXORA (its own or the platform's) and before it was off or on another provider.
+     * Turning an institution off, or saving it unchanged, never fails because Nexora got disconnected.
      *
      * Throws:
      *
      *    DomainException with {@code VALIDATION} (422) if {@code provider} is not REALTIMEKIT or NEXORA; {@code MEETINGS_NOT_CONFIGURED} (409)
-     *    if it is NEXORA and the platform has no Nexora key.
+     *    if the institution starts relying on Nexora while it is not connected.
      */
     @PutMapping("/tenants/{tenantId}/meetings")
     public MeetingsDto updateMeetings(@PathVariable UUID tenantId, @RequestBody MeetingsUpdate body) {
         requireTenant(tenantId);
         String provider = body.provider();
         if (provider != null && !QuotaService.MEETING_PROVIDERS.contains(provider)) throw new DomainException(ErrorCode.VALIDATION);
-        if ("NEXORA".equals(provider)) requireNexoraConnected();
         MeetingsDto out = TenantContext.runAs(tenantId, () -> {
+            boolean startsOnNexora = body.enabled() && "NEXORA".equals(provider != null ? provider : quotas.platformMeetingsProvider())
+                    && !(quotas.meetingsEnabled() && "NEXORA".equals(quotas.meetingsProvider()));
+            if (startsOnNexora) requireNexoraConnected();
             quotas.setMeetingsEnabled(body.enabled());
             quotas.setMeetingsProvider(provider);
             return meetingsView(tenantId);
@@ -134,12 +138,14 @@ public class PlatformQuotaController {
     }
 
     /**
-     * Nexora counts as connected when the platform has its API key; the base URL falls back to a default, so the key is what is missing in
-     * practice. The calendar's own check ({@code NexoraConfig#isConfigured}) cannot be called from here without a module cycle.
+     * Nexora counts as connected when the platform has its API key and the webhook secret that "Conectar" stores (without it no notice
+     * would arrive); the base URL falls back to a default. The calendar's own check ({@code NexoraConfig#isConnected}) cannot be called
+     * from here without a module cycle, so the settings are read directly.
      */
     private void requireNexoraConnected() {
-        String key = settings.snapshot().values().get(SettingKeys.NEXORA_API_KEY);
-        if (key == null || key.isBlank()) throw new DomainException(ErrorCode.MEETINGS_NOT_CONFIGURED);
+        Map<String, String> v = settings.snapshot().values();
+        String key = v.get(SettingKeys.NEXORA_API_KEY), secret = v.get(SettingKeys.NEXORA_WEBHOOK_SECRET);
+        if (key == null || key.isBlank() || secret == null || secret.isBlank()) throw new DomainException(ErrorCode.MEETINGS_NOT_CONFIGURED);
     }
 
     private VideoProviderDto videoProviderView(UUID tenantId) {

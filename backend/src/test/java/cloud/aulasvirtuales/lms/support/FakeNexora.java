@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.support;
 
 import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraClient.SessionInfo;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -87,6 +88,32 @@ public final class FakeNexora {
     }
 
     public static FakeNexora get() { return INSTANCE; }
+
+    /** Tenant key the tests store in {@code meetings.nexora.api_key}. */
+    public static final String TEST_KEY = "nx_TestKeySecret9876abcd";
+
+    /**
+     * Function: connectedSettings
+     * The platform settings of a Nexora that is CONNECTED (what saving the key and pressing "Conectar" leave stored): the test key, this
+     * fake's base URL and its current webhook secret (so webhooks signed by {@link #signWebhook} verify).
+     *
+     * Returns:
+     * The settings to pass to {@code PlatformSettings.update}.
+     */
+    public Map<String, String> connectedSettings() {
+        return Map.of(SettingKeys.NEXORA_API_KEY, TEST_KEY, SettingKeys.NEXORA_BASE_URL, baseUrl(), SettingKeys.NEXORA_WEBHOOK_SECRET, secret);
+    }
+
+    /**
+     * Function: keyOnlySettings
+     * A Nexora with the key saved but "Conectar" never pressed: no webhook secret, so no webhook would ever arrive.
+     *
+     * Returns:
+     * The settings to pass to {@code PlatformSettings.update}.
+     */
+    public Map<String, String> keyOnlySettings() {
+        return Map.of(SettingKeys.NEXORA_API_KEY, TEST_KEY, SettingKeys.NEXORA_BASE_URL, baseUrl());
+    }
 
     /** Value of {@code app.calendar.nexora.default-base-url}: the client appends {@code /v1/...} to it. */
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
@@ -220,7 +247,8 @@ public final class FakeNexora {
         }
         if (path.equals("/v1/meetings") && method.equals("POST")) {
             JsonNode req = parseStrict(body, CREATE_FIELDS);
-            if (req == null) {
+            // the real service: title up to 200 (counted in UTF-16 units, as zod does)
+            if (req == null || req.path("title").asString("").length() > 200) {
                 error(ex, 400, "VALIDATION_ERROR");
                 return;
             }
@@ -267,7 +295,10 @@ public final class FakeNexora {
                 error(ex, 404, "NOT_FOUND");
                 return;
             }
-            if (req == null || !req.hasNonNull("role") || !req.hasNonNull("name") || !req.hasNonNull("externalId") || !req.hasNonNull("expiresAt")) {
+            // the real service: name from 1 to 100 (counted in UTF-16 units, as zod does)
+            int nameLength = req == null ? 0 : req.path("name").asString("").length();
+            if (req == null || !req.hasNonNull("role") || nameLength < 1 || nameLength > 100 || !req.hasNonNull("externalId")
+                    || !req.hasNonNull("expiresAt")) {
                 error(ex, 400, "VALIDATION_ERROR");
                 return;
             }

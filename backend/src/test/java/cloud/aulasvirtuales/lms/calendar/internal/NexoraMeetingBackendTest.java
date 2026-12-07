@@ -41,7 +41,44 @@ class NexoraMeetingBackendTest {
             "NEXORA", null, null);
 
     @BeforeEach
-    void config() { when(provider.require()).thenReturn(cfg); }
+    void config() {
+        when(provider.require()).thenReturn(cfg);
+        when(provider.requireConnected()).thenReturn(cfg);
+    }
+
+    @Test
+    void notConnectedRefusesCreationAndServerUrl() {
+        when(provider.requireConnected()).thenThrow(new DomainException(ErrorCode.MEETINGS_NOT_CONFIGURED));
+        assertThatThrownBy(() -> backend.createMeeting(event, tenantId, Instant.now()))
+                .isInstanceOfSatisfying(DomainException.class, d -> assertThat(d.code()).isEqualTo(ErrorCode.MEETINGS_NOT_CONFIGURED));
+        assertThatThrownBy(backend::serverUrl)
+                .isInstanceOfSatisfying(DomainException.class, d -> assertThat(d.code()).isEqualTo(ErrorCode.MEETINGS_NOT_CONFIGURED));
+        verify(client, times(0)).createMeeting(any(), any());
+    }
+
+    @Test
+    void longTitleIsClampedTo200() {
+        when(client.createMeeting(eq(cfg), any())).thenReturn(REF);
+        backend.createMeeting(event.withTitle("T".repeat(300)), tenantId, Instant.now());
+        ArgumentCaptor<CreateMeeting> body = ArgumentCaptor.forClass(CreateMeeting.class);
+        verify(client).createMeeting(eq(cfg), body.capture());
+        assertThat(body.getValue().title()).isEqualTo("T".repeat(200));
+    }
+
+    @Test
+    void displayNameIsClampedTo100AndNeverBlank() {
+        when(client.addParticipant(eq(cfg), eq(REF), any())).thenReturn("tok");
+        MeetingBackend.Handle h = new MeetingBackend.Handle(eventId, REF);
+        backend.issueToken(h, event, UUID.randomUUID(), "N".repeat(150), false);
+        backend.issueToken(h, event, UUID.randomUUID(), "   ", false);
+        // an emoji (two UTF-16 units, as Nexora counts) is never split in half
+        backend.issueToken(h, event, UUID.randomUUID(), "a".repeat(99) + "😀" + "b", false);
+        ArgumentCaptor<AddParticipant> body = ArgumentCaptor.forClass(AddParticipant.class);
+        verify(client, times(3)).addParticipant(eq(cfg), eq(REF), body.capture());
+        assertThat(body.getAllValues().get(0).name()).isEqualTo("N".repeat(100));
+        assertThat(body.getAllValues().get(1).name()).isEqualTo("Participante");
+        assertThat(body.getAllValues().get(2).name()).isEqualTo("a".repeat(99));
+    }
 
     @Test
     void metadataCarriesTenantAndEvent() {

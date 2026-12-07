@@ -11,16 +11,21 @@ ALTER TABLE event ADD COLUMN meeting_ref text;
 ALTER TABLE event ADD CONSTRAINT event_meeting_ref_ck
   CHECK (meeting_ref IS NULL OR meeting_provider IS NOT DISTINCT FROM 'NEXORA');
 CREATE UNIQUE INDEX event_meeting_ref_uq ON event(meeting_ref) WHERE meeting_ref IS NOT NULL;
+-- When the sweep last asked Nexora for the sessions of the event's current meeting after its window closed (NULL = not yet). It does
+-- not depend on the webhooks: every Nexora meeting is reconciled once, so minutes are metered even if no notice ever arrived.
+ALTER TABLE event ADD COLUMN meeting_reconciled_at timestamptz;
 
 -- ---------------------------------------------------------------- 2. provider chosen per tenant (NULL = platform default)
 ALTER TABLE tenant_quota ADD COLUMN meetings_provider text
   CHECK (meetings_provider IS NULL OR meetings_provider IN ('REALTIMEKIT', 'NEXORA'));
 
 -- ---------------------------------------------------------------- 3. metered Nexora sessions (one row per session, so a repeated notice never bills twice)
+-- The row outlives its event (SET NULL): a late notice for a deleted event must still find its session already billed. A session of
+-- an event that no longer exists is stored with event_id NULL.
 CREATE TABLE event_meeting_session (
   tenant_id  uuid NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
   session_id text PRIMARY KEY,
-  event_id   uuid NOT NULL REFERENCES event(id) ON DELETE CASCADE,
+  event_id   uuid REFERENCES event(id) ON DELETE SET NULL,
   minutes    int NOT NULL CHECK (minutes >= 0),
   created_at timestamptz NOT NULL DEFAULT now()
 );

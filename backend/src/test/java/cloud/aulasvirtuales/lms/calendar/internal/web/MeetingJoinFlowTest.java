@@ -368,9 +368,13 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
 
     /** Connects Nexora (the fake) and makes {@code eventId} a NEXORA event created the day before; the clock ends inside its window. */
     private void nexoraEvent() {
-        settings.update(rootId, Map.of(SettingKeys.NEXORA_API_KEY, "nx_TestKeySecret9876abcd", SettingKeys.NEXORA_BASE_URL, nexora.baseUrl()));
+        settings.update(rootId, nexora.connectedSettings());
+        // explicit NEXORA is only accepted in an institution whose provider is NEXORA
+        superuser(j -> j.update("UPDATE tenant_quota SET meetings_provider = 'NEXORA' WHERE tenant_id = ?", t.tenantId()));
         when(clock.now()).thenReturn(Instant.parse("2026-11-02T15:00:00Z"));
-        eventId = TenantApi.json(api.post(teacher, events(), MEETING.replace("REALTIMEKIT", "NEXORA")), "$.id");
+        var created = api.post(teacher, events(), MEETING.replace("REALTIMEKIT", "NEXORA"));
+        assertThat(created.getResponse().getStatus()).as(TenantApi.body(created)).isEqualTo(201);
+        eventId = TenantApi.json(created, "$.id");
         when(clock.now()).thenReturn(IN_WINDOW);
     }
 
@@ -453,6 +457,26 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
         assertThat(join(student)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_CONFIGURED");
         assertThat(nexora.requests()).isEmpty();
         assertThat(meetingId()).isNull();
+    }
+
+    @Test
+    void nexoraJoinWithKeyButNotConnectedIs409NotConfigured() {
+        nexoraEvent();
+        // the key is saved but "Conectar" was never pressed: no webhook would arrive, so nobody may rely on Nexora yet
+        settings.clear(rootId, SettingKeys.NEXORA_WEBHOOK_SECRET);
+        assertThat(join(teacher)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_CONFIGURED");
+        assertThat(nexora.requests()).isEmpty();
+        assertThat(meetingId()).isNull();
+    }
+
+    @Test
+    void nexoraJoinWithALongDisplayNameIsClampedToNexoraLimit() {
+        nexoraEvent();
+        // display names have no length cap here; Nexora rejects a participant name over 100 (the title is capped at 200 by the event's
+        // own CHECK, Nexora's limit too; NexoraMeetingBackendTest covers the defensive title clamp)
+        superuser(j -> j.update("UPDATE app_user SET display_name = ? WHERE id = ?", "N".repeat(150), teacherId));
+        assertThat(join(teacher)).hasStatusOk();
+        assertThat(nexora.participants().getFirst().body().path("name").asString("")).isEqualTo("N".repeat(100));
     }
 
     @Test

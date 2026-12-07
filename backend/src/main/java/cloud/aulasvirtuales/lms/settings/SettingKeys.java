@@ -163,7 +163,7 @@ public final class SettingKeys {
     public static final String NEXORA_API_KEY = "meetings.nexora.api_key";                 // tenant Bearer key (nx_..., secret)
     public static final String NEXORA_BASE_URL = "meetings.nexora.base_url";               // https://<Nexora host>; empty = app.calendar.nexora.default-base-url
     public static final String NEXORA_WEBHOOK_SECRET = "meetings.nexora.webhook_secret";   // HMAC secret returned by "connect" (secret)
-    /** Which provider creates the rooms of new events: {@code realtimekit} or {@code nexora}. Absent = {@code realtimekit}. */
+    /** Which provider creates the rooms of new events: {@code REALTIMEKIT} or {@code NEXORA} (upper case). Absent = {@code REALTIMEKIT}. */
     public static final String MEETINGS_PROVIDER = "meetings.provider";
 
     public static final List<String> NEXORA = List.of(NEXORA_API_KEY, NEXORA_BASE_URL, NEXORA_WEBHOOK_SECRET, MEETINGS_PROVIDER);

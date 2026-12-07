@@ -1,6 +1,10 @@
 package cloud.aulasvirtuales.lms.calendar.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Level;
@@ -9,6 +13,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.billing.UsageMeter;
 import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
@@ -35,6 +40,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
@@ -60,6 +66,7 @@ class NexoraWebhookTest extends AbstractIntegrationTest {
     @Autowired DataSource dataSource;
     @Autowired PlatformSettings settings;
     @MockitoBean CalendarClock clock;
+    @MockitoSpyBean UsageMeter usage;
     final FakeNexora nexora = FakeNexora.get();
     TestFixtures.ProvisionedTenant t, other;
     TenantApi api; String teacher, eventId;
@@ -82,8 +89,9 @@ class NexoraWebhookTest extends AbstractIntegrationTest {
         assertThat(api.post(admin, "/api/tenant/courses/" + courseId + "/enrollments",
                 "{\"userIds\":[\"%s\"],\"roleCode\":\"teacher\"}".formatted(teacherId))).hasStatus(201);
         teacher = api.login("profe", "ClaveUser123");
-        superuser(j -> j.update("INSERT INTO tenant_quota(tenant_id, meetings_enabled) VALUES (?, true) "
-                + "ON CONFLICT (tenant_id) DO UPDATE SET meetings_enabled = true", t.tenantId()));
+        // explicit NEXORA is only accepted in an institution whose provider is NEXORA
+        superuser(j -> j.update("INSERT INTO tenant_quota(tenant_id, meetings_enabled, meetings_provider) VALUES (?, true, 'NEXORA') "
+                + "ON CONFLICT (tenant_id) DO UPDATE SET meetings_enabled = true, meetings_provider = 'NEXORA'", t.tenantId()));
         MvcTestResult created = api.post(teacher, "/api/tenant/courses/" + courseId + "/events", MEETING);
         assertThat(created.getResponse().getStatus()).as(TenantApi.body(created)).isEqualTo(201);
         eventId = TenantApi.json(created, "$.id");
@@ -148,11 +156,20 @@ class NexoraWebhookTest extends AbstractIntegrationTest {
         return send(body, nexora.signWebhook(body, Instant.now().getEpochSecond()));
     }
 
-    private int meteredMinutes() {
+    private int meteredMinutes() { return meteredMinutes(t.tenantId()); }
+
+    private int meteredMinutes(UUID tenantId) {
         int[] out = new int[1];
         superuser(j -> out[0] = j.queryForObject("SELECT COALESCE(SUM(meeting_minutes), 0) FROM tenant_usage_month WHERE tenant_id = ?",
-                Integer.class, t.tenantId()));
+                Integer.class, tenantId));
         return out[0];
+    }
+
+    /** The stored row of a session, whatever its event (null when it is not stored). */
+    private Map<String, Object> session(String sessionId) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        superuser(j -> out.addAll(j.queryForList("SELECT * FROM event_meeting_session WHERE session_id = ?", sessionId)));
+        return out.isEmpty() ? null : out.getFirst();
     }
 
     private List<Map<String, Object>> sessions() {
@@ -206,13 +223,10 @@ class NexoraWebhookTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void metadataFromAnotherTenantOrMalformedIs200AndIgnored() {
-        other = fixtures.provision("nxhook2");
+    void unknownTenantOrMalformedMetadataIs200AndIgnored() {
         String session = "rms_01JAF3Q7M8N9P0R1S2T3V4W5X8";
         for (String metadata : new String[] {
-                other.tenantId() + "/" + eventId,          // the event exists, but in another institution
                 UUID.randomUUID() + "/" + eventId,         // no such institution
-                t.tenantId() + "/" + UUID.randomUUID(),    // no such event
                 "course-42", t.tenantId().toString(), eventId + "/" + t.tenantId() + "/x", "", null}) {
             assertThat(signed(ended(REF, session, "2026-11-03T15:00:00.000Z", "2026-11-03T16:00:00.000Z", "2.01", metadata)))
                     .as("metadata %s", metadata).hasStatusOk();
@@ -220,10 +234,65 @@ class NexoraWebhookTest extends AbstractIntegrationTest {
         }
         assertThat(signed(envelope("meeting.ended", "{\"meetingId\":\"%s\",\"sessionId\":\"%s\",\"participantMinutes\":2}".formatted(REF, session))))
                 .as("no metadata at all").hasStatusOk();
-        assertThat(sessions()).isEmpty();
-        superuser(j -> assertThat(j.queryForObject("SELECT count(*) FROM event_meeting_session WHERE session_id = ?", Integer.class, session)).isZero());
+        assertThat(session(session)).isNull();
         assertThat(meteredMinutes()).isZero();
         assertThat(live()).isFalse();
+    }
+
+    @Test
+    void eventUnknownToTheSignedTenantIsMeteredToThatTenantWithoutAnEvent() {
+        // the metadata is ours (signed with our secret): the minutes were spent at ComputeHub, so the named institution pays them
+        other = fixtures.provision("nxhook2");
+        String foreign = "rms_01JAF3Q7M8N9P0R1S2T3V4W5X8", missing = "rms_01JAF3Q7M8N9P0R1S2T3V4W5X9";
+        assertThat(signed(ended(REF, foreign, "2026-11-03T15:00:00.000Z", "2026-11-03T16:00:00.000Z", "2.01", other.tenantId() + "/" + eventId)))
+                .hasStatusOk();
+        assertThat(signed(started(REF, "rms_01JAF3Q7M8N9P0R1S2T3V4W5Y1", "2026-11-03T15:00:00.000Z", other.tenantId() + "/" + eventId))).hasStatusOk();
+        assertThat(meteredMinutes(other.tenantId())).isEqualTo(3);
+        assertThat(session(foreign)).containsEntry("tenant_id", other.tenantId()).containsEntry("event_id", null);
+        assertThat(signed(ended(REF, missing, "2026-11-03T15:00:00.000Z", "2026-11-03T16:00:00.000Z", "4", t.tenantId() + "/" + UUID.randomUUID())))
+                .hasStatusOk();
+        assertThat(meteredMinutes()).isEqualTo(4);
+        assertThat(session(missing)).containsEntry("tenant_id", t.tenantId()).containsEntry("event_id", null);
+        // the real event was not touched by either
+        assertThat(sessions()).isEmpty();
+        assertThat(live()).isFalse();
+    }
+
+    @Test
+    void lateEndedForADeletedEventIsMeteredOnceWithoutAnEvent() {
+        superuser(j -> j.update("DELETE FROM event WHERE id = ?", UUID.fromString(eventId)));
+        String body = ended("rms_01JAF3Q7M8N9P0R1S2T3V4W5X8", "7.5");
+        assertThat(signed(body)).hasStatusOk();
+        assertThat(signed(body)).hasStatusOk();   // Nexora's retry
+        assertThat(meteredMinutes()).isEqualTo(8);
+        assertThat(session("rms_01JAF3Q7M8N9P0R1S2T3V4W5X8")).containsEntry("event_id", null).containsEntry("tenant_id", t.tenantId())
+                .containsEntry("minutes", 8);
+    }
+
+    @Test
+    void deletingTheEventKeepsItsSessionRows() {
+        assertThat(signed(ended("rms_01JAF3Q7M8N9P0R1S2T3V4W5X8", "3"))).hasStatusOk();
+        assertThat(sessions()).hasSize(1);
+        assertThat(api.delete(teacher, "/api/tenant/events/" + eventId)).hasStatus(204);
+        assertThat(session("rms_01JAF3Q7M8N9P0R1S2T3V4W5X8")).as("the billing record outlives the event").containsEntry("event_id", null)
+                .containsEntry("minutes", 3);
+        // so a repeated notice still meters nothing
+        assertThat(signed(ended("rms_01JAF3Q7M8N9P0R1S2T3V4W5X8", "3"))).hasStatusOk();
+        assertThat(meteredMinutes()).isEqualTo(3);
+    }
+
+    @Test
+    void meteringFailureRollsTheSessionBackAndTheRetryMetersOnce() {
+        doThrow(new IllegalStateException("metering down")).doCallRealMethod().when(usage).addMeetingMinutesInTransaction(any(), anyInt());
+        String body = ended("rms_01JAF3Q7M8N9P0R1S2T3V4W5X8", "10.5");
+        assertThat(signed(body).getResponse().getStatus()).as("Nexora must retry").isGreaterThanOrEqualTo(500);
+        assertThat(session("rms_01JAF3Q7M8N9P0R1S2T3V4W5X8")).as("rolled back with the metering").isNull();
+        assertThat(meteredMinutes()).isZero();
+        // Nexora delivers it again: recorded and metered exactly once
+        assertThat(signed(body)).hasStatusOk();
+        assertThat(signed(body)).hasStatusOk();
+        assertThat(meteredMinutes()).isEqualTo(11);
+        assertThat(sessions()).hasSize(1);
     }
 
     @Test

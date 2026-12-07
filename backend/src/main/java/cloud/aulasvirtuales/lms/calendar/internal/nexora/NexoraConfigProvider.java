@@ -63,4 +63,20 @@ public class NexoraConfigProvider {
         if (!c.isConfigured()) throw new DomainException(ErrorCode.MEETINGS_NOT_CONFIGURED);
         return c;
     }
+
+    /**
+     * Function: requireConnected
+     * Returns the settings or fails when Nexora is not connected (key, base URL and webhook secret; see {@link NexoraConfig#isConnected}).
+     *
+     * Returns:
+     * The connected settings.
+     *
+     * Throws:
+     * DomainException - MEETINGS_NOT_CONFIGURED when there is no key, no acceptable base URL or no webhook secret.
+     */
+    public NexoraConfig requireConnected() {
+        NexoraConfig c = current();
+        if (!c.isConnected()) throw new DomainException(ErrorCode.MEETINGS_NOT_CONFIGURED);
+        return c;
+    }
 }

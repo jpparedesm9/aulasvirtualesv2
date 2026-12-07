@@ -137,9 +137,10 @@ public class MeetingService {
         return b;
     }
 
-    /** The existing meeting of {@code row}: its key and, for Nexora, the reference stored with it. */
+    /** The existing meeting of {@code row}: its key and, for Nexora only, the reference stored with it (other providers have none). */
     private Handle handle(EventStore.Row row) {
-        return new Handle(row.meetingId(), store.meetingRef(row.id()).orElse(null));
+        String ref = EventRules.NEXORA.equals(row.meetingProvider()) ? store.meetingRef(row.id()).orElse(null) : null;
+        return new Handle(row.meetingId(), ref);
     }
 
     /**

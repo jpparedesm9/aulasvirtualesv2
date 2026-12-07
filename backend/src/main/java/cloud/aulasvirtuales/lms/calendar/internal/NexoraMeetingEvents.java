@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraClient.SessionInf
 import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraConfig;
 import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraConfigProvider;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.time.Instant;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -16,17 +17,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Class: NexoraMeetingEvents
- * Effect of the verified Nexora webhooks and reconciliation of the lost ones (spec 2026-12-06 §4.4 and §4.5). Delivery is at least once
- * and unordered, so:
+ * Effect of the verified Nexora webhooks and reconciliation with Nexora's sessions (spec 2026-12-06 §4.4 and §4.5). Delivery is at least
+ * once and unordered, so:
  *
- * - Minutes are metered once per room session: {@link EventStore#recordSession} inserts the session and only the call that inserted it
- *   meters {@code ceil(participantMinutes)}. Metering does not require the event's current meeting to be the notice's: the "ended" notice
- *   of a meeting discarded after an hour change is still real usage.
+ * - Minutes are metered once per room session: {@link EventStore#recordSession} inserts the session and, in the SAME transaction, the
+ *   call that inserted it meters {@code ceil(participantMinutes)} ({@link UsageMeter#addMeetingMinutesInTransaction}). A metering
+ *   failure rolls the session row back, so the webhook answers 5xx and Nexora's retry (or the next sweep) meters it again, once. The
+ *   usage row is locked last. Metering does not require the event's current meeting to be the notice's: the "ended" notice of a meeting
+ *   discarded after an hour change is still real usage.
  * - The "live" mark follows only the event's current meeting ({@code meeting_ref}), and neither a late start of a finished session nor a
  *   late end of an earlier session overrides a newer state (see {@link EventStore#startNexoraSession}, {@link EventStore#endNexoraSession}).
  *
- * The institution comes from the meeting's metadata; an event that does not exist in it (or an unknown institution) is ignored. It never
- * logs the notice, its metadata or the secret.
+ * The institution comes from the meeting's metadata (signed with our secret, so trusted). An unknown institution is ignored. A
+ * {@code meeting.ended} for an event that does not exist in that institution (deleted, typically) is still metered to it, with the
+ * session stored without an event: those minutes were spent at Nexora. It never logs the notice, its metadata or the secret.
  */
 @Service
 public class NexoraMeetingEvents {
@@ -37,11 +41,12 @@ public class NexoraMeetingEvents {
     private final NexoraConfigProvider config;
     private final NexoraClient client;
     private final CalendarClock clock;
+    private final TenantLookup tenants;
     private final TransactionTemplate tx;
 
     NexoraMeetingEvents(EventStore events, UsageMeter usage, NexoraConfigProvider config, NexoraClient client, CalendarClock clock,
-                        PlatformTransactionManager txm) {
-        this.events = events; this.usage = usage; this.config = config; this.client = client; this.clock = clock;
+                        TenantLookup tenants, PlatformTransactionManager txm) {
+        this.events = events; this.usage = usage; this.config = config; this.client = client; this.clock = clock; this.tenants = tenants;
         this.tx = new TransactionTemplate(txm);
     }
 
@@ -63,39 +68,48 @@ public class NexoraMeetingEvents {
 
     /**
      * Function: onEnded
-     * A room session ended: it is recorded and metered once, and the event stops being "live" if {@code meetingRef} is still its meeting.
+     * A room session ended: it is recorded and metered once, in one transaction, and the event stops being "live" if {@code meetingRef}
+     * is still its meeting. An event unknown in the institution is metered all the same (session without event).
      *
      * Parameters:
-     * tenantId - Institution, from the metadata.
+     * tenantId - Institution, from the metadata; an unknown one is ignored.
      * eventId - Event, from the metadata.
      * meetingRef - Nexora's meeting id of the notice.
      * sessionId - Nexora's session id (the idempotency key).
      * startedAt - Start of the session, or null.
      * endedAt - End of the session, or null.
      * participantMinutes - Billed minutes of the whole room (2 decimals); zero or negative records the session and meters nothing.
+     *
+     * Throws:
+     * Any database or metering failure (nothing is kept: the webhook answers 5xx and Nexora retries).
      */
     public void onEnded(UUID tenantId, UUID eventId, String meetingRef, String sessionId, Instant startedAt, Instant endedAt,
                         double participantMinutes) {
+        if (tenants.byId(tenantId).isEmpty()) return;   // not one of our institutions (or deleted): nobody to bill
         int minutes = minutes(participantMinutes);
         TenantContext.runAs(tenantId, () -> {
-            Boolean inserted = tx.execute(s -> {
-                if (events.find(eventId).isEmpty()) return false;   // unknown here: another institution's event, or deleted
-                boolean fresh = events.recordSession(tenantId, sessionId, eventId, minutes);
-                events.markHeld(eventId, startedAt != null ? startedAt : endedAt != null ? endedAt : clock.now());
-                events.endNexoraSession(eventId, meetingRef, endedAt);
-                return fresh;
+            tx.executeWithoutResult(s -> {
+                boolean known = events.find(eventId).isPresent();   // false: deleted, or not this institution's event
+                boolean fresh = events.recordSession(tenantId, sessionId, known ? eventId : null, minutes);
+                if (known) {
+                    events.markHeld(eventId, startedAt != null ? startedAt : endedAt != null ? endedAt : clock.now());
+                    events.endNexoraSession(eventId, meetingRef, endedAt);
+                }
+                // last: the usage row's lock; a failure here rolls the session back
+                if (fresh && minutes > 0) usage.addMeetingMinutesInTransaction(tenantId, minutes);
             });
-            // after the commit: a failed transaction meters nothing and Nexora's retry records it again
-            if (Boolean.TRUE.equals(inserted) && minutes > 0) usage.addMeetingMinutes(tenantId, minutes);
         });
     }
 
     /**
      * Function: reconcile
-     * Safety net for lost "ended" notices, in the current tenant (called by {@link RecordingService#sweep} inside {@code runAs}). For each
-     * NEXORA event still "live" past its duration plus 2 h it asks Nexora for the meeting's sessions and meters, once, every closed
-     * session not recorded yet. The live mark is cleared only when no session is still open and the mark did not change meanwhile. With
-     * Nexora not configured or failing, the event stays "live" for the next pass; a failure on one event does not stop the rest.
+     * Reconciliation with Nexora's sessions, in the current tenant (called by {@link RecordingService#sweep} inside {@code runAs}), so
+     * metering never depends on the webhooks. For each meeting listed by {@link EventStore#nexoraToReconcile} (window closed and not
+     * reconciled yet, or still "live" past its duration plus 2 h) it asks Nexora for the meeting's sessions and records and meters, once
+     * and in one transaction per session, every closed session not recorded yet. When no session is still open the live mark (if any,
+     * and unchanged) is cleared and the meeting is stamped reconciled, so it costs one Nexora call per meeting. With Nexora not
+     * configured (only the key is needed, not the webhook) or failing, or a metering failure, nothing is stamped and the next pass
+     * retries; a failure on one meeting does not stop the rest. Only the class of the error is logged.
      *
      * Parameters:
      * now - Current instant of the sweep.
@@ -104,25 +118,27 @@ public class NexoraMeetingEvents {
         NexoraConfig cfg = config.current();
         if (!cfg.isConfigured()) return;
         UUID tenantId = TenantContext.require();
-        for (EventStore.NexoraLive live : events.staleLiveNexora(now)) {
+        for (EventStore.NexoraLive m : events.nexoraToReconcile(now)) {
             try {
                 boolean open = false;
-                for (SessionInfo s : client.sessions(cfg, live.meetingRef())) {
+                for (SessionInfo s : client.sessions(cfg, m.meetingRef())) {
                     if (s.endedAt() == null) {
                         open = true;
                         continue;
                     }
-                    int minutes = (s.participantSeconds() + 59) / 60;
-                    boolean fresh = Boolean.TRUE.equals(tx.execute(st -> {
-                        boolean inserted = events.recordSession(tenantId, s.id(), live.eventId(), Math.max(0, minutes));
-                        events.markHeld(live.eventId(), s.startedAt());
-                        return inserted;
-                    }));
-                    if (fresh && minutes > 0) usage.addMeetingMinutes(tenantId, minutes);
+                    int minutes = Math.max(0, (s.participantSeconds() + 59) / 60);
+                    tx.executeWithoutResult(st -> {
+                        boolean known = events.find(m.eventId()).isPresent();   // false: deleted since it was listed
+                        boolean fresh = events.recordSession(tenantId, s.id(), known ? m.eventId() : null, minutes);
+                        if (known) events.markHeld(m.eventId(), s.startedAt());
+                        if (fresh && minutes > 0) usage.addMeetingMinutesInTransaction(tenantId, minutes);
+                    });
                 }
-                if (!open) events.claimLive(live.eventId(), live.liveSince());
+                if (open) continue;
+                if (m.liveSince() != null) events.claimLive(m.eventId(), m.liveSince());
+                events.markReconciled(m.eventId(), m.meetingRef());
             } catch (RuntimeException e) {
-                log.warn("No se pudo conciliar la reunión de Nexora del evento {} ({})", live.eventId(), e.getClass().getSimpleName());
+                log.warn("No se pudo conciliar la reunión de Nexora del evento {} ({})", m.eventId(), e.getClass().getSimpleName());
             }
         }
     }

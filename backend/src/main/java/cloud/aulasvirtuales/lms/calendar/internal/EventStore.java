@@ -110,7 +110,8 @@ public class EventStore {
     /**
      * Function: clearMeeting
      *
-     * Forgets the event's meeting, its "live" mark and its Nexora reference: the next join creates another one.
+     * Forgets the event's meeting, its "live" mark, its Nexora reference and its reconciliation stamp: the next join creates another one
+     * (which the sweep reconciles in its turn).
      *
      * Parameters:
      *   id - event id.
@@ -120,7 +121,8 @@ public class EventStore {
      */
     @Transactional
     public boolean clearMeeting(UUID id) {
-        return jdbc.sql("UPDATE event SET meeting_id = NULL, meeting_live_since = NULL, meeting_ref = NULL WHERE id = :id AND meeting_id IS NOT NULL")
+        return jdbc.sql("UPDATE event SET meeting_id = NULL, meeting_live_since = NULL, meeting_ref = NULL, meeting_reconciled_at = NULL"
+                        + " WHERE id = :id AND meeting_id IS NOT NULL")
                 .param("id", id).update() == 1;
     }
 
@@ -178,12 +180,13 @@ public class EventStore {
     /**
      * Function: recordSession
      *
-     * Records a metered Nexora session once: a repeated notice for the same session inserts nothing, so it never bills twice.
+     * Records a metered Nexora session once: a repeated notice for the same session inserts nothing, so it never bills twice. The row
+     * outlives the event (its {@code event_id} becomes NULL when the event is deleted).
      *
      * Parameters:
-     *   tenantId - tenant that owns the event.
+     *   tenantId - tenant that is billed for the session.
      *   sessionId - Nexora session id (primary key).
-     *   eventId - event the session belongs to.
+     *   eventId - event the session belongs to; null when it no longer exists (a late notice for a deleted event is still billed).
      *   minutes - metered minutes of the session.
      *
      * Returns:
@@ -191,7 +194,7 @@ public class EventStore {
      */
     @Transactional
     public boolean recordSession(UUID tenantId, String sessionId, UUID eventId, int minutes) {
-        return jdbc.sql("INSERT INTO event_meeting_session(tenant_id, session_id, event_id, minutes) VALUES (:t, :s, :e, :m)"
+        return jdbc.sql("INSERT INTO event_meeting_session(tenant_id, session_id, event_id, minutes) VALUES (:t, :s, CAST(:e AS uuid), :m)"
                         + " ON CONFLICT (session_id) DO NOTHING")
                 .param("t", tenantId).param("s", sessionId).param("e", eventId).param("m", minutes).update() == 1;
     }
@@ -225,7 +228,7 @@ public class EventStore {
      * Function: clearStaleLive
      *
      * Clears the "live" mark of the events whose meeting started longer ago than their duration plus 2 h (the "ended" notice never
-     * arrived). A NEXORA event with a Nexora meeting is left alone: {@link #staleLiveNexora} lists it and the sweep clears it only after
+     * arrived). A NEXORA event with a Nexora meeting is left alone: {@link #nexoraToReconcile} lists it and the sweep clears it only after
      * reconciling its sessions with Nexora.
      *
      * Parameters:
@@ -264,28 +267,55 @@ public class EventStore {
                         instant(rs, "meeting_live_since"), rs.getInt("duration_minutes"))).list();
     }
 
-    /** NEXORA event "live" past its duration plus 2 h: its Nexora meeting and the "live since" read (to clear it only if unchanged). */
+    /** A NEXORA meeting to reconcile: the event, its Nexora meeting and the "live since" read (null if not live; cleared only if unchanged). */
     public record NexoraLive(UUID eventId, String meetingRef, Instant liveSince) { }
 
+    /** Most NEXORA meetings reconciled per sweep and tenant (one Nexora call each). */
+    static final int RECONCILE_BATCH = 50;
+
     /**
-     * Function: staleLiveNexora
+     * Function: nexoraToReconcile
      *
-     * NEXORA events "live" past their duration plus 2 h (same age condition as {@link #clearStaleLive}), whose "ended" notice may have
-     * been lost: the sweep reconciles them with Nexora's sessions.
+     * NEXORA meetings to reconcile with Nexora's sessions, independently of the webhooks: those whose entry window closed (start plus
+     * duration plus 2 h, as {@link Row#meetingClosesAt}) and were not reconciled yet ({@code meeting_reconciled_at} NULL), and those still
+     * "live" past their duration plus 2 h (same age condition as {@link #clearStaleLive}), stamped or not. Oldest first, at most
+     * {@link #RECONCILE_BATCH}.
      *
      * Parameters:
      *   now - current instant.
      *
      * Returns:
-     *   the stale NEXORA events of the current tenant.
+     *   the meetings to reconcile in the current tenant.
      */
     @Transactional(readOnly = true)
-    public List<NexoraLive> staleLiveNexora(Instant now) {
-        return jdbc.sql("SELECT id, meeting_ref, meeting_live_since FROM event WHERE meeting_live_since IS NOT NULL AND meeting_provider = 'NEXORA'"
-                        + " AND meeting_ref IS NOT NULL"
-                        + " AND meeting_live_since < CAST(:now AS timestamptz) - (duration_minutes * interval '1 minute' + interval '2 hours')")
+    public List<NexoraLive> nexoraToReconcile(Instant now) {
+        return jdbc.sql("SELECT id, meeting_ref, meeting_live_since FROM event WHERE meeting_provider = 'NEXORA' AND meeting_ref IS NOT NULL AND ("
+                        + "(meeting_reconciled_at IS NULL"
+                        + " AND starts_at + (duration_minutes * interval '1 minute' + interval '2 hours') < CAST(:now AS timestamptz))"
+                        + " OR (meeting_live_since IS NOT NULL"
+                        + " AND meeting_live_since < CAST(:now AS timestamptz) - (duration_minutes * interval '1 minute' + interval '2 hours')))"
+                        + " ORDER BY starts_at, id LIMIT " + RECONCILE_BATCH)
                 .param("now", odt(now)).query((rs, n) -> new NexoraLive(rs.getObject("id", UUID.class), rs.getString("meeting_ref"),
                         instant(rs, "meeting_live_since"))).list();
+    }
+
+    /**
+     * Function: markReconciled
+     *
+     * Stamps the event's Nexora meeting as reconciled, only if {@code ref} is still its meeting (a meeting discarded meanwhile does not
+     * stamp the new one).
+     *
+     * Parameters:
+     *   eventId - event id.
+     *   ref - Nexora meeting id that was reconciled.
+     *
+     * Returns:
+     *   true if the stamp was stored.
+     */
+    @Transactional
+    public boolean markReconciled(UUID eventId, String ref) {
+        return jdbc.sql("UPDATE event SET meeting_reconciled_at = now() WHERE id = :id AND meeting_ref = :ref")
+                .param("id", eventId).param("ref", ref).update() == 1;
     }
 
     /**

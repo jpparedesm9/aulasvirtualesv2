@@ -19,7 +19,10 @@ import org.springframework.stereotype.Component;
  * Nexora (ComputeHub's meetings service) behind {@link MeetingBackend} (spec 2026-12-06 §4.3). Nexora's meeting id ({@code mtg_...})
  * is not a uuid: the key is the event's own id and the Nexora id is the {@code ref}. The meeting is created with the event's title and
  * {@code metadata = tenantId/eventId} (the webhook finds the event with it), without {@code maxParticipants} or {@code permissions}
- * (Nexora's defaults apply). No recording.
+ * (Nexora's defaults apply). No recording. Creating a meeting and the server URL (checked first on every join) require Nexora
+ * CONNECTED ({@link NexoraConfigProvider#requireConnected}): without the webhook secret no notice would arrive. Nexora's limits are
+ * respected: the title is cut to {@value #TITLE_MAX} and the participant's name to {@value #NAME_MAX} (UTF-16 units, as Nexora counts
+ * them, never splitting a character), with "Participante" for a blank name.
  *
  * Errors: 402 {@code TENANT_SUSPENDED} is MEETING_SERVICE_SUSPENDED, 402 {@code BUDGET_EXCEEDED} is MEETING_SERVICE_BUDGET_EXCEEDED,
  * 403 {@code SERVICE_DISABLED} or {@code KEY_SERVICE_MISMATCH} is MEETING_SERVICE_DISABLED; anything else (invalid key, 429, 5xx,
@@ -28,6 +31,9 @@ import org.springframework.stereotype.Component;
 @Component
 class NexoraMeetingBackend implements MeetingBackend {
     private static final Logger log = LoggerFactory.getLogger(NexoraMeetingBackend.class);
+    /** Nexora's limits (Nexora/docs/api.md): meeting title up to 200, participant name from 1 to 100. */
+    static final int TITLE_MAX = 200, NAME_MAX = 100;
+    private static final String DEFAULT_NAME = "Participante";
 
     private final NexoraClient client; private final NexoraConfigProvider config;
 
@@ -40,9 +46,9 @@ class NexoraMeetingBackend implements MeetingBackend {
 
     @Override
     public Created createMeeting(EventStore.Row event, UUID tenantId, Instant now) {
-        var cfg = config.require();
+        var cfg = config.requireConnected();
         try {
-            String ref = client.createMeeting(cfg, new CreateMeeting(event.title(), tenantId + "/" + event.id()));
+            String ref = client.createMeeting(cfg, new CreateMeeting(clamp(event.title(), TITLE_MAX), tenantId + "/" + event.id()));
             return new Created(event.id(), ref);
         } catch (NexoraException ex) {
             throw rejected(event.id(), ex);
@@ -54,16 +60,17 @@ class NexoraMeetingBackend implements MeetingBackend {
     public String issueToken(Handle meeting, EventStore.Row event, UUID userId, String displayName, boolean host) {
         var cfg = config.require();
         try {
-            return client.addParticipant(cfg, meeting.ref(), new AddParticipant(host ? "host" : "participant", displayName, userId.toString(),
+            String name = displayName == null || displayName.isBlank() ? DEFAULT_NAME : clamp(displayName.strip(), NAME_MAX);
+            return client.addParticipant(cfg, meeting.ref(), new AddParticipant(host ? "host" : "participant", name, userId.toString(),
                     event.meetingClosesAt()));
         } catch (NexoraException ex) {
             throw rejected(event.id(), ex);
         }
     }
 
-    /** Function: serverUrl — Nexora's base URL: the browser loads the room component from it. */
+    /** Function: serverUrl — Nexora's base URL: the browser loads the room component from it. MEETINGS_NOT_CONFIGURED if not connected. */
     @Override
-    public String serverUrl() { return config.require().baseUrl(); }
+    public String serverUrl() { return config.requireConnected().baseUrl(); }
 
     @Override
     public boolean supportsRecording() { return false; }
@@ -87,6 +94,25 @@ class NexoraMeetingBackend implements MeetingBackend {
      *    RuntimeException if Nexora is not configured or fails.
      */
     void delete(Handle meeting) { client.deleteMeeting(config.require(), meeting.ref()); }
+
+    /**
+     * Function: clamp
+     *
+     * Parameters:
+     *
+     *    text - Text to send to Nexora; null is empty.
+     *    max  - Maximum length in UTF-16 units (how Nexora's validation counts).
+     *
+     * Returns:
+     *
+     *    The text cut to {@code max} units, one unit shorter if the cut would split a surrogate pair.
+     */
+    static String clamp(String text, int max) {
+        if (text == null) return "";
+        if (text.length() <= max) return text;
+        int end = Character.isHighSurrogate(text.charAt(max - 1)) ? max - 1 : max;
+        return text.substring(0, end);
+    }
 
     /**
      * Function: translate

@@ -114,8 +114,9 @@ public class RecordingService {
      * 1. {@code RECORDING}/{@code UPLOADING} unchanged for 30 min: the API is asked and the answer applied as if the webhook had arrived;
      *    if the API does not know it and it is older than 7 days, {@code FAILED rtk-missing}.
      * 2. {@code IMPORTING} that nobody holds (lease expired): its import is queued. Without RealtimeKit configured neither (1) nor (2) run.
-     * 3. NEXORA events "live" for longer than their duration plus 2 h: reconciled with Nexora's sessions
-     *    ({@link NexoraMeetingEvents#reconcile}), which meters the missing ones and clears the mark.
+     * 3. NEXORA meetings whose window closed and were not reconciled yet, and NEXORA events "live" for longer than their duration plus
+     *    2 h: reconciled with Nexora's sessions ({@link NexoraMeetingEvents#reconcile}), which meters the missing ones, clears the mark
+     *    and stamps the meeting (independent of the webhooks).
      * 4. Other events "live" for longer than their duration plus 2 h: the "ended" notice did not arrive; RealtimeKit ones are metered
      *    with the estimate and all are cleared (NEXORA ones only through step 3).
      *
@@ -129,7 +130,7 @@ public class RecordingService {
             guarded("sondeo de grabaciones", () -> pollStale(cfg, now));
             guarded("importaciones pendientes", this::resumeImports);
         }
-        guarded("reuniones de Nexora en curso", () -> nexora.reconcile(now));
+        guarded("conciliación de reuniones de Nexora", () -> nexora.reconcile(now));
         guarded("eventos en curso", () -> {
             // No "ended" notice: the planned duration is metered (it is what was expected) and the mark cleared. Each row is claimed before
             // metering it: both replicas run this sweep and, without the claim, both metered the same meeting.
