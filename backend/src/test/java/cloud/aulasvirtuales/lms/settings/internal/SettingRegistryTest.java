@@ -202,6 +202,37 @@ class SettingRegistryTest {
     }
 
     @Test
+    void nexoraSettingsAreRegisteredAndMarkedAsSecrets() {
+        assertThat(SettingKeys.NEXORA).containsExactly("meetings.nexora.api_key", "meetings.nexora.base_url", "meetings.nexora.webhook_secret",
+                "meetings.provider");
+        assertThat(SettingRegistry.require(SettingKeys.NEXORA_API_KEY).secret()).isTrue();
+        assertThat(SettingRegistry.require(SettingKeys.NEXORA_WEBHOOK_SECRET).secret()).isTrue();
+        assertThat(SettingRegistry.require(SettingKeys.NEXORA_BASE_URL).secret()).isFalse();
+        assertThat(SettingRegistry.require(SettingKeys.MEETINGS_PROVIDER).secret()).isFalse();
+    }
+
+    @Test
+    void nexoraSettingsAreValidated() {
+        assertThat(err(SettingKeys.NEXORA_API_KEY, "nx_abcDEF123456_-")).isNull();
+        assertThat(err(SettingKeys.NEXORA_API_KEY, "abcDEF123456")).isNotNull();
+        assertThat(err(SettingKeys.NEXORA_API_KEY, "nx_")).isNotNull();
+        assertThat(err(SettingKeys.NEXORA_API_KEY, "nx_con espacio")).isNotNull();
+        assertThat(err(SettingKeys.NEXORA_API_KEY, "nx_linea\nnueva")).isNotNull();
+        assertThat(err(SettingKeys.NEXORA_BASE_URL, "https://nexora.example.com")).isNull();
+        assertThat(err(SettingKeys.NEXORA_BASE_URL, "http://localhost:8794")).isNull();
+        assertThat(err(SettingKeys.NEXORA_BASE_URL, "http://nexora.example.com")).isNotNull();
+        assertThat(err(SettingKeys.NEXORA_BASE_URL, "https://user:pass@nexora.example.com")).isNotNull();
+        assertThat(err(SettingKeys.NEXORA_BASE_URL, "nexora.example.com")).isNotNull();
+        assertThat(err(SettingKeys.NEXORA_WEBHOOK_SECRET, "whsec-0123456789abcdef")).isNull();
+        assertThat(err(SettingKeys.NEXORA_WEBHOOK_SECRET, "corto")).isNotNull();
+        assertThat(err(SettingKeys.NEXORA_WEBHOOK_SECRET, "con espacio dentro del secreto")).isNotNull();
+        assertThat(err(SettingKeys.MEETINGS_PROVIDER, "REALTIMEKIT")).isNull();
+        assertThat(err(SettingKeys.MEETINGS_PROVIDER, "NEXORA")).isNull();
+        assertThat(err(SettingKeys.MEETINGS_PROVIDER, "nexora")).isNotNull();
+        assertThat(err(SettingKeys.MEETINGS_PROVIDER, "ZOOM")).isNotNull();
+    }
+
+    @Test
     void pagoPluxKeysAreRegistered() {
         assertThat(SettingKeys.PAGOPLUX).containsExactly("pagoplux.enabled", "pagoplux.mode", "pagoplux.establishment_email",
                 "pagoplux.establishment_name", "pagoplux.webhook_client_id", "pagoplux.webhook_client_secret");

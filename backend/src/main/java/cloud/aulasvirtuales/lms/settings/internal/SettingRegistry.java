@@ -47,6 +47,11 @@ final class SettingRegistry {
     /** Token or key that travels in a header or in JSON: non-empty and with no spaces or control characters. */
     private static final Pattern RTK_SECRET = Pattern.compile("^\\S{1,512}$");
     private static final Pattern RTK_PRESET = Pattern.compile("^[A-Za-z0-9_.-]{1,64}$");
+    /** Nexora tenant key: the "nx_" prefix and a rest with no spaces or control characters (it travels in the Authorization header). */
+    private static final Pattern NEXORA_KEY_FORMAT = Pattern.compile("^nx_\\S{1,253}$");
+    /** HMAC secret of the Nexora webhooks: opaque text with no spaces or control characters. */
+    private static final Pattern NEXORA_SECRET_FORMAT = Pattern.compile("^\\S{8,512}$");
+    private static final Set<String> MEETING_PROVIDERS = Set.of("REALTIMEKIT", "NEXORA");
     /** Simple address (local@domain.tld): no name, angle brackets, spaces or line breaks, to prevent header injection. */
     private static final Pattern EMAIL = Pattern.compile("^(?=.{1,254}$)[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.[A-Za-z]{2,}$");
     private static final Set<String> MAIL_PROVIDERS = Set.of("log", "brevo", "cloudflare");
@@ -126,6 +131,10 @@ final class SettingRegistry {
             def(SettingKeys.REALTIMEKIT_INBOX_SECRET_KEY, true, v -> RTK_SECRET.matcher(v).matches() ? null : "secret key no válida"),
             def(SettingKeys.REALTIMEKIT_PRESET_HOST, false, v -> RTK_PRESET.matcher(v).matches() ? null : "nombre de preset no válido"),
             def(SettingKeys.REALTIMEKIT_PRESET_PARTICIPANT, false, v -> RTK_PRESET.matcher(v).matches() ? null : "nombre de preset no válido"),
+            def(SettingKeys.NEXORA_API_KEY, true, v -> NEXORA_KEY_FORMAT.matcher(v).matches() ? null : "clave de Nexora no válida (nx_ y el resto sin espacios)"),
+            def(SettingKeys.NEXORA_BASE_URL, false, SettingRegistry::apiBaseUrl),
+            def(SettingKeys.NEXORA_WEBHOOK_SECRET, true, v -> NEXORA_SECRET_FORMAT.matcher(v).matches() ? null : "secreto de webhooks no válido"),
+            def(SettingKeys.MEETINGS_PROVIDER, false, v -> MEETING_PROVIDERS.contains(v) ? null : "proveedor no válido (REALTIMEKIT o NEXORA)"),
             def(SettingKeys.MAIL_REPLY_TO, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
             def(SettingKeys.MAIL_BREVO_API_KEY, true, v -> API_KEY.matcher(v).matches() ? null : "clave API no válida"),
             def(SettingKeys.MAIL_CLOUDFLARE_ACCOUNT_ID, false, v -> CLOUDFLARE_ACCOUNT.matcher(v).matches() ? null : "id de cuenta de Cloudflare no válido (32 caracteres hexadecimales)"),
