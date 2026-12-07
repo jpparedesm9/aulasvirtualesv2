@@ -217,8 +217,18 @@ export interface RealtimeKitSettings { fields: SettingView[]; configured: boolea
 /** `apiOk`: the RealtimeKit API responds. `inboxOk`: the BACKEND reaches the inbox with its own storage credentials (the typed inbox keys are not exercised). */
 export type RealtimeKitTestError = 'not-configured' | 'api-unreachable' | 'inbox-unreachable'
 export interface RealtimeKitTestResult { apiOk: boolean; inboxOk: boolean; error: RealtimeKitTestError | null }
-/** Online meetings switch in an institution's platform (GET/PUT /api/platform/tenants/{id}/meetings). */
-export interface MeetingsDto { tenantId: string; enabled: boolean }
+/** Meeting provider of the platform (`meetings.provider`) or of one institution. */
+export type MeetingProvider = 'REALTIMEKIT' | 'NEXORA'
+/**
+ * Online meetings state of an institution's platform (GET/PUT /api/platform/tenants/{id}/meetings). `provider` is what was assigned
+ * to the institution (null = the platform's default); `effectiveProvider` is the one new meetings really use. The PUT replaces the whole
+ * state: it must always carry both `enabled` and `provider`.
+ */
+export interface MeetingsDto { tenantId: string; enabled: boolean; provider: MeetingProvider | null; effectiveProvider: MeetingProvider }
+/** Nexora settings (GET/PUT /api/platform/settings/nexora). It never carries the key or the webhook secret; `baseUrl` is empty when the default applies. */
+export interface NexoraSettings { configured: boolean; apiKeySet: boolean; baseUrl: string; webhookUrl: string; connected: boolean; provider: MeetingProvider }
+/** Answer of «Probar conexión» and «Conectar» (POST …/nexora/test, …/nexora/connect): `error` is a fixed code (INVALID_KEY, TENANT_SUSPENDED…, `not-configured`) or null. */
+export interface NexoraTestResult { ok: boolean; error: string | null }
 export interface OriginsSyncResult { origins: string[]; max: number; changed: boolean; overflow: boolean }
 
 // ---- outgoing mail (backend: mail)

@@ -42,6 +42,12 @@ describe('PlatformShell', () => {
     expect(screen.getAllByRole('link', { name: 'Reuniones (RealtimeKit)' })[0]).toHaveAttribute('href', '/console/settings/realtimekit');
   });
 
+  it('nexoraMenuEntryPresent', async () => {
+    render(<PlatformShell me={me}><p>Contenido</p></PlatformShell>);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Servicios' })[0]!);
+    expect(screen.getAllByRole('link', { name: 'Reuniones (Nexora)' })[0]).toHaveAttribute('href', '/console/settings/nexora');
+  });
+
   it('has a collapsible Cobros group after Servicios with plans, subscriptions, payments and coupons', async () => {
     render(<PlatformShell me={me}><p>Contenido</p></PlatformShell>);
     const headers = screen.getAllByRole('button', { name: /^(Servicios|Cobros)$/ }).filter((b) => b.hasAttribute('aria-expanded'));

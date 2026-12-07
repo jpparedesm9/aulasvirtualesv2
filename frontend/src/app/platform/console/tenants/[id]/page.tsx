@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { Card } from '@/components/ui/card';
 import { KeyValue } from '@/components/ui/key-value';
-import type { MeetingsDto, PlatformHoldDto, RealtimeKitSettings, TenantInfo, TenantQuotaDto, VideoProviderDto } from '@/lib/api/types';
+import type { MeetingsDto, NexoraSettings, PlatformHoldDto, RealtimeKitSettings, TenantInfo, TenantQuotaDto, VideoProviderDto } from '@/lib/api/types';
 import { requireSession, serverApi } from '@/lib/auth/server';
 import { LOCALE_NAMES, isLocale } from '@/lib/i18n/locale';
 import { STATUS_TONE } from '../tenant-status';
@@ -22,7 +22,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
   if (!UUID.test(id)) notFound();
   const t = await getTranslations('platform');
   const tc = await getTranslations('common');
-  const { data: [tenant, quota, video, meetings, rtk, hold] } = await requireSession(`/console/tenants/${id}`, (access) => Promise.all([
+  const { data: [tenant, quota, video, meetings, rtk, nexora, hold] } = await requireSession(`/console/tenants/${id}`, (access) => Promise.all([
     serverApi<TenantInfo>(`/api/platform/tenants/${id}`, access),
     // La cuota es secundaria: si falla, la ficha sigue y la tarjeta muestra el aviso.
     serverApi<TenantQuotaDto>(`/api/platform/tenants/${id}/quota`, access).catch(() => null),
@@ -31,6 +31,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
     // Reuniones: si falla el estado la tarjeta lo dice; si falla la configuración de plataforma se trata como no configurada (solo se podrá apagar).
     serverApi<MeetingsDto>(`/api/platform/tenants/${id}/meetings`, access).catch(() => null),
     serverApi<RealtimeKitSettings>('/api/platform/settings/realtimekit', access).catch(() => null),
+    serverApi<NexoraSettings>('/api/platform/settings/nexora', access).catch(() => null),
     // La retención de mantenimiento también es secundaria: si falla, la tarjeta lo dice.
     serverApi<PlatformHoldDto>(`/api/platform/tenants/${id}/maintenance`, access).catch(() => null),
   ]));
@@ -51,7 +52,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
       </Card>
       <div className="mt-7"><TenantQuotaCard tenantId={tenant.id} initial={quota} /></div>
       <div className="mt-7"><TenantVideoCard tenantId={tenant.id} initial={video} /></div>
-      <div className="mt-7"><TenantMeetingsCard tenantId={tenant.id} configured={rtk?.configured ?? false} initial={meetings} /></div>
+      <div className="mt-7"><TenantMeetingsCard tenantId={tenant.id} configured={rtk?.configured ?? false} nexoraConfigured={nexora?.configured ?? false} initial={meetings} /></div>
       <div className="mt-7"><TenantMaintenanceCard tenantId={tenant.id} initial={hold} /></div>
     </>
   );

@@ -52,6 +52,7 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
         { href: '/console/settings/video-service', label: t('videoService'), icon: Film },
         { href: '/console/settings/ocr-test', label: t('ocrTest'), icon: ScanText },
         { href: '/console/settings/realtimekit', label: t('realtimekit'), icon: Video },
+        { href: '/console/settings/nexora', label: t('nexora'), icon: Video },
         { href: '/console/settings/material', label: t('materialQuotas'), icon: Gauge },
         { href: '/console/settings/mail', label: t('mail'), icon: Mail },
         { href: '/console/settings/sso', label: t('sso'), icon: KeyRound },
