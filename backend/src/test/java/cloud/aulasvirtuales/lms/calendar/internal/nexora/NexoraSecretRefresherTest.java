@@ -78,13 +78,15 @@ class NexoraSecretRefresherTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void storesTheFirstSecretWhenThereWasNone() {
+    void doesNotConnectNorStoreWhenNoSecretIsStored() {
+        // a key without a stored secret has not been connected by an administrator: "connect" with no URL registers nothing at Nexora
         settings.update(rootId, Map.of(SettingKeys.NEXORA_API_KEY, KEY));
         fake.setSecret("whsec-first-secret-0000000003");
 
         refresher.refresh();
 
-        assertThat(stored()).isEqualTo("whsec-first-secret-0000000003");
+        assertThat(fake.requests()).isEmpty();
+        assertThat(stored()).isNull();
     }
 
     @Test

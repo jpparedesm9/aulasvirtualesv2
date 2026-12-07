@@ -9,8 +9,10 @@ import org.springframework.stereotype.Component;
 
 /**
  * Class: NexoraSecretRefresher
- * Picks up the webhook secret when it was rotated at Nexora (from the ComputeHub console): "connect" is idempotent and always returns the
- * current secret, so calling it again is enough to learn the new one. It never registers a URL (that is the administrator's "Conectar").
+ * Picks up a webhook secret that was rotated at Nexora (from the ComputeHub console): "connect" is idempotent and always returns the
+ * current secret, so calling it again is enough to learn the new one. It only acts on an already-connected installation (a secret is
+ * stored): without one, "connect" with no URL registers nothing at Nexora, so storing its secret would show "connected" while no webhook
+ * is ever delivered. It never registers a URL (that is the administrator's "Conectar"), which is also the only way to the first secret.
  * The caller decides how often it runs. A failure only leaves a warning with the exception class: neither the key, the secret nor any
  * response body can reach the log.
  */
@@ -32,12 +34,12 @@ public class NexoraSecretRefresher {
     /**
      * Function: refresh
      * Asks Nexora for the current webhook secret and stores it if it differs from the saved one. Does nothing without a key (or with an
-     * unacceptable base URL). Never throws.
+     * unacceptable base URL) or without a stored secret (not connected yet). Never throws.
      */
     public void refresh() {
         try {
             NexoraConfig c = config.current();
-            if (!c.isConfigured()) return;
+            if (!c.isConfigured() || c.webhookSecret().isEmpty()) return;
             String secret = client.connect(c, null).secret();
             if (secret.equals(c.webhookSecret())) return;
             settings.updateBySystem(Map.of(SettingKeys.NEXORA_WEBHOOK_SECRET, secret));

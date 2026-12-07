@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.calendar.internal.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraSecretRefresher;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
@@ -40,6 +41,7 @@ class PlatformNexoraSettingsTest extends AbstractIntegrationTest {
     @Autowired PlatformSettings settings;
     @Autowired DataSource dataSource;
     @Autowired TestFixtures fixtures;
+    @Autowired NexoraSecretRefresher refresher;
 
     final FakeNexora fake = FakeNexora.get();
     String root;
@@ -144,6 +146,21 @@ class PlatformNexoraSettingsTest extends AbstractIntegrationTest {
 
         assertThat(send("PUT", BASE, "{\"apiKey\":\"" + KEY + "\"}")).hasStatusOk().bodyJson().extractingPath("$.connected").isEqualTo(true);
         assertThat(send("PUT", BASE, "{\"apiKey\":\"" + OTHER_KEY + "\"}")).hasStatusOk().bodyJson().extractingPath("$.connected").isEqualTo(false);
+        assertThat(stored(SettingKeys.NEXORA_WEBHOOK_SECRET)).isNull();
+    }
+
+    @Test
+    void theRefreshAfterAKeyChangeDoesNotMakeItConnected() {
+        saveKey();
+        assertThat(send("POST", BASE + "/connect", "")).hasStatusOk();
+        assertThat(send("PUT", BASE, "{\"apiKey\":\"" + OTHER_KEY + "\"}")).hasStatusOk().bodyJson().extractingPath("$.connected").isEqualTo(false);
+        fake.reset();
+
+        refresher.refresh();
+
+        // the URL was never registered for the new key's tenant: only "Conectar" can make it connected
+        assertThat(fake.requests()).isEmpty();
+        assertThat(get()).bodyJson().extractingPath("$.connected").isEqualTo(false);
         assertThat(stored(SettingKeys.NEXORA_WEBHOOK_SECRET)).isNull();
     }
 
