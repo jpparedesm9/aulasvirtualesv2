@@ -4992,4 +4992,10 @@ Pasos únicos del primer corte, **después** de que el humo (paso 5 de esta list
 
 ### 59.11 Pendiente
 
-La **tarea 11 del plan** (desplegar la fase 1 con R2 por la API S3, ejecutar el contrato contra un bucket de prueba de OVH y hacer el corte de la fase 2) es **manual y está pendiente de la orden del usuario**. Nada de §59 se ha ejecutado en un entorno real: ni el contrato contra OVH, ni el despliegue de los Workers sin binding, ni el cambio del dominio `s3.`.
+La **tarea 11 del plan** se ejecutó el 2026-12-08: fase 1 desplegada como `v2.23.0`, contrato en verde contra un bucket de prueba de OVH y corte de la fase 2 hecho (producción usa el bucket `aulasvirtuales` de OVH BHS). Quedan dos remates de 59.10: vaciar la bandeja de RealtimeKit (paso 8) y borrar la regla WAF de `prv/` (paso 9).
+
+**Lo que enseñó el corte real (2026-12-08):**
+
+- **Saber de qué almacén lee un Worker.** Con claves idénticas en los dos almacenes, un `200` no dice nada. Sube una marca **solo al almacén nuevo** y pídela por el Worker: `rclone copyto marca.txt ovhnuevo:<bucket>/t/<tenant>/pub/2026/<uuid>` y `curl https://s3.aulasvirtuales.cloud/t/<tenant>/pub/2026/<uuid>`; `404` es que `STORAGE_S3` sigue apuntando al viejo, `200` con el contenido de la marca es que ya lee del nuevo. Para el de SCORM, la marca va dentro de un paquete (`t/<tenant>/scorm/<paquete>/_probe-<id>.txt`) y se pide con el token de una vista previa abierta (`/p/<token>/_probe-<id>.txt`). Borra las marcas después.
+- **Entre «Guardar» en el portal y `STORAGE_S3` en los Workers** lo que se sube nuevo va al almacén nuevo y los Workers lo buscan en el viejo: no se ve. Haz los dos pasos seguidos.
+- **CORS en OVH:** «Preparar bucket (CORS)» necesita `s3:PutBucketCORS` en el `Allow` de la política del usuario **y que no esté en ningún `Deny`**; la política importada en la consola sustituye a la anterior y tarda cerca de un minuto en aplicarse. OVH acepta el origen comodín (`https://*.dominio`): el resultado es `specific`. El botón reemplaza cualquier CORS que el bucket ya tuviera.

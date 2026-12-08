@@ -236,9 +236,10 @@ OVH Standard en BHS vive en un solo centro de datos, y hoy los objetos no tienen
 |---|---|
 | 1. Escritura condicional (`If-None-Match: *`) | Soportada: el sondeo da `conditional-put OK` y el segundo PUT prefirmado se rechaza. |
 | 2. `CopyObject` dentro del bucket | Soportado (`copy OK`). |
-| 3. `PutBucketCors` con origen comodín | El paso `cors` del sondeo pasa en OVH una vez que la política del usuario lo permite (repetido el 2026-12-08 tras corregirla). La primera vez dio `403 AccessDenied`: la política tenía un `Deny` explícito de `s3:PutBucketCORS`. Falta ver en el corte si «Preparar bucket (CORS)» queda en `specific` o cae a `wildcard`. |
+| 3. `PutBucketCors` con origen comodín | El paso `cors` del sondeo pasa en OVH una vez que la política del usuario lo permite (repetido el 2026-12-08 tras corregirla). La primera vez dio `403 AccessDenied`: la política tenía un `Deny` explícito de `s3:PutBucketCORS`. En el corte, «Preparar bucket (CORS)» quedó en `specific`: OVH acepta `https://*.aulasvirtuales.cloud` como origen. |
 | 4. `GetBucketPolicy` / `PutBucketPolicy` | Sin verificar: ni el contrato ni el sondeo lo llaman. |
 | 5. `Range` → `206`, `HEAD` con `Content-Type`, `response-content-disposition` en GET prefirmado | Los tres correctos, en el backend y en los dos Workers (rango y `HEAD` leídos con `aws4fetch`). |
 
 Otros datos: multiparte de longitud desconocida correcto (2,5 s); claves con espacios, `+` y Unicode correctas; el sondeo completo tardó 7,5 s. `ListBuckets` da `403` con una política limitada a buckets concretos, y no hace falta: la aplicación nunca lista buckets.
 
+Corte hecho el 2026-12-08: 76 objetos (77 MiB) copiados de R2 con `rclone copy`, iguales en tamaño y suma; los dos Workers comprobados leyendo de OVH con una marca subida solo allí.
