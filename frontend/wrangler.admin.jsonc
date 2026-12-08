@@ -1,23 +1,23 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // Mismo bundle OpenNext que el Worker público (`pnpm cf:build`), desplegado con APP_MODE=admin.
+  // Same OpenNext bundle as the public Worker (`pnpm cf:build`), deployed with APP_MODE=admin.
   "name": "aulasvirtuales-admin",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  // Una URL *.workers.dev saltaría Cloudflare Access: solo el dominio personalizado.
+  // A *.workers.dev URL would bypass Cloudflare Access: only the custom domain.
   "workers_dev": false,
   "preview_urls": false,
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
-  // Placement hint (ADR-0083): Smart Placement no se movió de MIA en 24 h con tráfico de un solo origen; el backend es de una sola sede, así que se le indica el host. Cloudflare ejecuta el Worker cerca de él. Observability: duración y subpeticiones por ruta.
+  // Placement hint (ADR-0083): Smart Placement did not move away from MIA in 24 h with single-origin traffic; the backend lives in a single site, so its host is given. Cloudflare runs the Worker close to it. Observability: duration and subrequests per route.
   "placement": { "hostname": "api.aulasvirtuales.cloud" },
   "observability": { "enabled": true },
   // STORAGE_ORIGINS lists every S3 origin the browser may reach: the R2 endpoint is kept on purpose so switching the store back needs no release; the OVH BHS endpoint is the target store. s3. and media. are the Workers' public and video hosts.
   "vars": { "APP_MODE": "admin", "APP_BASE_DOMAIN": "aulasvirtuales.cloud", "CLIENT_IP_HEADER": "cf-connecting-ip", "COOKIE_SECURE": "true", "STORAGE_ORIGINS": "https://9f2195939eccc3a8be1a44f6f3427f83.r2.cloudflarestorage.com https://s3.bhs.io.cloud.ovh.net https://s3.aulasvirtuales.cloud https://media.aulasvirtuales.cloud", "MEDIA_CDN_ORIGINS": "", "VIDEO_SERVICE_ORIGINS": "https://video.kiwikoders.com", "VIDEO_UPLOAD_ORIGINS": "https://s3.bhs.io.cloud.ovh.net" },
-  // Dominio personalizado: Cloudflare crea el registro DNS y el certificado. No usa rutas wildcard.
+  // Custom domain: Cloudflare creates the DNS record and the certificate. It uses no wildcard routes.
   "routes": [
     { "pattern": "admin.aulasvirtuales.cloud", "custom_domain": true },
-    // La ruta comodín del Worker público (*.aulasvirtuales.cloud/*) gana a un dominio personalizado: esta ruta, más específica, evita que el público sirva admin.
+    // The public Worker's wildcard route (*.aulasvirtuales.cloud/*) beats a custom domain: this more specific route keeps the public Worker from serving admin.
     { "pattern": "admin.aulasvirtuales.cloud/*", "zone_name": "aulasvirtuales.cloud" }
   ]
 }

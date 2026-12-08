@@ -1,21 +1,21 @@
-# Atajos de desarrollo. Cada receta es un comando de `docker compose`/`pnpm`/`mvnw` que se puede copiar y ejecutar sin `make`.
-# Puertos (si los tuyos están ocupados): POSTGRES_PORT, BACKEND_PORT, FRONTEND_PORT (p. ej. `POSTGRES_PORT=55432 make up`).
+# Development shortcuts. Each recipe is a `docker compose`/`pnpm`/`mvnw` command that can be copied and run without `make`.
+# Ports (if yours are taken): POSTGRES_PORT, BACKEND_PORT, FRONTEND_PORT (for example `POSTGRES_PORT=55432 make up`).
 .DEFAULT_GOAL := help
 
 COMPOSE  := docker compose -f infra/compose.dev.yml
 SEED     := FRONTEND_URL=http://demo.localhost:$${FRONTEND_PORT:-3000} infra/dev/seed.sh http://localhost:$${BACKEND_PORT:-8080}
 CACHE    := aulasvirtuales-cache
-# Pide confirmación salvo YES=1: $(call CONFIRM,mensaje)
+# Asks for confirmation unless YES=1: $(call CONFIRM,message)
 CONFIRM   = @[ "$(YES)" = 1 ] || { printf '%s [s/N] ' "$(1)"; read r; case "$$r" in s|S|si|SI) ;; *) echo Cancelado; exit 1;; esac; }
-# Node 24 (.nvmrc): usa el actual si ya lo es y, si no, `nvm use 24` (nvm.sh en $NVM_DIR o ~/.nvm).
+# Node 24 (.nvmrc): uses the current one if it already is and, if not, `nvm use 24` (nvm.sh in $NVM_DIR or ~/.nvm).
 NODE24    = { [ "$$(node -v 2>/dev/null | cut -d. -f1)" = v24 ] || { . "$${NVM_DIR:-$$HOME/.nvm}/nvm.sh" >/dev/null 2>&1 && nvm use 24 >/dev/null 2>&1; } || { echo 'Hace falta Node 24: instala nvm y ejecuta `nvm install 24`.' >&2; exit 1; }; }
-# Argumentos extra para acotar las pruebas (test y test-docker), p. ej. BACKEND_ARGS=-Dtest=S3ClientsTest FRONTEND_ARGS=src/lib/site
+# Extra arguments to narrow the tests (test and test-docker), for example BACKEND_ARGS=-Dtest=S3ClientsTest FRONTEND_ARGS=src/lib/site
 BACKEND_ARGS  ?=
 FRONTEND_ARGS ?=
-# Imagen del backend en el registro (sin etiqueta): REGISTRY_IMAGE=ghcr.io/cuenta/nombre, si no IMAGE_REGISTRY_REPO
-# del entorno (la misma variable que lee release.sh) y, si tampoco, la de este proyecto.
+# Backend image in the registry (without tag): REGISTRY_IMAGE=ghcr.io/account/name, otherwise IMAGE_REGISTRY_REPO
+# from the environment (the same variable release.sh reads) and, failing that, this project's.
 REGISTRY_IMAGE ?= $(or $(IMAGE_REGISTRY_REPO),ghcr.io/jpparedesm9/aulasvirtualesv2-backend)
-# WORKERS=media, WORKERS=scorm o WORKERS="media scorm" añaden los Workers del borde (cada uno desde su carpeta hermana).
+# WORKERS=media, WORKERS=scorm or WORKERS="media scorm" add the edge Workers (each one from its sibling folder).
 ifneq ($(filter media,$(WORKERS)),)
 MEDIA_DEPLOY = && cd ../media-worker && pnpm install --frozen-lockfile && pnpm run deploy
 endif

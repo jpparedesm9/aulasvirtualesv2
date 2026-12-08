@@ -9,7 +9,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.context.annotation.Configuration;
 
-/** Carga el application.yml principal y fija que cada bloque cuelga de su prefijo (una sangría errónea no da error de arranque). */
+/** Loads the main application.yml and pins that each block hangs from its own prefix (a wrong indentation gives no startup error). */
 class ApplicationYmlBindingTest {
 
     @Configuration
