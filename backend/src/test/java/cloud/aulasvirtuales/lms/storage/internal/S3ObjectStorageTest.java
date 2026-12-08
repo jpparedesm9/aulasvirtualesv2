@@ -47,15 +47,45 @@ class S3ObjectStorageTest {
         when(config.current()).thenReturn(new StorageProperties("http://x", "us-east-1", "b", "k", "", true, "https://cdn.example.com", 1L, true));
         S3Clients clients = mock(S3Clients.class);
 
-        assertThat(new S3ObjectStorage(clients, config).publicUrl("k")).isEqualTo("https://cdn.example.com/k");
+        assertThat(new S3ObjectStorage(clients, config, "http://localhost:8080/api/public/files").publicUrl("k")).isEqualTo("https://cdn.example.com/k");
         verifyNoInteractions(clients);
+    }
+
+    @Test
+    void publicUrlFallsBackToTheBackendRouteWithoutAPublicBaseUrl() {
+        StorageConfigProvider config = mock(StorageConfigProvider.class);
+        when(config.current()).thenReturn(new StorageProperties("https://s3.example", "us-east-1", "b", "k", "", true, "", 1L, true));
+        S3Clients clients = mock(S3Clients.class);
+
+        assertThat(new S3ObjectStorage(clients, config, "http://localhost:8080/api/public/files").publicUrl("t/a/pub/2026/b"))
+                .isEqualTo("http://localhost:8080/api/public/files/t/a/pub/2026/b");
+        verifyNoInteractions(clients);
+    }
+
+    @Test
+    void publicUrlFallbackIgnoresATrailingSlashAndABlankPublicBaseUrl() {
+        StorageConfigProvider config = mock(StorageConfigProvider.class);
+        when(config.current()).thenReturn(new StorageProperties("https://s3.example", "us-east-1", "b", "k", "", true, "   ", 1L, true));
+
+        assertThat(new S3ObjectStorage(mock(S3Clients.class), config, "http://localhost:8080/api/public/files/").publicUrl("t/a/pub/2026/b"))
+                .isEqualTo("http://localhost:8080/api/public/files/t/a/pub/2026/b");
+    }
+
+    @Test
+    void aConfiguredPublicBaseUrlStillWins() {
+        StorageConfigProvider config = mock(StorageConfigProvider.class);
+        when(config.current()).thenReturn(new StorageProperties("https://s3.example", "us-east-1", "b", "k", "", true,
+                "https://s3.aulasvirtuales.cloud", 1L, true));
+
+        assertThat(new S3ObjectStorage(mock(S3Clients.class), config, "http://localhost:8080/api/public/files").publicUrl("t/a/pub/2026/b"))
+                .isEqualTo("https://s3.aulasvirtuales.cloud/t/a/pub/2026/b");
     }
 
     @Test
     void presignedDownloadCarriesTheContentDisposition() {
         StorageConfigProvider config = mock(StorageConfigProvider.class);
         when(config.current()).thenReturn(new StorageProperties("https://s3.example.invalid", "us-east-1", "b", "k", "secret-12345", true, "", 1L, true));
-        S3ObjectStorage storage = new S3ObjectStorage(new S3Clients(config), config);
+        S3ObjectStorage storage = new S3ObjectStorage(new S3Clients(config), config, "http://localhost:8080/api/public/files");
 
         String url = storage.presignGet("t/x/prv/2026/a", Duration.ofMinutes(5), "attachment; filename=\"a.svg\"");
 
@@ -70,7 +100,7 @@ class S3ObjectStorageTest {
         StorageProperties props = new StorageProperties("http://x", "us-east-1", "main", "k", "s", true, "", 1L, false);
         S3Clients clients = mock(S3Clients.class);
         when(clients.requireConfigured()).thenReturn(new S3Clients.Holder(props, s3, null));
-        return new S3ObjectStorage(clients, mock(StorageConfigProvider.class));
+        return new S3ObjectStorage(clients, mock(StorageConfigProvider.class), "http://localhost:8080/api/public/files");
     }
 
     private static S3Exception s3Error(int status, String code) {
@@ -128,7 +158,7 @@ class S3ObjectStorageTest {
         assertThatThrownBy(() -> storage.headObject("inbox", "k")).isInstanceOf(S3Exception.class);
     }
 
-    /** Un objeto que ya no está es «no existe» (el llamante lo convierte en 404); cualquier otro error del almacén se ve tal cual. */
+    /** An object that is gone is "does not exist" (the caller turns it into a 404); any other store error shows as it is. */
     @Test
     void readOfAMissingKeyIsMissingObjectButOtherErrorsThrowAsIs() {
         S3ObjectStorage storage = withMockedS3();
@@ -169,7 +199,7 @@ class S3ObjectStorageTest {
         assertThat(storage.listKeys("t/x/scorm/none/")).isEmpty();
     }
 
-    /** Un prefijo vacío listaría (y quien borra lo listado borraría) el bucket entero: solo se acepta una carpeta ({@code …/}). */
+    /** An empty prefix would list (and whoever deletes what is listed would delete) the whole bucket: only a folder ({@code …/}) is accepted. */
     @Test
     void listKeysRefusesABlankOrNonFolderPrefix() {
         S3ObjectStorage storage = withMockedS3();
@@ -202,7 +232,7 @@ class S3ObjectStorageTest {
         verify(s3, never()).deleteObjects(any(DeleteObjectsRequest.class));
     }
 
-    /** {@code DeleteObjects} responde 200 aunque falle alguna clave: ese fallo se propaga, no se traga. */
+    /** {@code DeleteObjects} answers 200 even if some key fails: that failure propagates, it is not swallowed. */
     @Test
     void deleteAllPropagatesAPerKeyErrorAndAStoreFailure() {
         S3ObjectStorage storage = withMockedS3();

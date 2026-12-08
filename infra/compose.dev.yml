@@ -1,11 +1,11 @@
-# Desarrollo local.
-#   Modo híbrido (solo Postgres; backend y frontend corren en tu máquina):
+# Local development.
+#   Hybrid mode (Postgres only; backend and frontend run on your machine):
 #     docker compose -f infra/compose.dev.yml up -d
-#   Plataforma completa, sin JDK ni Node (http://localhost:3000):
+#   Full platform, without JDK or Node (http://localhost:3000):
 #     docker compose -f infra/compose.dev.yml --profile full up -d --build
-# Puertos configurables si los tuyos están ocupados: POSTGRES_PORT, BACKEND_PORT, FRONTEND_PORT.
-# Nombre fijo del proyecto: `make` y `docker compose -f infra/compose.dev.yml ...` comparten contenedores y volúmenes
-# (sin él, Compose lo deriva del directorio `infra/` y chocaría con otros proyectos cuyo compose también esté en un `infra/`).
+# Configurable ports if yours are taken: POSTGRES_PORT, BACKEND_PORT, FRONTEND_PORT.
+# Fixed project name: `make` and `docker compose -f infra/compose.dev.yml ...` share containers and volumes
+# (without it, Compose derives it from the `infra/` directory and would clash with other projects whose compose also lives in `infra/`).
 name: aulasvirtuales-dev
 services:
   postgres:
@@ -15,7 +15,7 @@ services:
       POSTGRES_USER: aulas
       POSTGRES_PASSWORD: aulas
     ports: ["${POSTGRES_PORT:-5432}:5432"]
-    # El init script sólo corre al crear el volumen por primera vez (docker compose down -v para repetirlo).
+    # The init script only runs when the volume is first created (docker compose down -v to run it again).
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
@@ -29,7 +29,7 @@ services:
     build: ../backend
     environment:
       SPRING_PROFILES_ACTIVE: dev
-      # La app corre con el rol sin privilegios (RLS); Flyway migra con el dueño `aulas`.
+      # The app runs with the unprivileged role (RLS); Flyway migrates with the owner `aulas`.
       DB_URL: jdbc:postgresql://postgres:5432/aulas
       DB_USER: aulas_app
       DB_PASSWORD: aulas_app
@@ -37,11 +37,12 @@ services:
       DB_MIGRATION_USER: aulas
       DB_MIGRATION_PASSWORD: aulas
       PROXY_TOKEN: dev-proxy-token
-      # INERTE con el perfil `dev`: application-dev.yml fija `platform-hosts: localhost,127.0.0.1` y manda sobre esta variable.
-      # (El frontend llama al backend como `backend:8080` dentro de la red de compose con el proxy token, no como host de plataforma.)
+      # INERT with the `dev` profile: application-dev.yml sets `platform-hosts: localhost,127.0.0.1`, which wins over this variable.
+      # (The frontend calls the backend as `backend:8080` inside the compose network with the proxy token, not as a platform host.)
       APP_PLATFORM_HOSTS: localhost,127.0.0.1,backend
-      # Sin AUTH_JWT_PRIVATE_KEY_PEM el backend genera una clave efímera (las sesiones no sobreviven a un reinicio).
-      # Sin S3_* las subidas responden STORAGE_NOT_CONFIGURED (decisión: no hay almacenamiento en desarrollo).
+      # Without AUTH_JWT_PRIVATE_KEY_PEM the backend generates an ephemeral key (sessions do not survive a restart).
+      # Without S3_* uploads answer STORAGE_NOT_CONFIGURED. With a development bucket of an S3 provider, public files (logos,
+      # covers) come from this backend at /api/public/files and SCORM from /api/dev/scorm: no Worker needed.
     ports: ["${BACKEND_PORT:-8080}:8080"]
     depends_on:
       postgres:
@@ -62,9 +63,9 @@ services:
       APP_BASE_DOMAIN: localhost
       CLIENT_IP_HEADER: x-forwarded-for
       COOKIE_SECURE: "false"
-      STORAGE_ORIGINS: ${STORAGE_ORIGINS:-}
+      STORAGE_ORIGINS: ${STORAGE_ORIGINS:-http://localhost:8080}
     ports: ["${FRONTEND_PORT:-3000}:3000"]
-    # La imagen ya trae su HEALTHCHECK (/api/health).
+    # The image already ships its HEALTHCHECK (/api/health).
     depends_on:
       backend:
         condition: service_healthy

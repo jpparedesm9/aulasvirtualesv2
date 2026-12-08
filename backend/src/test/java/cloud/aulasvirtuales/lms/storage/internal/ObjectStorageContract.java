@@ -60,7 +60,7 @@ abstract class ObjectStorageContract {
         StorageProperties props = props();
         StorageConfigProvider config = mock(StorageConfigProvider.class);
         when(config.current()).thenReturn(props);
-        storage = new S3ObjectStorage(new S3Clients(config), config);
+        storage = new S3ObjectStorage(new S3Clients(config), config, "http://localhost:8080/api/public/files");
         prefix = "_contract/" + UUID.randomUUID() + "/";
     }
 

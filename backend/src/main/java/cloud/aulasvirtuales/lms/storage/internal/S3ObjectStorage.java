@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.core.sync.ResponseTransformer;
@@ -41,16 +42,28 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 @Component
 public class S3ObjectStorage implements ObjectStorage {
 
-    /** Hasta este tamaño un PUT único; por encima (o sin longitud conocida) multiparte con partes de {@link #PART_BYTES}. */
+    /** Up to this size a single PUT; above it (or with an unknown length) multipart with parts of {@link #PART_BYTES}. */
     static final long SINGLE_PUT_MAX_BYTES = 64L * 1024 * 1024;
     static final int PART_BYTES = 16 * 1024 * 1024;
 
     private final S3Clients clients;
     private final StorageConfigProvider config;
+    private final String publicFilesBaseUrl;
 
-    public S3ObjectStorage(S3Clients clients, StorageConfigProvider config) {
+    /**
+     * Function: S3ObjectStorage
+     *
+     * Parameters:
+     *    clients - the S3 clients, built from the effective configuration.
+     *    config - the effective storage configuration (portal over environment).
+     *    publicFilesBaseUrl - the backend's public files route ({@code app.storage.public-files-base-url}), used by {@link #publicUrl}
+     *                         when the portal has no public URL.
+     */
+    public S3ObjectStorage(S3Clients clients, StorageConfigProvider config,
+                           @Value("${app.storage.public-files-base-url}") String publicFilesBaseUrl) {
         this.clients = clients;
         this.config = config;
+        this.publicFilesBaseUrl = publicFilesBaseUrl;
     }
 
     @Override
@@ -105,7 +118,7 @@ public class S3ObjectStorage implements ObjectStorage {
 
     @Override
     public List<String> listKeys(String prefix) {
-        // un prefijo vacío listaría el bucket entero (y quien borra lo listado lo borraría): solo una carpeta «…/»
+        // an empty prefix would list the whole bucket (and whoever deletes what is listed would delete it): only a folder «…/»
         if (prefix == null || prefix.isBlank() || prefix.equals("/") || !prefix.endsWith("/")) {
             throw new IllegalArgumentException("listKeys needs a non-empty folder prefix ending in /");
         }
@@ -158,7 +171,7 @@ public class S3ObjectStorage implements ObjectStorage {
         try {
             return getObject(h.props().bucket(), key);
         } catch (S3Exception e) {
-            // solo «no existe» es ausencia; un 403 u otro error (credenciales, almacén caído) debe verse como tal
+            // only "does not exist" is absence; a 403 or any other error (credentials, store down) must show as such
             if (e.statusCode() == 404 || isCode(e, "NoSuchKey") || isCode(e, "NotFound")) throw new MissingObjectException(key, e);
             throw e;
         }
@@ -171,7 +184,7 @@ public class S3ObjectStorage implements ObjectStorage {
             HeadObjectResponse r = h.s3().headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
             return Optional.of(new ObjectMeta(r.contentLength(), r.contentType(), r.eTag()));
         } catch (S3Exception e) {
-            // Solo «no existe» es ausencia; un 403 u otro error (credenciales, bucket equivocado) debe verse, no pasar por «origen ausente».
+            // Only "does not exist" is absence; a 403 or any other error (credentials, wrong bucket) must show, not pass for "missing source".
             if (e.statusCode() == 404 || isCode(e, "NoSuchKey") || isCode(e, "NotFound")) return Optional.empty();
             throw e;
         }
@@ -194,7 +207,7 @@ public class S3ObjectStorage implements ObjectStorage {
         }
     }
 
-    /** Los S3-compatibles que no copian entre buckets responden NotImplemented/InvalidRequest (501); cualquier otro error, incluido un 400 distinto, se propaga. */
+    /** S3-compatible stores that do not copy between buckets answer NotImplemented/InvalidRequest (501); any other error, a different 400 included, propagates. */
     static boolean copyUnsupported(S3Exception e) {
         return e.statusCode() == 501 || isCode(e, "NotImplemented") || isCode(e, "InvalidRequest");
     }
@@ -217,7 +230,7 @@ public class S3ObjectStorage implements ObjectStorage {
                 return;
             }
             byte[] first = in.readNBytes(PART_BYTES);
-            if (first.length < PART_BYTES) {   // longitud desconocida pero cabe en una parte
+            if (first.length < PART_BYTES) {   // unknown length, but it fits in one part
                 s3.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType).build(), RequestBody.fromBytes(first));
                 return;
             }
@@ -269,11 +282,8 @@ public class S3ObjectStorage implements ObjectStorage {
     public String publicUrl(String key) {
         StorageProperties props = config.current();
         String base = props.publicBaseUrl();
-        if (base == null || base.isBlank()) {
-            base = props.endpoint() == null || props.endpoint().isBlank()
-                    ? "https://" + props.bucket() + ".s3." + props.region() + ".amazonaws.com"
-                    : props.endpoint() + "/" + props.bucket();
-        }
+        // Without a public URL (no public Worker) the backend serves the file; the bucket's own address never works, it is private.
+        if (base == null || base.isBlank()) base = publicFilesBaseUrl;
         return base.endsWith("/") ? base + key : base + "/" + key;
     }
 
@@ -290,7 +300,7 @@ public class S3ObjectStorage implements ObjectStorage {
                     s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
                     return true;
                 } catch (RuntimeException e) {
-                    // una clave R2 limitada a objetos puede no poder hacer HeadBucket pero sí listar/leer: se prueba con un listado de 1
+                    // a key limited to objects may not be allowed HeadBucket but may list/read: try a listing of 1
                     try {
                         s3.listObjectsV2(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder().bucket(bucket).maxKeys(1).build());
                         return true;

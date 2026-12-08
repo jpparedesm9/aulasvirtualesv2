@@ -333,6 +333,9 @@ app:
     secret-key: ${S3_SECRET_KEY:}
     path-style: ${S3_PATH_STYLE:true}
     public-base-url: ${S3_PUBLIC_BASE_URL:}
+    # Base of the backend's public files route (GET /api/public/files/<key>). Only used when the portal has no «URL pública» (no
+    # public Worker): logos and covers are then served by the backend itself.
+    public-files-base-url: ${PUBLIC_FILES_BASE_URL:${PUBLIC_API_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}/api/public/files}
     max-upload-bytes: 10485760
     # S3 video delivery through the edge (Worker aulasvirtuales-media, docs/deploy.md §22). Without base-url and signing-key, presigned R2 GET.
     # ttl: lifetime of the playback URL of an S3 video (of the edge token and of the presigned GET alike).

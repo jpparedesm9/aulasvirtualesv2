@@ -1,7 +1,7 @@
 app:
   proxy:
     token: ${PROXY_TOKEN:dev-proxy-token}
-  # Límites holgados solo en dev: la suite E2E (frontend/e2e) registra y entra muchas veces desde la misma IP.
+  # Loose limits in dev only: the E2E suite (frontend/e2e) registers and signs in many times from the same IP.
   rate-limit:
     login-per-minute: 200
     registrations-per-minute: 50
@@ -10,14 +10,17 @@ app:
     platform-hosts: localhost,127.0.0.1
   auth:
     issuer: http://localhost:8080
-  # SCORM en local: el backend sirve el contenido en /api/dev/scorm (solo perfil dev) con una clave fija de desarrollo.
+  # Local SCORM: the backend serves the content at /api/dev/scorm (dev profile only) with a fixed development key.
   scorm:
     content-base-url: ${SCORM_CONTENT_BASE_URL:http://localhost:8080/api/dev/scorm}
     signing-key: ${SCORM_SIGNING_KEY:dev-scorm-signing-key-0123456789abcdef}
-    # El BFF reenvía el host sin puerto: el origen firmado del aula local (<slug>.localhost) lleva el del frontend de desarrollo.
+    # The BFF forwards the host without its port: the signed origin of the local classroom (<slug>.localhost) carries the dev frontend's.
     aula-port: ${SCORM_AULA_PORT:3000}
-  # Almacenamiento: sin valores aquí. Manda application.yml (S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_PUBLIC_BASE_URL);
-  # vacío = «sin almacenamiento configurado» (STORAGE_NOT_CONFIGURED). Para subir archivos, apunta a un bucket S3/R2 externo de desarrollo.
+  # Storage: the S3 values come from application.yml (S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_PUBLIC_BASE_URL); empty
+  # means "no storage configured" (STORAGE_NOT_CONFIGURED). To upload files, point it at an external development bucket of an S3
+  # provider. Without S3_PUBLIC_BASE_URL the public files (logos, covers) come from this backend (/api/public/files): no Worker needed.
+  storage:
+    public-files-base-url: ${PUBLIC_FILES_BASE_URL:http://localhost:8080/api/public/files}
 logging:
   level:
     cloud.aulasvirtuales: DEBUG
