@@ -13,6 +13,7 @@ import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.i18n.Messages;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.storage.ExtraCorsOrigins;
 import cloud.aulasvirtuales.lms.storage.Storage;
@@ -48,6 +49,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.PutBucketCorsRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /**
@@ -70,6 +72,7 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
     @Autowired ExtraCorsOrigins extraOrigins;
     @Autowired Storage storage;
+    @Autowired Messages messages;
     @MockitoBean StorageProbe probe;
 
     String root;
@@ -430,6 +433,33 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
                 .startsWith("https://aulasvirtuales.cloud", "https://*.aulasvirtuales.cloud").contains("https://" + custom)
                 .doesNotContain("https://" + pending);
         assertThat(settings.recentAudit(10)).anyMatch(a -> "storage.prepare_bucket".equals(a.action()) && "cors=specific".equals(a.detail()));
+    }
+
+    /**
+     * A refusal from the provider reaches the operator with its HTTP status. The generic validation text hid a 403 from a key
+     * whose policy did not allow configuring the bucket's CORS (seen against OVH on 2026-12-08).
+     */
+    @Test
+    void prepareFailureTellsTheProviderStatus() {
+        S3Client s3 = mock(S3Client.class);
+        when(s3.putBucketCors(any(PutBucketCorsRequest.class)))
+                .thenThrow(S3Exception.builder().statusCode(403).message("Access Denied.").build());
+        StorageProperties props = new StorageProperties("https://s3.example", "bhs", "aulas-test", "AK", "SK", true, "", 1024, true);
+        StorageConfigProvider cfg = mock(StorageConfigProvider.class);
+        when(cfg.current()).thenReturn(props);
+        S3Clients clients = mock(S3Clients.class);
+        when(clients.requireConfigured()).thenReturn(new S3Clients.Holder(props, s3, mock(S3Presigner.class)));
+        PlatformStorageController controller = new PlatformStorageController(settings, cfg, probe,
+                new StorageService(cfg, clients, new BucketCorsPreparer(), HOST), extraOrigins);
+        asRoot();
+        try {
+            DomainException e = catchThrowableOfType(DomainException.class, controller::prepare);
+            assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION);
+            assertThat(messages.get(e.messageKey(), e.args())).contains("CORS").contains("http=403");
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+        assertThat(settings.recentAudit(10)).anyMatch(a -> "storage.prepare_bucket".equals(a.action()) && "failed http=403".equals(a.detail()));
     }
 
     @Test

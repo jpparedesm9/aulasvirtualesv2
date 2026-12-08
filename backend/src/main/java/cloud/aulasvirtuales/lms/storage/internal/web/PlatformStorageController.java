@@ -129,7 +129,8 @@ public class PlatformStorageController {
         } catch (SdkException e) {
             String reason = e instanceof S3Exception s3 ? "http=" + s3.statusCode() : e.getClass().getSimpleName();
             settings.recordAudit(actor(), "storage.prepare_bucket", null, "failed " + reason);
-            throw new DomainException(ErrorCode.VALIDATION, "No se pudo configurar CORS en el proveedor (" + reason + ")");
+            // The reason travels as the message argument: without a key of its own the generic validation text dropped it.
+            throw new DomainException(ErrorCode.VALIDATION, reason).withMessageKey("error.storage.cors-failed");
         }
     }
 
