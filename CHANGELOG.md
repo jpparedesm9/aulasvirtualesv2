@@ -5,6 +5,15 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+## v2.23.0 (2026-12-08)
+
+- almacenamiento: **independiente del proveedor** (ADR-0150; sin migración; las claves `storage.r2.*` de `platform_setting` no cambian de nombre). Sirve el servicio S3 de cualquier proveedor (hoy R2; destino OVHcloud, región BHS). Esta versión es la **fase 1**: sigue en R2, leído por su API S3. Runbook: `docs/deploy.md` §59.
+- workers: `media-worker` y `scorm-worker` leen el bucket por la API S3 con el secreto `STORAGE_S3` (JSON de seis campos, clave de solo lectura) en vez del binding de R2; sin un secreto válido responden `503` con `no-store`. **Hay que poner el secreto en los dos Workers antes de desplegar** (§59.5). Lo público (`t/<uuid>/pub/...`) sale por `media-worker` en `s3.aulasvirtuales.cloud`: hay que quitar ese dominio del bucket R2, su registro DNS y la ruta sin Worker (§59.9 paso 3).
+- backend: «Guardar» en `/console/settings/storage` exige que pase el sondeo de capacidades del almacén (cinco pasos obligatorios y tres opcionales; si falla, `422` con el paso); guardar con el endpoint vacío limpia la conexión sin sondear. Un almacén sin endpoint cuenta como no configurado: una instalación por variables de entorno necesita `S3_ENDPOINT`. Propiedad nueva `app.storage.bucket-init.retry` (encendida por defecto).
+- calendario: RealtimeKit funciona sin bucket de entrada en R2 (sin importación de grabaciones en ese caso).
+- frontend: la CSP admite el origen de OVHcloud (`STORAGE_ORIGINS` gana `https://s3.bhs.io.cloud.ovh.net`; hay que redesplegar los Workers junto con el backend).
+- pruebas: contrato de almacenamiento contra un bucket real del proveedor (`make storage-contract`); la CI prueba los Workers y el backend contra un doble de pruebas S3.
+
 ## v2.22.0 (2026-12-07)
 
 - calendario: **reuniones con Nexora** (ComputeHub «Reuniones», SFU de Cloudflare) como segundo proveedor por evento y por institución, junto a RealtimeKit y **sin grabación** (ADR-0149; migración **V66 aditiva**). Proveedor por defecto de la plataforma y anulador por institución (`REALTIMEKIT` por defecto, interruptor de reuniones apagado en todas): hasta que se configure Nexora en la consola nada cambia.
