@@ -121,7 +121,7 @@ Se eligió A porque cambiar de proveedor es raro y un paso documentado más cues
 | PUT y GET prefirmados | obligatorio | El backend los ejecuta por HTTP con las cabeceras firmadas; el GET con `response-content-disposition` |
 | Escritura condicional | opcional | Un segundo PUT con `If-None-Match: *` da `412` |
 | Copia en el servidor | opcional | `CopyObject` dentro del bucket |
-| CORS del bucket | opcional | `PutBucketCors`/`GetBucketCors` (lo que hace «Preparar bucket») |
+| CORS del bucket | opcional | Solo lectura (`GetBucketCors`): el sondeo nunca reescribe la regla CORS viva; escribirla sigue siendo «Preparar bucket» |
 
 - Resultado: lista por paso con correcto, falla o no soportado, y su tiempo.
 - **Guardar** ejecuta el sondeo: si falla un paso obligatorio, no guarda y dice cuál. `conditional_put` se guarda con lo que el sondeo detectó (ya no se decide a mano).
@@ -164,7 +164,7 @@ Almacenamiento S3
 
 - `RealtimeKitConfig.isConfigured` deja de exigir la bandeja.
 - `RealtimeKitClient.createMeeting` no envía `storage_config` sin bandeja; la grabación se queda en el bucket de RealtimeKit (7 días).
-- `RecordingService.uploaded` hoy escribe siempre una clave de bandeja cuando el nombre de archivo es utilizable, y `RecordingImportJob` intenta primero la bandeja y, si falla por algo distinto de «no existe», reintenta sin llegar nunca a la API. Sin bandeja, la fila pasa a `IMPORTING` **sin** clave de bandeja y el importador va directo a la URL de la API autenticada (el camino que ya existe para filas sin clave).
+- `RecordingService.uploaded` hoy escribe siempre una clave de bandeja cuando el nombre de archivo es utilizable, y `RecordingImportJob` intenta primero la bandeja y, si falla por algo distinto de «no existe», reintenta sin llegar nunca a la API. Sin bandeja, el importador **ignora** la clave de bandeja de la fila y va directo a la URL de la API autenticada (el camino que ya existe para filas sin clave). La decisión vive en `RecordingImportJob`, no en `RecordingService`: así también cubre las filas creadas antes de vaciar la bandeja.
 - «Probar» de `PlatformRealtimeKitController` no comprueba la bandeja cuando no hay.
 - Pruebas unitarias de los cuatro puntos. No se verifica contra RealtimeKit real: queda como el resto de RealtimeKit, que nunca se verificó y se va a retirar.
 - En el corte a OVH se vacía el nombre del bucket de la bandeja en el portal.
