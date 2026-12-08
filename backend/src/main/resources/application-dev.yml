@@ -10,12 +10,13 @@ app:
     platform-hosts: localhost,127.0.0.1
   auth:
     issuer: http://localhost:8080
-  # Local SCORM: the backend serves the content at /api/dev/scorm (dev profile only) with a fixed development key.
+  # Local SCORM: the backend serves the content at /api/dev/scorm (backend-delivery) with a fixed development key.
   scorm:
     content-base-url: ${SCORM_CONTENT_BASE_URL:http://localhost:8080/api/dev/scorm}
     signing-key: ${SCORM_SIGNING_KEY:dev-scorm-signing-key-0123456789abcdef}
     # The BFF forwards the host without its port: the signed origin of the local classroom (<slug>.localhost) carries the dev frontend's.
     aula-port: ${SCORM_AULA_PORT:3000}
+    backend-delivery: true
   # Storage: the S3 values come from application.yml (S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_PUBLIC_BASE_URL); empty
   # means "no storage configured" (STORAGE_NOT_CONFIGURED). To upload files, point it at an external development bucket of an S3
   # provider. Without S3_PUBLIC_BASE_URL the public files (logos, covers) come from this backend (/api/public/files): no Worker needed.

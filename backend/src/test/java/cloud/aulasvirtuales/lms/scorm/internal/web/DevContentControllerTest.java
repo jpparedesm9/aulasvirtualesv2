@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Profile;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -159,9 +160,42 @@ class DevContentControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void devRouteOnlyExistsInDevAndTestProfiles() {
-        Profile profile = DevContentController.class.getAnnotation(Profile.class);
-        assertThat(profile).isNotNull();
-        assertThat(profile.value()).containsExactlyInAnyOrder("dev", "test");
+    void routeExistsOnlyWithBackendDelivery() {
+        ConditionalOnProperty condition = DevContentController.class.getAnnotation(ConditionalOnProperty.class);
+        assertThat(condition).isNotNull();
+        assertThat(condition.name()).containsExactly("app.scorm.backend-delivery");
+        assertThat(condition.havingValue()).isEqualTo("true");
+        assertThat(DevContentController.class.getAnnotation(Profile.class)).isNull();
+    }
+
+    private MvcTestResult fileOnHost(String host, String forwardedHost) {
+        var request = mvc.get().uri(URI.create("/api/dev/scorm/p/" + token() + "/m1/index.html")).header("Host", host);
+        if (forwardedHost != null) request = request.header("X-Forwarded-Host", forwardedHost);
+        return request.exchange();
+    }
+
+    /** A platform host the tenancy filter lets through, so the request reaches the controller; not the content host (localhost). */
+    static final String OTHER_HOST = "aulasvirtuales.cloud";
+
+    @Test
+    void aRequestForAnotherHostIs404() {
+        boolean[] read = {false};
+        storage.onNextRead(() -> read[0] = true);
+
+        assertThat(fileOnHost(OTHER_HOST, null)).hasStatus(404);
+        assertThat(mvc.get().uri(URI.create("/api/dev/scorm/player/" + token())).header("Host", OTHER_HOST).exchange())
+                .hasStatus(404);
+        assertThat(read[0]).isFalse();
+        storage.onNextRead(null);
+    }
+
+    @Test
+    void hostCheckIgnoresPortAndCase() {
+        assertThat(fileOnHost("LOCALHOST:8080", null)).hasStatusOk();
+    }
+
+    @Test
+    void forwardedHostIsNotTrusted() {
+        assertThat(fileOnHost(OTHER_HOST, "localhost")).hasStatus(404);
     }
 }

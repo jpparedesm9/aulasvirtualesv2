@@ -133,6 +133,9 @@ app:
     content-base-url: ${SCORM_CONTENT_BASE_URL:}
     signing-key: ${SCORM_SIGNING_KEY:}
     token-ttl: ${SCORM_TOKEN_TTL:PT6H}
+    # The backend delivers SCORM content itself at /api/dev/scorm (installations without the SCORM Worker). It needs a content host
+    # of its own in content-base-url (never the API host: startup fails otherwise) routed to the backend. On in dev and test.
+    backend-delivery: ${SCORM_BACKEND_DELIVERY:false}
     # Background job (respects app.scheduling.enabled): every process-delay it processes the pending packages, one at a time per replica;
     # every sweep-delay it sweeps from R2 the packages that are no longer current and have no attempts, replaced (or failed) more than sweep-min-age ago.
     process-delay: PT5S

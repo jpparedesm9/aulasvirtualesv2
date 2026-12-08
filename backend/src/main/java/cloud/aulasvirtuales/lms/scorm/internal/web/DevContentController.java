@@ -12,35 +12,40 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import org.springframework.context.annotation.Profile;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * El espejo de desarrollo del Worker de contenido ({@code scorm-worker}), para entornos sin él (local, e2e): {@code GET
- * /api/dev/scorm/p/<token>/<ruta>} (un archivo del paquete) y {@code GET /api/dev/scorm/player/<token>} (la contenedora, la copia
- * {@code scorm/player.html} que escribe {@code pnpm build:player}). Solo existe con los perfiles {@code dev} y {@code test}; sin sesión
- * ({@code SecurityConfig}), y allí sin {@code X-Frame-Options} (R10).
+ * Class: DevContentController
  *
- * <p>Las mismas comprobaciones y cabeceras que el Worker: sin clave 503; token mal formado 400; firma mala o caducado 403
- * ({@link ContentTokens#verify}); ruta fuera del paquete o inexistente 404 (contrato de {@link LaunchPaths#decodeStrict}); tipo por
- * {@link ScormMime}, {@code nosniff}, {@code Referrer-Policy: no-referrer}, nunca cookies y {@code frame-ancestors} del origen firmado
- * ({@code 'self' <origen>} en los archivos, {@code <origen>} en la contenedora). Lee con {@link ObjectStorage#read} (HEAD con
- * {@link ObjectStorage#head}); sin {@code Range} ni caché del borde.
+ * The backend's copy of the SCORM content Worker ({@code scorm-worker}), for installations without it (local, e2e, a small server):
+ * {@code GET /api/dev/scorm/p/<token>/<path>} (a package file) and {@code GET /api/dev/scorm/player/<token>} (the container, the
+ * copy {@code scorm/player.html} that {@code pnpm build:player} writes). It only exists with {@code app.scorm.backend-delivery=true}
+ * (on in {@code dev} and {@code test}); no session ({@code SecurityConfig}), and there without {@code X-Frame-Options} (R10). It only
+ * answers on the host of {@code app.scorm.content-base-url} (from the {@code Host} header, never {@code X-Forwarded-Host}): any
+ * other host is 404, so the package never runs on the API's origin.
+ *
+ * <p>The same checks and headers as the Worker: no key 503; malformed token 400; bad signature or expired 403
+ * ({@link ContentTokens#verify}); path outside the package or missing 404 (contract of {@link LaunchPaths#decodeStrict}); type by
+ * {@link ScormMime}, {@code nosniff}, {@code Referrer-Policy: no-referrer}, never cookies and the signed origin's {@code frame-ancestors}
+ * ({@code 'self' <origin>} on files, {@code <origin>} on the container). It reads with {@link ObjectStorage#read} (HEAD with
+ * {@link ObjectStorage#head}); no {@code Range} and no edge cache.
  */
-@Profile({"dev", "test"})
+@ConditionalOnProperty(name = "app.scorm.backend-delivery", havingValue = "true")
 @RestController
 @RequestMapping("/api/dev/scorm")
 class DevContentController {
 
     private static final String BASE = "/api/dev/scorm";
     private static final Pattern TOKEN_CHARS = Pattern.compile("[A-Za-z0-9._-]+");
-    /** El origen que firma {@code AulaOrigin}: va a una cabecera, nada más entra. */
+    /** The origin {@code AulaOrigin} signs: it goes into a header, nothing else gets in. */
     private static final Pattern ORIGIN = Pattern.compile("https?://[a-z0-9.-]+(:[0-9]{1,5})?");
 
     private final ScormProperties props;
@@ -54,6 +59,10 @@ class DevContentController {
 
     @GetMapping("/player/{token}")
     void player(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        if (!onContentHost(request)) {
+            response.setStatus(404);
+            return;
+        }
         Claims claims = authorize(rawAfter(request, "/player/"), response);
         if (claims == null) return;
         byte[] html = playerHtml();
@@ -67,6 +76,10 @@ class DevContentController {
 
     @GetMapping("/p/{token}/**")
     void file(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        if (!onContentHost(request)) {
+            response.setStatus(404);
+            return;
+        }
         String rest = rawAfter(request, "/p/");
         int slash = rest.indexOf('/');
         Claims claims = authorize(slash < 0 ? rest : rest.substring(0, slash), response);
@@ -87,7 +100,7 @@ class DevContentController {
             response.setStatus(404);
             return;
         } catch (RuntimeException e) {
-            // Como el Worker con el bucket caído: 502 sin caché.
+            // Like the Worker with the bucket down: 502 without cache.
             response.setStatus(502);
             response.setHeader("Cache-Control", "no-store");
             return;
@@ -98,7 +111,7 @@ class DevContentController {
         }
     }
 
-    /** HEAD: las cabeceras del archivo sin leerlo ({@code ObjectStorage.head}), como el Worker. */
+    /** HEAD: the file's headers without reading it ({@code ObjectStorage.head}), like the Worker. */
     private void head(String key, Claims claims, HttpServletResponse response) {
         Optional<ObjectStorage.ObjectMeta> meta;
         try {
@@ -124,9 +137,9 @@ class DevContentController {
     }
 
     /**
-     * {@code t/<tenant>/scorm/<packageId>/<ruta>} con la ruta tal como llega (sin decodificar), o {@code null} si sale del paquete o no
-     * vale (R15: una sola decodificación estricta, sin {@code ..}, {@code .}, segmentos vacíos —también al final—, {@code \} ni
-     * controles).
+     * {@code t/<tenant>/scorm/<packageId>/<path>} with the path as it arrives (undecoded), or {@code null} if it leaves the package or is
+     * not valid (R15: a single strict decoding, no {@code ..}, {@code .}, empty segments (at the end too), {@code \} or control
+     * characters).
      */
     static String objectKey(Claims claims, String rawPath) {
         return LaunchPaths.decodeStrict(rawPath)
@@ -134,7 +147,7 @@ class DevContentController {
                 .orElse(null);
     }
 
-    /** Las afirmaciones del token o, si no valen, {@code null} con la respuesta ya puesta (503, 400 o 403). */
+    /** The token's claims or, if they are not valid, {@code null} with the response already set (503, 400 or 403). */
     private Claims authorize(String rawToken, HttpServletResponse response) {
         if (props.signingKey().isBlank()) {
             response.setStatus(503);
@@ -157,7 +170,23 @@ class DevContentController {
         return claims;
     }
 
-    /** Lo que sigue a {@code /api/dev/scorm<prefix>} en la URI tal como llegó (sin decodificar: el token y la ruta se leen crudos). */
+    /**
+     * Is the request for the content host? {@code getServerName()} comes from the {@code Host} header (port and case aside);
+     * {@code X-Forwarded-Host} is not trusted here. A blank content base URL matches no host.
+     */
+    private boolean onContentHost(HttpServletRequest request) {
+        String base = props.contentBaseUrl();
+        if (base == null || base.isBlank()) return false;
+        String host;
+        try {
+            host = URI.create(base.trim()).getHost();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        return host != null && host.equalsIgnoreCase(request.getServerName());
+    }
+
+    /** What follows {@code /api/dev/scorm<prefix>} in the URI as it arrived (undecoded: the token and the path are read raw). */
     private static String rawAfter(HttpServletRequest request, String prefix) {
         String uri = request.getRequestURI().substring(request.getContextPath().length());
         return uri.substring((BASE + prefix).length());

@@ -11,6 +11,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.MDC;
@@ -26,7 +27,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * {@code TenantContext} and in the log MDC; it always clears them at the end. A platform host sets the platform
  * context; an unknown host (or one of an inactive institution) answers 404 {@code TENANT_NOT_FOUND} without reaching the controller. It does not
  * act on {@code /actuator}, {@code /internal/} or {@code /api/webhooks/}: webhooks arrive at the API host and resolve the
- * institution themselves. Reads of the public certificate verification also resolve suspended institutions.
+ * institution themselves. Nor on public files ({@code /api/public/files/}) and backend-delivered SCORM ({@code /api/dev/scorm/}),
+ * which the browser requests on the API host and on the content host: the key or the signed token carries the institution (see
+ * {@link #isTenantless}). Reads of the public certificate verification also resolve suspended institutions.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -38,6 +41,12 @@ public class TenantContextFilter extends OncePerRequestFilter {
      * Public certificate verification: the only route that also resolves a suspended institution (front C spec §10).
      */
     static final String VERIFICATION_PREFIX = "/api/public/certificates/";
+
+    /** Public files served by the backend: the key ({@code t/<tenant>/pub/...}) carries the institution. */
+    static final String PUBLIC_FILES_PREFIX = "/api/public/files/";
+
+    /** SCORM content delivered by the backend: the signed token carries the institution, and the controller checks the host. */
+    static final String DEV_SCORM_PREFIX = "/api/dev/scorm/";
 
     private final TenantLookup lookup;
     private final ProblemAdvice problems;
@@ -54,7 +63,23 @@ public class TenantContextFilter extends OncePerRequestFilter {
         String p = request.getRequestURI();
         // Webhooks arrive at the API host (api.<domain>), which is neither a platform host nor an institution one: they resolve the
         // institution themselves (Bunny: media_video_tenant) instead of by host.
-        return p.startsWith("/actuator") || p.startsWith("/internal/") || p.startsWith("/api/webhooks/");
+        return p.startsWith("/actuator") || p.startsWith("/internal/") || p.startsWith("/api/webhooks/") || isTenantless(p);
+    }
+
+    /**
+     * Function: isTenantless
+     *
+     * Is it a route that resolves its institution without the host? The path is examined as it arrived (undecoded) and a tricked
+     * path never is: public file keys have no percent sign at all ({@link PathTricks}); SCORM file paths may carry percent-encoded
+     * names, so there only dot segments, {@code ;}, {@code \}, {@code //} and an encoded dot, slash or backslash count as tricks.
+     */
+    static boolean isTenantless(String rawUri) {
+        if (rawUri == null) return false;
+        if (rawUri.startsWith(PUBLIC_FILES_PREFIX)) return !PathTricks.isTrick(rawUri);
+        if (!rawUri.startsWith(DEV_SCORM_PREFIX)) return false;
+        String lower = rawUri.toLowerCase(Locale.ROOT);
+        if (lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c")) return false;
+        return !PathTricks.isTrick(rawUri.replace('%', '_'));
     }
 
     @Override

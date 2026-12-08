@@ -37,7 +37,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 public class SecurityConfig {
 
     /**
-     * The development mirror of the SCORM content Worker ({@code DevContentController}, {@code dev} and {@code test} profiles): the
+     * The backend's copy of the SCORM content Worker ({@code DevContentController}, with {@code app.scorm.backend-delivery}): the
      * container and the package files are requested from an {@code iframe}, with no session (the signed token is in the path).
      */
     static final String DEV_SCORM = "/api/dev/scorm/**";
@@ -46,7 +46,8 @@ public class SecurityConfig {
     SecurityFilterChain api(HttpSecurity http, JwtKeys keys, PrincipalJwtConverter converter, ProblemAuthHandlers handlers,
                               BearerTokenResolver bearerTokenResolver, Environment env,
                               @Value("${app.platform.admin-api-enabled:true}") boolean adminApi) throws Exception {
-        boolean devScorm = env.matchesProfiles("dev", "test");
+        // The route exists when the backend delivers SCORM content (app.scorm.backend-delivery; on in dev and test).
+        boolean devScorm = env.getProperty("app.scorm.backend-delivery", Boolean.class, false);
         if (devScorm) {
             // R10: only there X-Frame-Options is removed (the classroom embeds the container and this one the module; the controller sets
             // the signed origin's frame-ancestors). In the rest of the application it stays DENY.
@@ -107,8 +108,8 @@ public class SecurityConfig {
     BearerTokenResolver bearerTokenResolver(Environment env) {
         DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
         PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
-        // The development SCORM content route only exists (and the Bearer is only ignored) with the dev and test profiles.
-        RequestMatcher devScorm = env.matchesProfiles("dev", "test")
+        // The SCORM content route only exists (and the Bearer is only ignored) when the backend delivers SCORM content.
+        RequestMatcher devScorm = env.getProperty("app.scorm.backend-delivery", Boolean.class, false)
                 ? new OrRequestMatcher(paths.matcher(HttpMethod.GET, DEV_SCORM), paths.matcher(HttpMethod.HEAD, DEV_SCORM))
                 : request -> false;
         RequestMatcher ignored = new OrRequestMatcher(
