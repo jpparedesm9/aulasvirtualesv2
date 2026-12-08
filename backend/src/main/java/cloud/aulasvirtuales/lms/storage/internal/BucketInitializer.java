@@ -132,10 +132,12 @@ public class BucketInitializer implements ApplicationRunner {
      * Function: ensurePublicReadPolicy
      * Writes the anonymous-read policy for t/<tenant>/pub/* unless the bucket already has one.
      *
-     * A 404 on GetBucketPolicy means "no policy yet" and the policy is written. Any other S3Exception, on read or on
-     * write, is a rejection by the provider (it has no bucket policies or does not let this key manage them), so the
-     * step ends without retry: public files are served through the configured public domain. Exceptions that are not
-     * S3Exception (network failures, SdkClientException) are transient and keep retrying.
+     * Outcomes, decided by exception type and status only:
+     *   - 404 on GetBucketPolicy means "no policy yet": the policy is written.
+     *   - A transient S3Exception (429, 500, 502, 503, 504) on read or on write, or any exception that is not an
+     *     S3Exception (network failures, SdkClientException): the attempt is not done and is retried.
+     *   - Any other S3Exception is a rejection by the provider (it has no bucket policies or does not let this key
+     *     manage them): the step ends without retry, since public files are served through the configured public domain.
      *
      * Returns:
      *   true when there is nothing left to retry, false when the attempt must be repeated.
@@ -145,6 +147,7 @@ public class BucketInitializer implements ApplicationRunner {
             clients.holder().s3().getBucketPolicy(GetBucketPolicyRequest.builder().bucket(config.current().bucket()).build());
             return true;   // a policy already exists: it is not overwritten
         } catch (S3Exception e) {
+            if (transientStatus(e.statusCode())) return policyAttemptFailed("leer", e);
             if (e.statusCode() != 404) return providerWithoutPolicies();
         } catch (Exception e) {
             log.warn("No se pudo leer la política del bucket {}: {}", config.current().bucket(), e.toString());
@@ -158,12 +161,23 @@ public class BucketInitializer implements ApplicationRunner {
             clients.holder().s3().putBucketPolicy(PutBucketPolicyRequest.builder().bucket(config.current().bucket()).policy(policy).build());
             return true;
         } catch (S3Exception e) {
+            if (transientStatus(e.statusCode())) return policyAttemptFailed("aplicar", e);
             return providerWithoutPolicies();
         } catch (Exception e) {
             log.warn("No se pudo aplicar la política de lectura pública a {} ({}). Los assets PUBLIC no serán accesibles hasta que se "
                     + "configure manualmente la lectura anónima de t/*/pub/* (o se sirvan por CDN/proxy).", config.current().bucket(), e.toString());
             return false;
         }
+    }
+
+    /** Returns true for statuses that mean "try again later" rather than "this provider rejects the call". */
+    private static boolean transientStatus(int status) {
+        return status == 429 || status == 500 || status == 502 || status == 503 || status == 504;
+    }
+
+    private boolean policyAttemptFailed(String action, S3Exception e) {
+        log.warn("No se pudo {} la política del bucket {}: {}", action, config.current().bucket(), e.toString());
+        return false;
     }
 
     /** Ends the policy step with a single INFO line; it never logs the exception, credentials or the policy body. */

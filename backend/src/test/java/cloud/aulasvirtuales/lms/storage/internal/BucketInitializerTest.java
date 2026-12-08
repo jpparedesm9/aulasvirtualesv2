@@ -128,6 +128,28 @@ class BucketInitializerTest {
         verify(scheduler, never()).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {429, 500, 502, 503, 504})
+    void aTransientAnswerToGetBucketPolicyStillRetries(int status) {
+        when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(S3Exception.builder().statusCode(status).message("transient").build());
+
+        init.run(null);
+
+        verify(s3, never()).putBucketPolicy(any(PutBucketPolicyRequest.class));
+        verify(scheduler).schedule(any(Runnable.class), eq(10L), eq(TimeUnit.SECONDS));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {429, 500, 502, 503, 504})
+    void aTransientAnswerToPutBucketPolicyStillRetries(int status) {
+        when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(noPolicy());
+        when(s3.putBucketPolicy(any(PutBucketPolicyRequest.class))).thenThrow(S3Exception.builder().statusCode(status).message("transient").build());
+
+        init.run(null);
+
+        verify(scheduler).schedule(any(Runnable.class), eq(10L), eq(TimeUnit.SECONDS));
+    }
+
     @Test
     void aNetworkFailureStillRetries() {
         when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(SdkClientException.create("connection reset"));
