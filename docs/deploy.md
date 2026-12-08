@@ -4992,7 +4992,7 @@ Pasos únicos del primer corte, **después** de que el humo (paso 5 de esta list
 
 ### 59.11 Pendiente
 
-La **tarea 11 del plan** se ejecutó el 2026-12-08: fase 1 desplegada como `v2.23.0`, contrato en verde contra un bucket de prueba de OVH y corte de la fase 2 hecho (producción usa el bucket `aulasvirtuales` de OVH BHS). Quedan dos remates de 59.10: vaciar la bandeja de RealtimeKit (paso 8) y borrar la regla WAF de `prv/` (paso 9).
+La **tarea 11 del plan** se ejecutó el 2026-12-08: fase 1 desplegada como `v2.23.0`, contrato en verde contra un bucket de prueba de OVH y corte de la fase 2 hecho (producción usa el bucket `aulasvirtuales` de OVH BHS). Los dos remates de 59.10 también: bandeja de RealtimeKit vaciada (paso 8) y regla WAF de `prv/` borrada (paso 9; `prv/` por el host público da `404`).
 
 **Lo que enseñó el corte real (2026-12-08):**
 
