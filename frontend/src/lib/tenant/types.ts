@@ -83,6 +83,8 @@ export interface Problem {
   errors?: { field: string; message: string }[];
   /** Key of the setting that failed validation (422 of /platform/settings/*), e.g. `meetings.realtimekit.app_id`. */
   field?: string;
+  /** Id of the storage probe step that made the save fail (422 `VALIDATION` of PUT /platform/settings/storage), e.g. `multipart`. */
+  step?: string;
   /** What is missing to activate PagoPlux (PAGOPLUX_INCOMPLETE): setting keys and, if it is not defined, `app.pagoplux.hash-pepper`. */
   missing?: string[];
   /** Domain properties of the material quota/upload (QUOTA_EXCEEDED, UPLOAD_TOO_LARGE). */

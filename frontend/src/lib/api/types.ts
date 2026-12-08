@@ -65,6 +65,11 @@ export interface AssetView { id: string; contentType: string; sizeBytes: number;
 export interface SettingView { key: string; secret: boolean; set: boolean; value: string | null; last4: string | null }
 export interface StorageSettings { fields: SettingView[]; configured: boolean }
 export interface StorageTestResult { ok: boolean; step: string; message: string; elapsedMs: number }
+export type StorageProbeStepId = 'roundtrip' | 'range' | 'list-delete' | 'multipart' | 'presigned' | 'conditional-put' | 'copy' | 'cors'
+/** One capability check of the storage probe. `message` is null unless the step failed or is unsupported with a reason. */
+export interface StorageProbeStep { step: StorageProbeStepId; required: boolean; outcome: 'OK' | 'FAILED' | 'UNSUPPORTED'; message: string | null; elapsedMs: number }
+/** Result of `POST /api/platform/settings/storage/test`: only the steps that ran, in order (the list stops at a failed required step). */
+export interface StorageProbeResult { ok: boolean; conditionalPut: boolean; steps: StorageProbeStep[]; elapsedMs: number }
 export interface AuditEntry { id: string; at: string; actor: string; actorEmail: string | null; action: string; key: string | null; detail: string | null }
 
 // ---- catalog and enrolment (backend: catalog / enrollment)

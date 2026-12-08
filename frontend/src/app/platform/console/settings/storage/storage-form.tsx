@@ -1,12 +1,14 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
+import { useId, useState } from 'react';
 import * as z from 'zod/mini';
-import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, useToast } from '@/components/ui';
+import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Switch, useToast } from '@/components/ui';
 import { useApiForm } from '@/components/forms/use-api-form';
 import { api } from '@/lib/api/client';
-import type { SettingView, StorageSettings, StorageTestResult } from '@/lib/api/types';
+import { ApiError, isApiError } from '@/lib/api/problem';
+import type { SettingView, StorageProbeResult, StorageProbeStep, StorageSettings } from '@/lib/api/types';
 
 const schema = z.object({
   endpoint: z.string().check(z.trim(), z.maxLength(300)),
@@ -18,9 +20,23 @@ const schema = z.object({
 });
 type Values = z.output<typeof schema>;
 
-/** Los no secretos se envían siempre (en blanco = borrar); los secretos solo si se escribieron (en blanco = conservar el guardado). */
-function toBody(v: Values): Record<string, string> {
-  const body: Record<string, string> = { endpoint: v.endpoint, region: v.region, bucket: v.bucket, publicBaseUrl: v.publicBaseUrl };
+/**
+ * Function: toBody
+ *
+ * Builds the request body shared by save and test. Non-secret values are always sent (blank = clear them); secrets only when typed
+ * (blank = keep the saved one). The path-style setting is always sent as `on` or `off`.
+ *
+ * Parameters:
+ *
+ *    v - Validated form values.
+ *    pathStyle - Whether the path-style switch is on.
+ *
+ * Returns:
+ *
+ *    The JSON body.
+ */
+function toBody(v: Values, pathStyle: boolean): Record<string, string> {
+  const body: Record<string, string> = { endpoint: v.endpoint, region: v.region, bucket: v.bucket, publicBaseUrl: v.publicBaseUrl, pathStyle: pathStyle ? 'on' : 'off' };
   if (v.accessKey) body.accessKey = v.accessKey;
   if (v.secretKey) body.secretKey = v.secretKey;
   return body;
@@ -29,18 +45,47 @@ function toBody(v: Values): Record<string, string> {
 const field = (fields: SettingView[], key: string) => fields.find((f) => f.key === key);
 const plain = (fields: SettingView[], key: string) => field(fields, key)?.value ?? '';
 
+/** Tone, icon and label key of each probe outcome; the state is always shown as icon plus text, never colour alone. */
+const OUTCOME = {
+  OK: { tone: 'success', Icon: CheckCircle2, color: 'text-status-success-fg' },
+  FAILED: { tone: 'danger', Icon: XCircle, color: 'text-status-danger-fg' },
+  UNSUPPORTED: { tone: 'warning', Icon: AlertTriangle, color: 'text-status-warning-fg' },
+} as const;
+
 export interface StorageFormProps { initial: StorageSettings; origins: string }
+
+function ProbeRow({ step, label }: { step: StorageProbeStep; label: string }) {
+  const t = useTranslations('platformStorage');
+  const { tone, Icon, color } = OUTCOME[step.outcome];
+  const state = step.outcome === 'OK' ? t('stepOk')
+    : step.outcome === 'UNSUPPORTED' ? t('stepUnsupported')
+    : step.message ? t('stepFailed', { message: step.message }) : t('stepFailedNoMessage');
+  return (
+    <li data-step={step.step} data-tone={tone} className="flex items-start gap-4 text-sm">
+      <Icon className={`mt-0.5 size-icon shrink-0 ${color}`} strokeWidth={1.75} aria-hidden />
+      <div className="grid gap-1">
+        <p className="text-fg-default"><span className="font-medium text-fg-primary">{label}</span>: {state} <span className="text-fg-muted">({t('elapsed', { ms: step.elapsedMs })})</span></p>
+        {step.step === 'conditional-put' && step.outcome === 'UNSUPPORTED' ? <p className="text-status-warning-fg">{t('conditionalPutWarning')}</p> : null}
+      </div>
+    </li>
+  );
+}
 
 export function StorageForm({ initial, origins }: StorageFormProps) {
   const t = useTranslations('platformStorage');
   const te = useTranslations('errors');
   const { toast } = useToast();
   const router = useRouter();
-  const [result, setResult] = useState<StorageTestResult | null>(null);
+  const [result, setResult] = useState<StorageProbeResult | null>(null);
   const [testing, setTesting] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  const pathStyleId = useId();
+  // Unset means ON: path-style addressing is the safest default for S3-compatible providers.
+  const [pathStyle, setPathStyle] = useState(plain(initial.fields, 'storage.r2.path_style') !== 'off');
   const access = field(initial.fields, 'storage.r2.access_key');
   const secret = field(initial.fields, 'storage.r2.secret_key');
+
+  const stepLabel = (id: string) => (t.has(`steps.${id}`) ? t(`steps.${id}`) : id);
 
   const { form, onSubmit, formError, pending } = useApiForm({
     schema, fallbackError: te('network'),
@@ -49,7 +94,17 @@ export function StorageForm({ initial, origins }: StorageFormProps) {
       bucket: plain(initial.fields, 'storage.r2.bucket'), publicBaseUrl: plain(initial.fields, 'storage.r2.public_base_url'),
       accessKey: '', secretKey: '',
     },
-    mutate: (v) => api.put<StorageSettings>('platform/settings/storage', toBody(v)),
+    mutate: async (v) => {
+      try {
+        return await api.put<StorageSettings>('platform/settings/storage', toBody(v, pathStyle));
+      } catch (e) {
+        // A 422 carrying the failed probe step: name the step (human label) instead of the raw backend detail.
+        if (isApiError(e) && e.status === 422 && e.problem?.step) {
+          throw new ApiError(e.status, e.code, t('saveRejected', { step: stepLabel(e.problem.step) }), e.fieldErrors, e.problem);
+        }
+        throw e;
+      }
+    },
     onSuccess: () => { form.resetField('accessKey'); form.resetField('secretKey'); toast({ title: t('saved'), tone: 'success' }); setResult(null); router.refresh(); },
   });
   const { register, formState: { errors } } = form;
@@ -58,7 +113,7 @@ export function StorageForm({ initial, origins }: StorageFormProps) {
     setTesting(true);
     setResult(null);
     try {
-      setResult(await api.post<StorageTestResult>('platform/settings/storage/test', toBody(form.getValues())));
+      setResult(await api.post<StorageProbeResult>('platform/settings/storage/test', toBody(form.getValues(), pathStyle)));
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : te('network'), tone: 'danger' });
     } finally {
@@ -99,6 +154,10 @@ export function StorageForm({ initial, origins }: StorageFormProps) {
         <Field htmlFor="publicBaseUrl" label={t('publicBaseUrl')} help={t('publicBaseUrlHelp')} error={errors.publicBaseUrl?.message}>
           <Input id="publicBaseUrl" inputMode="url" autoComplete="off" {...register('publicBaseUrl')} />
         </Field>
+        <div className="grid gap-4">
+          <Switch id={pathStyleId} checked={pathStyle} onCheckedChange={setPathStyle} label={t('pathStyle')} aria-describedby={`${pathStyleId}-help`} />
+          <p id={`${pathStyleId}-help`} className="text-sm text-fg-muted">{t('pathStyleHelp')}</p>
+        </div>
         <Field htmlFor="accessKey" label={t('accessKey')} help={access?.set ? t('secretKeep') : t('secretMissing')} error={errors.accessKey?.message}>
           <Input id="accessKey" type="password" autoComplete="new-password" placeholder={access?.set ? `••••${access.last4 ?? ''}` : ''} {...register('accessKey')} />
         </Field>
@@ -111,9 +170,14 @@ export function StorageForm({ initial, origins }: StorageFormProps) {
           <Button type="button" variant="secondary" loading={preparing} onClick={prepare}>{t('prepare')}</Button>
         </div>
         {result ? (
-          <Alert tone={result.ok ? 'success' : 'danger'}>
-            {result.ok ? t('testOk', { ms: result.elapsedMs }) : t('testFailed', { step: result.step, message: result.message })}
-          </Alert>
+          <div className="grid gap-5">
+            <Alert tone={result.ok ? 'success' : 'danger'}>
+              {result.ok ? t('testOk', { ms: result.elapsedMs }) : t('testFailed')}
+            </Alert>
+            <ul className="grid gap-3">
+              {result.steps.map((s) => <ProbeRow key={s.step} step={s} label={stepLabel(s.step)} />)}
+            </ul>
+          </div>
         ) : null}
       </form>
 
