@@ -23,9 +23,11 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
- * El espejo de desarrollo del Worker de contenido ({@code /api/dev/scorm/**}, perfiles {@code dev} y {@code test}): las mismas
- * comprobaciones del token y de la ruta, las mismas cabeceras y, solo aquí (R10), sin {@code X-Frame-Options} y con el
- * {@code frame-ancestors} del origen firmado.
+ * Class: DevContentControllerTest
+ *
+ * The backend's copy of the content Worker ({@code /api/dev/scorm/**}), active with {@code app.scorm.backend-delivery}
+ * (on in dev and test): the same token and path checks, the same headers and, only here (R10), no
+ * {@code X-Frame-Options} and the signed origin's {@code frame-ancestors}.
  */
 @Import(ScormFixtures.MemoryStorage.class)
 class DevContentControllerTest extends AbstractIntegrationTest {
@@ -84,17 +86,17 @@ class DevContentControllerTest extends AbstractIntegrationTest {
         var page = file(t, "m1/index.html");
         assertThat(page).hasStatusOk();
         assertThat(page).bodyText().isEqualTo("<!doctype html><p>hola</p>");
-        assertThat(page.getResponse().getHeader("Content-Type")).isEqualTo("text/html");   // sin charset: decide el <meta> del paquete
+        assertThat(page.getResponse().getHeader("Content-Type")).isEqualTo("text/html");   // no charset: the package's <meta> decides
         assertThat(page.getResponse().getHeader("Cache-Control")).isEqualTo("private, max-age=3600");
         assertThat(page.getResponse().getHeader("Content-Security-Policy")).isEqualTo("frame-ancestors 'self' " + ACME);
         assertCommonHeaders(page);
         assertThat(file(t, "js/app.js").getResponse().getHeader("Content-Type")).isEqualTo("text/javascript");
 
-        // La ruta se decodifica una vez, estricta (R15), y se normaliza a NFC como las rutas del .zip.
+        // The path is decoded once, strictly (R15), and normalized to NFC like the .zip paths.
         assertThat(file(t, "a%20b.html")).bodyText().isEqualTo("espacio");
         assertThat(file(t, "mo%CC%81dulo/cafe%CC%81.html")).bodyText().isEqualTo("nfc");
 
-        // 403: firma ajena, caducado, otra persona con la firma de Ana, otro origen con la misma firma.
+        // 403: foreign signature, expired, another person with Ana's signature, another origin with the same signature.
         String[] p = t.split("\\.");
         String otherPerson = String.join(".", p[0], p[1], p[2], UUID.randomUUID().toString(), p[4], p[5], p[6]);
         String otherOrigin = String.join(".", p[0], p[1], p[2], p[3], "aHR0cHM6Ly9ldmlsLmV4YW1wbGU", p[5], p[6]);
@@ -104,13 +106,13 @@ class DevContentControllerTest extends AbstractIntegrationTest {
             assertThat(file(bad, "m1/index.html")).as(bad).hasStatus(403);
         }
 
-        // 404: carpeta, %XX que no vale (UTF-8 incompleto) o que no existe.
+        // 404: folder, invalid %XX (incomplete UTF-8) or nonexistent file.
         for (String path : new String[] {"m1/", "a%C3.html", "m1/nada.html"}) {
             assertThat(file(t, path)).as(path).hasStatus(404);
         }
         assertThat(get("/api/dev/scorm/p/" + t)).hasStatus(404);
-        // «..», «//», %2F, %5C y %00 (también %25) no pasan el cortafuegos de Spring Security (400) y, si pasaran, la ruta los
-        // rechazaría (404): nunca llegan al almacén.
+        // "..", "//", %2F, %5C and %00 (also %25) do not pass the Spring Security firewall (400) and, if they did, the path
+        // check would reject them (404): they never reach the storage.
         var claims = new ContentTokens.Claims(tenant, pkg, ana, ACME, 1);
         for (String path : new String[] {"../x.html", "%2e%2e/x.html", "..%2Fx.html", "m1//index.html", "a%5Cb.html", "a%00.html"}) {
             assertThat(file(t, path).getResponse().getStatus()).as(path).isIn(400, 404);
@@ -118,7 +120,7 @@ class DevContentControllerTest extends AbstractIntegrationTest {
         }
         assertThat(DevContentController.objectKey(claims, "m1/index.html")).isEqualTo("t/" + tenant + "/scorm/" + pkg + "/m1/index.html");
 
-        // 400: token mal formado.
+        // 400: malformed token.
         assertThat(file(t.toUpperCase(), "m1/index.html")).hasStatus(400);
         assertThat(file("v1.abc", "m1/index.html")).hasStatus(400);
     }
@@ -148,14 +150,14 @@ class DevContentControllerTest extends AbstractIntegrationTest {
         var elsewhere = get("/api/tenant/courses");
         assertThat(elsewhere.getResponse().getHeader("X-Frame-Options")).isEqualTo("DENY");
         assertThat(get("/api/dev/scorm/player/v1.abc").getResponse().getHeader("X-Frame-Options")).isNull();
-        // HEAD también sin sesión (como el Worker), sin cuerpo; un Bearer basura no la rompe.
+        // HEAD also works without a session (like the Worker), with no body; a junk Bearer does not break it.
         var head = mvc.head().uri(URI.create("/api/dev/scorm/p/" + token() + "/m1/index.html")).exchange();
         assertThat(head).hasStatusOk();
         assertThat(head).bodyText().isEmpty();
         assertThat(head.getResponse().getHeader("Content-Security-Policy")).isEqualTo("frame-ancestors 'self' " + ACME);
         assertThat(mvc.get().uri(URI.create("/api/dev/scorm/player/" + token())).header("Authorization", "Bearer basura").exchange())
                 .hasStatusOk();
-        // Sin sesión, pero solo GET y HEAD: un POST sigue pidiendo autenticación.
+        // No session, but only GET and HEAD: a POST still requires authentication.
         assertThat(mvc.post().uri(URI.create("/api/dev/scorm/player/" + token())).exchange()).hasStatus(401);
     }
 

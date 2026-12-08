@@ -4999,3 +4999,60 @@ La **tarea 11 del plan** se ejecutó el 2026-12-08: fase 1 desplegada como `v2.2
 - **Saber de qué almacén lee un Worker.** Con claves idénticas en los dos almacenes, un `200` no dice nada. Sube una marca **solo al almacén nuevo** y pídela por el Worker: `rclone copyto marca.txt ovhnuevo:<bucket>/t/<tenant>/pub/2026/<uuid>` y `curl https://s3.aulasvirtuales.cloud/t/<tenant>/pub/2026/<uuid>`; `404` es que `STORAGE_S3` sigue apuntando al viejo, `200` con el contenido de la marca es que ya lee del nuevo. Para el de SCORM, la marca va dentro de un paquete (`t/<tenant>/scorm/<paquete>/_probe-<id>.txt`) y se pide con el token de una vista previa abierta (`/p/<token>/_probe-<id>.txt`). Borra las marcas después.
 - **Entre «Guardar» en el portal y `STORAGE_S3` en los Workers** lo que se sube nuevo va al almacén nuevo y los Workers lo buscan en el viejo: no se ve. Haz los dos pasos seguidos.
 - **CORS en OVH:** «Preparar bucket (CORS)» necesita `s3:PutBucketCORS` en el `Allow` de la política del usuario **y que no esté en ningún `Deny`**; la política importada en la consola sustituye a la anterior y tarda cerca de un minuto en aplicarse. OVH acepta el origen comodín (`https://*.dominio`): el resultado es `specific`. El botón reemplaza cualquier CORS que el bucket ya tuviera.
+
+
+## 60. Sin Workers: lo público y el SCORM por el backend (**sin migración**; variables nuevas opcionales)
+
+Spec `docs/superpowers/specs/2026-12-08-workers-opcionales-diseno.md` · plan `docs/superpowers/plans/2026-12-08-workers-opcionales.md` · ADR [[0151-workers-opcionales]] (`memory/decisions/0151-workers-opcionales.md`). Implementado en `main`, **sin desplegar**. Producción **no cambia**: sigue con los dos Workers (§22, §59).
+
+**Qué añade el backend:**
+
+- **`GET|HEAD /api/public/files/<clave>`**: sirve los archivos públicos (logos, portadas, avatares) con las mismas reglas que `aulasvirtuales-media` en `s3.aulasvirtuales.cloud`: solo claves `t/<uuid>/pub/<año>/<uuid>` (minúsculas, leídas sin decodificar, comprobadas **antes** de tocar el almacén; todo lo demás es `404`), tope de 32 MiB (`404` por encima), cabeceras `Cache-Control: public, max-age=3600`, `nosniff`, `Access-Control-Allow-Origin: *` y `Content-Security-Policy: default-src 'none'; sandbox`; almacén caído `502` y sin almacén `503`, ambos `no-store`. Límite de 600 peticiones por IP y minuto (`app.rate-limit.public-files-per-minute`).
+- **`publicUrl` cae a esa ruta** cuando el portal no tiene «URL pública» (`/console/settings/storage`): la URL es `app.storage.public-files-base-url` + `/` + clave. Variable `PUBLIC_FILES_BASE_URL`; por defecto `<PUBLIC_API_BASE_URL>/api/public/files`, así que casi nunca hace falta ponerla. Antes caía a la dirección propia del bucket, que nunca funciona con un bucket privado.
+- **El SCORM por el backend se enciende con una propiedad**, no con el perfil: `app.scorm.backend-delivery` (`SCORM_BACKEND_DELIVERY`, `false` por defecto; `true` en `dev` y `test`). La ruta sigue siendo `/api/dev/scorm` (cambiarla movería el `SCORM_CONTENT_BASE_URL` de quien ya lo tenga). Solo responde en el **host** de `app.scorm.content-base-url` (cabecera `Host`; `X-Forwarded-Host` no cuenta): cualquier otro host es `404`. Fuera de `dev` y `test`, el backend **no arranca** si ese host falta o es el de `app.billing.public-api-base-url`: el paquete ejecuta su HTML en ese origen y nunca debe ser el de la API.
+- **El filtro de institución deja pasar** `/api/public/files/` y `/api/dev/scorm/` (salvo rutas trucadas): el navegador las pide en el host de la API y en el de contenido, que no son de ninguna institución; la clave o el token firmado ya dicen cuál es.
+
+### 60.1 Los dos modos
+
+| | Con Workers (producción hoy) | Sin Workers (desarrollo, instalación propia pequeña) |
+|---|---|---|
+| «URL pública» del portal | `https://s3.aulasvirtuales.cloud` (`aulasvirtuales-media`) | vacía (o `https://api.<dominio>/api/public/files`) |
+| `STORAGE_ORIGINS` del frontend | origen del Worker público | origen de la API (`https://api.<dominio>`; en local `http://localhost:8080`, ya por defecto en `infra/compose.dev.yml`) |
+| `SCORM_BACKEND_DELIVERY` | `false` | `true` |
+| `SCORM_CONTENT_BASE_URL` | `https://aulas-contenido.kiwikoders.com` (`aulasvirtuales-scorm`) | `https://contenido.<dominio>/api/dev/scorm` (un host propio) |
+| Vídeo | por el borde si hay `MEDIA_EDGE_*`; si no, GET prefirmado | GET prefirmado (ya funcionaba sin Worker) |
+
+En local (`make up`) no hay que poner nada: con un bucket de desarrollo en el portal y la «URL pública» vacía, los logos salen de `http://localhost:8080/api/public/files/...` y el SCORM de `http://localhost:8080/api/dev/scorm`.
+
+**Coste del modo sin Workers:** cada logo y cada archivo de un paquete SCORM pasa por el backend (no hay caché del borde salvo la regla de 60.3) y el ancho de banda sale del servidor.
+
+### 60.2 Host de contenido para el SCORM (solo instalación propia; **no** se añade al `Caddyfile.api` de producción)
+
+El host de contenido necesita su propio registro DNS hacia el servidor y un bloque de Caddy que solo deje pasar `/api/dev/scorm/*`:
+
+```caddy
+contenido.{$APP_BASE_DOMAIN} {
+	@scorm path /api/dev/scorm/*
+	handle @scorm {
+		reverse_proxy {
+			import app_upstream
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}
+```
+
+Caddy conserva la cabecera `Host`, que es lo que comprueba el backend. Elige un nombre que **no sea el subdominio de ninguna institución** y añádelo a `app.tenancy.reserved-slugs` para que nadie lo registre.
+
+### 60.3 Si lo público sale del backend detrás de Cloudflare
+
+Cloudflare no guarda en caché `/api/*` por defecto. Para que los logos no lleguen al servidor en cada visita, crea una regla de caché (zona → Caching → Cache Rules): `http.host eq "api.<dominio>" and starts_with(http.request.uri.path, "/api/public/files/")` → **Eligible for cache**, respetando las cabeceras del origen (1 hora). Nada privado pasa por esa ruta: solo responde a claves `pub/`.
+
+### 60.4 Volver a los Workers
+
+1. Pon de nuevo la «URL pública» del Worker en el portal (`https://s3.aulasvirtuales.cloud`) y su origen en `STORAGE_ORIGINS`. Las filas guardan la clave, no la URL: no hay que tocar datos.
+2. `SCORM_CONTENT_BASE_URL` de vuelta al Worker de contenido y `SCORM_BACKEND_DELIVERY=false`; reinicia el backend.
+3. El host de contenido de 60.2 se puede quitar después.

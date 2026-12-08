@@ -72,12 +72,14 @@ una instalación real).
 
 ### Almacenamiento
 
-No hay almacenamiento en desarrollo: **ningún S3 local**. Sin variables `S3_*` el backend arranca
+No hay almacenamiento en desarrollo por defecto: **ningún S3 local**. Sin almacén configurado el backend arranca
 «sin almacenamiento configurado» y solo las **subidas** y la lectura de archivos responden `STORAGE_NOT_CONFIGURED`;
-todo lo demás funciona. Para probar subidas, usa el **modo híbrido** y arranca el backend con `S3_ENDPOINT`, `S3_BUCKET`,
-`S3_ACCESS_KEY`, `S3_SECRET_KEY` y `S3_PUBLIC_BASE_URL` del bucket R2 de desarrollo `aulasvirtuales-dev` (opcional; las
-credenciales se reparten fuera del repositorio), más `STORAGE_ORIGINS` en el frontend. El perfil `full` no pasa `S3_*`
-al contenedor del backend.
+todo lo demás funciona. Para probar subidas, pon en el portal (`/console/settings/storage`) un bucket de desarrollo del
+servicio S3 de un proveedor (las credenciales se reparten fuera del repositorio) y deja la **«URL pública» vacía**.
+
+Con eso, logos, SCORM y vídeo funcionan **sin Workers** (`docs/deploy.md` §60): lo público sale del backend en
+`http://localhost:8080/api/public/files/...`, el SCORM en `http://localhost:8080/api/dev/scorm` y el vídeo por URL
+prefirmada. `STORAGE_ORIGINS` del frontend ya incluye `http://localhost:8080` en `infra/compose.dev.yml`.
 
 ### Sesiones en el perfil `full`
 
