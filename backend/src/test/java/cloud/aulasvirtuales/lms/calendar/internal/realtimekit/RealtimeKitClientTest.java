@@ -27,7 +27,12 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Cliente REST de RealtimeKit contra {@link FakeRealtimeKit}. Los validadores de ajustes se prueban en SettingRegistryTest (el registro es privado del módulo). */
+/**
+ * Class: RealtimeKitClientTest
+ *
+ * RealtimeKit REST client against {@link FakeRealtimeKit}. The settings validators are tested in SettingRegistryTest (the registry is
+ * private to the module).
+ */
 class RealtimeKitClientTest {
 
     private static final String ACCOUNT = "0123456789abcdef0123456789abcdef";
@@ -70,7 +75,7 @@ class RealtimeKitClientTest {
         assertThat(storage.path("secret").asString()).isEqualTo("inbox-secret-key");
         assertThat(storage.path("region").asString()).isEqualTo("auto");
         assertThat(storage.path("host").asString()).isEqualTo(ACCOUNT + ".r2.cloudflarestorage.com");
-        // la API real rechaza claves desconocidas en storage_config (400 «unrecognized_keys»)
+        // the real API rejects unknown keys in storage_config (400 "unrecognized_keys")
         assertThat(storage.has("account_id")).isFalse();
         assertThat(storage.has("accountId")).isFalse();
         assertThat(rec.path("realtimekit_bucket_config").path("enabled").asBoolean()).isTrue();

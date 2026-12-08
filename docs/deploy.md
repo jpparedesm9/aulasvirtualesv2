@@ -43,7 +43,7 @@
        con un valor menor el atacante podría falsificar su IP. Si pones Cloudflare delante del LB, suma un salto más.
      - Sin proxy (ejecución directa): `0`.
    - **`PROXY_TOKEN`**: el frontend (BFF) se identifica con `X-Proxy-Token`; con token válido el backend toma la IP del cliente de `X-Forwarded-For` y el tenant de `X-Forwarded-Host` tal como los envía el BFF. Sin token válido se aplica `PROXY_TRUSTED_HOPS`.
-5. **S3 externo accesible desde los navegadores.** El almacenamiento es **siempre un S3 externo** (Cloudflare R2 en producción); la plataforma no
+5. **S3 externo accesible desde los navegadores.** El almacenamiento es **siempre un S3 externo** (cualquiera compatible con S3; Cloudflare R2 en producción hasta el corte a OVHcloud, §59); la plataforma no
    instala ni levanta ningún S3 propio. Las URLs prefirmadas incrustan `S3_ENDPOINT`; el navegador sube/baja directamente.
    - El almacenamiento se configura desde el portal superadmin (`/console/settings/storage`, §6.8); `S3_ENDPOINT` y `S3_ACCESS_KEY` vacíos en el
      entorno significan «sin almacenamiento configurado» (`STORAGE_NOT_CONFIGURED`). `S3_PUBLIC_BASE_URL` apunta al dominio público del bucket.
@@ -51,8 +51,9 @@
      compartir origen con la aplicación. El slug `s3` está reservado para que ninguna institución colisione con ese host.
    - Las subidas desde el navegador son cross-origin hacia el bucket: necesita regla CORS (botón «Preparar bucket» del portal, que incluye los
      orígenes de los tenants y de los dominios propios verificados).
-   - Solo `t/*/pub/*` debe ser legible sin firma; los objetos `prv` solo con URL prefirmada. Con R2 se garantiza con la regla WAF de §2 y §6.8.
-     La app intenta aplicar una política de bucket al arrancar y, si el proveedor no la admite (R2 responde 501), lo registra y continúa.
+   - Solo `t/*/pub/*` debe ser legible sin firma; los objetos `prv` solo con URL prefirmada. Lo garantiza `aulasvirtuales-media` en `s3.<dominio>`, que solo sirve claves `t/<uuid>/pub/<año>/<uuid>` y responde 404 a todo lo demás (`prv/`, SCORM y respaldos), con cualquier proveedor (§59.9).
+     La regla WAF «Bloquear objetos privados de R2» (§2 y §6.8) solo hacía falta cuando el dominio público era el del bucket de R2: tras el despliegue de la fase 1 ya no protege nada que el Worker no proteja y se borra en el corte (§59.10).
+     La app intenta aplicar una política de bucket al arrancar y, si el proveedor la rechaza (R2 y OVHcloud no tienen políticas de bucket), lo registra una vez y continúa sin reintentar.
 6. **Documentación de la API:** `/v3/api-docs` y `/swagger-ui.html` están desactivadas en `prod`
    (`SPRINGDOC_ENABLED=false` por defecto). Actívalas solo temporalmente con `SPRINGDOC_ENABLED=true`.
 7. **Respaldos y custodia de claves.** La base se respalda sola, cifrada y fuera del servidor (§6.5.4; puesta en marcha en `infra/bin/README.md`). Las **dos** claves que
@@ -122,7 +123,7 @@ nombre anterior de `compose.prod.yml` (el compose de la API, renombrado el 2026-
   regla de ruta `/t/*/pub/*` (el resto responde 404) y fija `S3_PUBLIC_BASE_URL` al host del CDN. Configura también el CORS del bucket para las subidas prefirmadas.
   (c) **Cloudflare R2** (`S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com`): la lectura pública es todo-o-nada por bucket y no hay política por prefijo. Sirve el
   bucket privado y expón solo `pub/` con un Worker (o dominio propio con regla) que limite las rutas a `/t/*/pub/*`, y apunta `S3_PUBLIC_BASE_URL` a ese host.
-  **En producción (2026-10-14)** esto se cumple con una regla WAF personalizada en la zona: `(http.host eq "s3.aulasvirtuales.cloud" and http.request.uri.path contains "/prv/")` → Bloquear.
+  **En producción (2026-10-14, hasta la fase 1 de §59)** esto se cumple con una regla WAF personalizada en la zona: `(http.host eq "s3.aulasvirtuales.cloud" and http.request.uri.path contains "/prv/")` → Bloquear.
   Verifica tras cualquier cambio de dominio o bucket: `curl -sI https://s3.<dominio>/t/<tenant>/prv/<año>/<assetId>` debe dar `403` y un objeto `pub/` (logo) `200`.
   En todos los casos `S3_PUBLIC_BASE_URL` debe ser un origen distinto al de la app.
 - Despliegue:
@@ -796,7 +797,8 @@ Diagnóstico: si el portal muestra «No hay conexión con el servidor», el BFF 
 
 Notas:
 
-- R2 no implementa `GetBucketPolicy`/`PutBucketPolicy` (501): `BucketInitializer` lo trata como «sin políticas»; las lecturas públicas van por el dominio personalizado.
+- R2 no implementa `GetBucketPolicy`/`PutBucketPolicy` (501) y OVHcloud tampoco en las regiones normales: `BucketInitializer` trata cualquier rechazo del proveedor (salvo 429, 500, 502, 503 y 504, que se reintentan) como «sin políticas», lo registra en una línea y deja de reintentar; las lecturas públicas van por `aulasvirtuales-media` en `s3.<dominio>` (§59).
+- Para cambiar de proveedor sigue el runbook de §59: además del portal hay un secreto `STORAGE_S3` en cada Worker.
 - **Limitación:** `STORAGE_ORIGINS` (CSP de los Workers) sigue siendo estático. Si el portal cambia el endpoint o el dominio público, hay que copiar el valor de «Configuración del Worker público», actualizar `wrangler.jsonc` / `wrangler.admin.jsonc` y redesplegar ambos Workers. Lo dinámico está en el backlog.
 - `S3_ENDPOINT` y `S3_ACCESS_KEY` vacíos en el entorno significan «almacenamiento sin configurar» (los ajustes del portal mandan; sin ellos `STORAGE_NOT_CONFIGURED`). Para S3 de AWS con IAM hay que fijar `S3_ENDPOINT=https://s3.<región>.amazonaws.com`.
 - `BucketInitializer` no se reinicia al cambiar de bucket desde el portal: tras cambiar de bucket, reiniciar `app` (o prepararlo desde el portal).
@@ -1869,14 +1871,14 @@ Sin migración. Sin configurar, la reproducción sigue siendo el GET prefirmado 
 rollback es quitar dos variables.
 
 ### 22.1 Requisitos
-- El bucket R2 (`aulasvirtualescloud`) y los Workers deben estar en la **misma cuenta** de Cloudflare (el Worker lee el bucket por binding).
+- Ya **no hace falta** que el bucket y los Workers estén en la misma cuenta de Cloudflare ni que sea R2: el Worker lee el bucket por la **API S3** con el secreto `STORAGE_S3` (JSON con endpoint, región, bucket, clave de **solo lectura** y estilo de ruta; §59.5) y no declara `r2_buckets`. Sin ese secreto, o con un JSON inválido, responde `503` sin llamar al almacén.
 - Plan **Workers Paid** (cada `Range` del reproductor es una petición al Worker; el plan Free comparte 100 000/día con el frontend).
 - No debe existir un registro DNS `media` en la zona: `wrangler deploy` crea el dominio personalizado y la ruta (`media.<dominio>/*`, más
   específica que el comodín del Worker público, igual que `admin`).
 - Ninguna institución con slug `media` (el Worker taparía su host): `SELECT slug FROM tenant WHERE slug = 'media';` debe devolver 0 filas
   (a partir de esta versión el slug está reservado para altas y renombrados).
-- El dominio público de R2 (`s3.<dominio>`) **no** sirve `prv/` (regla WAF «Bloquear objetos privados de R2», §0): el Worker es la única vía
-  anónima a los vídeos y exige el token.
+- El host público `s3.<dominio>` lo sirve este mismo Worker (var `PUBLIC_HOST`) y **solo** responde claves `t/<uuid>/pub/<año>/<uuid>`; `prv/` no sale por ahí (§0.5, §59): el Worker
+  es la única vía anónima a los vídeos y exige el token.
 
 ### 22.2 Clave compartida y Worker
 1. `openssl rand -hex 32` → la clave. Guárdala en el gestor de secretos; va en dos sitios y nunca en el repositorio.
@@ -2839,7 +2841,7 @@ Spec: `docs/superpowers/specs/2026-11-03-reuniones-realtimekit-diseno.md` (sus �
 
 > **Antes de usarlo con usuarios reales hay que cerrar las «Verificaciones pendientes» de 34.5.** Nada de esto se ha probado contra RealtimeKit real ni en un navegador: el código se escribió contra la documentación pública de Cloudflare (2026-11-03) y contra un servidor falso en las pruebas. Todo lo marcado **POR VERIFICAR** es una suposición que solo se confirma en staging.
 
-**Qué hace:** un evento ONLINE del calendario puede ser «Reunión en la plataforma» (Cloudflare RealtimeKit). Docente y alumnos entran desde `https://<institución>/meet/<eventId>`; la reunión se crea en la primera entrada y **toda sesión se graba sola** como MP4 (H.264 + AAC, 720p, ≈300 MB/h) directamente en un bucket R2 «bandeja»; al terminar, el backend mueve el objeto al bucket principal como `asset` (copia entre buckets, sin descargar ni transcodificar) y el docente lo ve en la sección «Grabaciones» del evento y puede **publicarlo en el curso**, donde se reproduce como cualquier vídeo S3 (§22). Hay un **interruptor por institución** (`tenant_quota.meetings_enabled`, apagado por defecto) porque RealtimeKit factura por minuto. Los eventos con enlace externo (Meet, Zoom…) no cambian.
+**Qué hace:** un evento ONLINE del calendario puede ser «Reunión en la plataforma» (Cloudflare RealtimeKit). Docente y alumnos entran desde `https://<institución>/meet/<eventId>`; la reunión se crea en la primera entrada y **toda sesión se graba sola** como MP4 (H.264 + AAC, 720p, ≈300 MB/h) directamente en un bucket R2 «bandeja» (**opcional desde §59**: con el nombre del bucket de la bandeja vacío no hay bandeja y la grabación se queda 7 días en RealtimeKit, de donde el backend la importa por la URL de la API autenticada); al terminar, el backend mueve el objeto al bucket principal como `asset` (copia entre buckets, sin descargar ni transcodificar) y el docente lo ve en la sección «Grabaciones» del evento y puede **publicarlo en el curso**, donde se reproduce como cualquier vídeo S3 (§22). Hay un **interruptor por institución** (`tenant_quota.meetings_enabled`, apagado por defecto) porque RealtimeKit factura por minuto. Los eventos con enlace externo (Meet, Zoom…) no cambian.
 
 **Migración `V39__event_meeting.sql` (aditiva):**
 
@@ -2882,10 +2884,12 @@ En el panel de RealtimeKit (webhooks del app) registrar **un** webhook:
 
 **Consola de plataforma** (`https://admin.<dominio>/console/settings/realtimekit`, «Ajustes → Reuniones (RealtimeKit)»):
 
-1. Rellenar `account_id`, `app_id`, `api_token`, bucket de la bandeja, `inbox_access_key`, `inbox_secret_key` y, si los nombres reales de los presets difieren de los por defecto, `preset_host` y `preset_participant`. Los secretos se guardan cifrados con `SETTINGS_MASTER_KEY` y no se vuelven a mostrar; dejar un secreto en blanco al guardar lo conserva.
+> **La bandeja es opcional (§59).** Sin nombre de bucket de la bandeja, RealtimeKit queda configurado con cuenta, app y token; las dos claves de la bandeja se ignoran (no se pueden vaciar desde la consola: un secreto en blanco significa «sin cambios»), no se envía `storage_config` al crear la reunión y `RecordingImportJob` salta la bandeja y descarga por la URL de la API. Los pasos 4 a 8 de 34.1 solo hacen falta **con** bandeja, y esa bandeja, al ser un bucket R2 de la misma cuenta, se alcanza con las credenciales de almacenamiento del backend: tras pasar el almacenamiento principal a OVHcloud, la bandeja deja de ser alcanzable con ellas, por eso el corte a OVH la quita (§59.10).
+
+1. Rellenar `account_id`, `app_id`, `api_token`, bucket de la bandeja (opcional), `inbox_access_key`, `inbox_secret_key` y, si los nombres reales de los presets difieren de los por defecto, `preset_host` y `preset_participant`. Los secretos se guardan cifrados con `SETTINGS_MASTER_KEY` y no se vuelven a mostrar; dejar un secreto en blanco al guardar lo conserva.
 2. Guardar y pulsar **«Probar conexión»** (también acepta valores sin guardar). Devuelve dos comprobaciones:
    - **`apiOk`**: la cuenta, el app y el token de API existen y están autorizados (llamada de solo lectura a la API de RealtimeKit).
-   - **`inboxOk`**: **el backend alcanza la bandeja** (con las credenciales de almacenamiento del backend, 34.1 punto 6). **No prueba** que `inbox_access_key`/`inbox_secret_key` (las que usa RealtimeKit) sean válidas ni que tengan escritura: eso solo se comprueba con una grabación real (34.6).
+   - **`inboxOk`**: **`null` si no hay bandeja** (no se comprueba nada); si la hay, **el backend alcanza la bandeja** (con las credenciales de almacenamiento del backend, 34.1 punto 6). **No prueba** que `inbox_access_key`/`inbox_secret_key` (las que usa RealtimeKit) sean válidas ni que tengan escritura: eso solo se comprueba con una grabación real (34.6).
    - Códigos de error: `not-configured`, `api-unreachable`, `inbox-unreachable`.
 3. Mientras la plataforma no esté configurada (faltan cuenta, app, token o bandeja con sus credenciales) **solo la tarjeta de la consola** impide *activar* el interruptor de una institución (apagarlo siempre se puede). **La API no lo comprueba:** `PUT /api/platform/tenants/{id}/meetings` acepta el cambio aunque RealtimeKit no esté configurado. Tampoco afecta al diálogo del evento: `meetingsEnabled` en la página del calendario depende solo de la cuota de la institución, así que la opción «Reunión en la plataforma» **sí aparece** con el interruptor activo aunque falte configurar. La comprobación llega al entrar: `join` responde 409 `MEETINGS_NOT_CONFIGURED`.
 
@@ -3834,7 +3838,7 @@ ADR [[0117-scorm-contenido-en-dominio-aparte-y-nota-calculada]] (`memory/decisio
 - **La zona `kiwikoders.com` en la misma cuenta que los Workers** (`CLOUDFLARE_ACCOUNT_ID` del `Makefile`): el Worker declara el dominio personalizado `aulas-contenido.kiwikoders.com` y la ruta `aulas-contenido.kiwikoders.com/*` (`zone_name: kiwikoders.com`). `kiwikoders.com` ya usa los nameservers de Cloudflare (el mismo par que `aulasvirtuales.cloud`); confirmar en el panel que la zona está en **esta** cuenta (la misma que lista `aulasvirtuales-media` en Workers & Pages).
 - **DNS: no crear nada a mano.** El dominio personalizado lo crea el propio despliegue del Worker (`routes` con `custom_domain: true`, certificado incluido). Después Cloudflare muestra en DNS un registro de tipo **«Worker»** (`aulas-contenido` → `aulasvirtuales-scorm`, con proxy), un tipo que no se puede crear desde DNS → «Add record». **No crear antes un registro A, AAAA ni CNAME para `aulas-contenido`**: el despliegue falla por conflicto (si existe alguno, borrarlo primero). Alternativa manual, tras el primer despliegue: Workers & Pages → `aulasvirtuales-scorm` → Settings → Domains & Routes → Add → Custom domain → `aulas-contenido.kiwikoders.com`.
 - **El secreto:** `cd scorm-worker && pnpm wrangler secret put SCORM_SIGNING_KEY` (pegar la clave), el mismo valor que `SCORM_SIGNING_KEY` del backend; nunca en `vars` ni en el repositorio. Sin el secreto el Worker responde 503 a todo.
-- **El mismo bucket R2 por binding:** `BUCKET` → `aulasvirtualescloud`, el bucket donde escribe el backend (el del almacenamiento del portal, §6.8; el mismo que lee `aulasvirtuales-media`).
+- **El mismo bucket, leído por la API S3:** el Worker ya **no** tiene binding `BUCKET` (ni `r2_buckets`). Lee el bucket donde escribe el backend (el del almacenamiento del portal, §6.8; el mismo que lee `aulasvirtuales-media`) con el secreto **`STORAGE_S3`**: `cd scorm-worker && pnpm wrangler secret put STORAGE_S3` (JSON con endpoint, región, bucket, clave de **solo lectura** y estilo de ruta; ejemplo y pasos en §59.5). Sin el secreto, o con un JSON inválido, responde `503` con `Cache-Control: no-store`, como sin `SCORM_SIGNING_KEY`. Sirve igual con R2 que con OVHcloud.
 - **Aviso:** un paquete puede fijar cookies para `.kiwikoders.com` (no leerlas: cada subdominio es otro origen). **Las demás aplicaciones de `kiwikoders.com` no deben fiarse de cookies de dominio** (usar cookies de host, `__Host-`); en `aulasvirtuales.cloud` no cambia nada.
 
 **★ Qué cambia para las personas (decisiones de esta entrega):**
@@ -4757,3 +4761,220 @@ En la ficha de la institución (consola de plataforma), tarjeta «Reuniones en l
 
 - Los comentarios nuevos van en inglés (Natural Docs); queda por traducir lo que el cambio no tocó.
 - El texto de errores de Nexora que ve el usuario sale de las claves `error.meeting.service-suspended|service-disabled|budget-exceeded` (es/en).
+
+## 59. Cambiar de proveedor de almacenamiento (OVHcloud como destino; **sin migración**, sin variables nuevas)
+
+Spec `docs/superpowers/specs/2026-12-07-almacenamiento-independiente-del-proveedor-diseno.md` · plan `docs/superpowers/plans/2026-12-07-almacenamiento-independiente-del-proveedor.md` · decisiones: ADR [[0150-almacenamiento-independiente-del-proveedor]] (`memory/decisions/0150-almacenamiento-independiente-del-proveedor.md`). Implementado en `main` (commits `bd4a757c..9975494e` más el de documentación): **sin empujar, sin etiquetar, sin desplegar y sin probar nunca contra un OVHcloud real**. Las pruebas usan MinIO (imagen fijada por resumen en la CI y en Testcontainers). Los pasos 59.9 y 59.10 los ejecuta el usuario, uno por uno; nada de esto lo hace un agente (ni `wrangler secret put`, ni `rclone`, ni `wrangler deploy`, ni etiquetas).
+
+**Qué cambió en el código** (no hay migración Flyway y las claves de ajuste `storage.r2.*` **conservan su nombre**: `SettingsCipher` ata cada secreto al nombre de su clave y renombrarlas dejaría ilegibles las claves de acceso):
+
+- **Los dos Workers de borde leen por la API S3**, no por binding: `aulasvirtuales-media` (`media-worker/`) y `aulasvirtuales-scorm` (`scorm-worker/`) firman con SigV4 (`aws4fetch` 1.0.20) con el secreto **`STORAGE_S3`** y ya no declaran `r2_buckets`. Sin el secreto, o con un JSON inválido, responden `503` con `Cache-Control: no-store` y no llaman al almacén.
+- **Lo público sale por el borde:** `media-worker` sirve `s3.aulasvirtuales.cloud` (var `PUBLIC_HOST`) con `GET|HEAD /<clave>` sin token, **solo** para claves `t/<uuid>/pub/<año>/<uuid>`; todo lo demás es `404`. El objeto entero (hasta 32 MiB) se guarda en la Cache API (1 día en el borde, 1 hora en el navegador). La forma de la URL pública no cambia.
+- **Sondeo de capacidades** (`StorageProbe`): ocho pasos contra la configuración del formulario. **Obligatorios:** `roundtrip` (escribir, leer cabecera, leer, borrar), `range` (`206` con los bytes pedidos), `list-delete` (`ListObjectsV2` y `DeleteObjects`), `multipart` (dos partes, la primera de 5 MiB) y `presigned` (PUT y GET prefirmados por HTTP; el GET con `response-content-disposition`). **Opcionales:** `conditional-put` (`If-None-Match: *` da `412`), `copy` (`CopyObject` dentro del bucket) y `cors` (solo `GetBucketCors`; el sondeo nunca escribe CORS, política ni ciclo de vida). Los objetos de prueba viven en `_platform_healthcheck/<uuid>/` y se borran al terminar.
+- **Dos ajustes nuevos** en el portal: **estilo de ruta** (`storage.r2.path_style`) y **escritura condicional** (`storage.r2.conditional_put`, que guarda el sondeo, no se escribe a mano). Las variables `S3_PATH_STYLE` y `S3_CONDITIONAL_PUT` siguen valiendo como respaldo mientras el portal no tenga valor.
+- **La bandeja de RealtimeKit es opcional** (§34): con el nombre del bucket de la bandeja vacío no hay bandeja.
+
+### 59.1 Qué es un cambio de proveedor
+
+Cambiar de proveedor es **configuración, no código**: (1) la conexión del portal (`/console/settings/storage`) y (2) el secreto `STORAGE_S3` en **cada uno de los dos Workers** (`aulasvirtuales-media` y `aulasvirtuales-scorm`). **No hay versión de backend, ni etiqueta, ni redespliegue**: el backend recarga la conexión en caliente (caché de ajustes de hasta 30 s) y los Workers toman el secreto nuevo en la siguiente petición. Tampoco cambian las filas de la base (guardan la clave del objeto, `t/<tenant>/<pub|prv>/<año>/<id>`, nunca bucket ni endpoint) ni la forma de las URL públicas.
+
+- **Un solo almacén activo a la vez.** No hay convivencia de dos almacenes ni columna que diga en cuál vive cada archivo: con claves idénticas entre proveedores, un cambio con datos es `rclone sync` + cambio de configuración + segunda sincronización (59.7).
+- **Hay una ventana entre el paso del portal (59.4) y el secreto de los Workers (59.5):** en ella el backend ya escribe y firma contra el almacén nuevo, pero los Workers siguen leyendo el viejo, así que los vídeos MP4 directos y los paquetes SCORM nuevos dan `404` o `502` hasta el secreto. Haz los dos pasos seguidos y fuera de horas de clase.
+- **Fuera de alcance:** el bucket de respaldos de la base (`aulasvirtuales-backups`, §6.5.4) es otro bucket y se queda en R2; el servicio de vídeo ya guarda en OVHcloud por su cuenta.
+
+### 59.2 Requisitos
+
+1. **Un bucket privado y que ya exista** (el contrato y el portal no lo crean). Nada de lectura pública del bucket ni ACL públicas: lo público sale por `aulasvirtuales-media`.
+2. **Dos claves, separadas:**
+   - **Lectura y escritura** (backend): la que se pega en el portal. Debe poder escribir, leer, listar, borrar, subir por partes y copiar.
+   - **Solo lectura** (Workers): la que va en `STORAGE_S3`. Los Workers solo hacen `HEAD` y `GET`; una clave con escritura ahí es un riesgo innecesario.
+3. **El endpoint en `STORAGE_ORIGINS`** de `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc` (la CSP deja subir desde el navegador solo a los orígenes listados). Hoy lista el endpoint de R2, `https://s3.bhs.io.cloud.ovh.net`, `https://s3.aulasvirtuales.cloud` y `https://media.aulasvirtuales.cloud`: el de OVH BHS ya está, y el de R2 se conserva a propósito para volver atrás sin versión (59.8). **Con otro proveedor hay que añadir su origen y redesplegar los Workers del frontend** (`make deploy-workers`).
+4. **Datos del proveedor.** Para OVHcloud en BHS: endpoint `https://s3.bhs.io.cloud.ovh.net`, región `bhs`, **estilo de ruta activado**. Para R2: endpoint `https://<account-id>.r2.cloudflarestorage.com`, región `auto`.
+5. **Límites a conocer de OVHcloud:** una subida por PUT único admite hasta 5 GiB, y 300 PUT/s y 900 GET/s por bucket. No tiene políticas de bucket (`GetBucketPolicy`/`PutBucketPolicy`): la app lo registra una vez y sigue (59.4).
+6. **La zona de Cloudflare** de `aulasvirtuales.cloud` en la misma cuenta que los Workers (como hasta ahora; ya no hace falta que el bucket esté en esa cuenta).
+
+### 59.3 Pruebas de contrato contra el bucket nuevo (`make storage-contract`)
+
+Antes de tocar nada en producción, contra un **bucket de prueba** (el contrato escribe y borra objetos de prueba en él: nunca el bucket de producción con datos). Las seis variables son obligatorias; el bucket debe existir:
+
+```bash
+export STORAGE_CONTRACT_ENDPOINT='https://s3.bhs.io.cloud.ovh.net'
+export STORAGE_CONTRACT_REGION='bhs'
+export STORAGE_CONTRACT_BUCKET='aulasvirtuales-contrato'
+export STORAGE_CONTRACT_ACCESS_KEY='AKIAEJEMPLOFICTICIO'
+export STORAGE_CONTRACT_SECRET_KEY='clave-secreta-ficticia-no-usar'
+export STORAGE_CONTRACT_PATH_STYLE='true'
+# Opcional: STORAGE_CONTRACT_CONDITIONAL_PUT=false si el proveedor no hace el PUT condicional (por omisión true)
+make storage-contract
+```
+
+(Los valores del ejemplo son ficticios. Las claves reales no se escriben en un chat, en el repositorio ni en la historia del shell compartida.)
+
+Qué ejecuta, **en este orden** (si un bloque falla, `make` se detiene y los siguientes no corren):
+
+1. `media-worker`: `test/s3-bucket.integration.test.ts` (el adaptador `s3Bucket` contra el bucket: `HEAD`, `GET` con `Range`, claves con espacios, `+`, paréntesis y Unicode). Las pruebas de los Workers crean el bucket si falta.
+2. `scorm-worker`: la misma prueba con su copia del adaptador.
+3. Backend: `./mvnw -B test -Dtest='External*Storage*Test'`, es decir `ExternalObjectStorageContractTest` (todos los métodos de `ObjectStorage` sobre `S3ObjectStorage` real, URL prefirmadas por HTTP incluidas) y `ExternalStorageProbeTest` (el sondeo del portal).
+
+**Cómo leer el resultado:** correcto = Vitest termina con todas las pruebas en `passed` (dos veces) y Maven con `Tests run: N, Failures: 0, Errors: 0` y `BUILD SUCCESS`. Si falla:
+
+- El **nombre de la prueba** dice qué capacidad falla (`range`, `multipart`, firma prefirmada…): corresponde a un paso obligatorio del sondeo (59.1). Un paso obligatorio que falla significa que **ese proveedor no sirve tal cual**; no sigas con 59.4.
+- **`403` en todo:** clave sin permisos sobre el bucket o región equivocada. **`404` en todo:** el bucket no existe o el estilo de ruta está al revés.
+- **Solo falla el PUT condicional** y es la única diferencia: repite con `STORAGE_CONTRACT_CONDITIONAL_PUT=false`. El PUT condicional es opcional (sin él, una URL de subida puede reutilizarse 10 minutos para sobrescribir el objeto; es un aviso, no un error).
+- Si el fallo es del adaptador de los Workers y no del backend, **es código**: la fase 1 no cumplió su objetivo y hace falta una versión.
+
+Anota los resultados (qué pasó y qué no) en 59.10 paso 6.
+
+### 59.4 Portal: rellenar, «Probar conexión», «Guardar» y «Preparar bucket (CORS)»
+
+En `https://admin.<dominio>/console/settings/storage` (consola de plataforma, «Almacenamiento S3»):
+
+1. **Rellenar** endpoint, región, bucket, URL pública (`https://s3.aulasvirtuales.cloud`, **no cambia**: ese host lo sirve `aulasvirtuales-media`), clave de acceso y clave secreta (la de lectura y escritura), y **estilo de ruta**. Un secreto en blanco conserva el guardado.
+2. **«Probar conexión»**: ejecuta el sondeo sobre lo escrito en el formulario **sin guardarlo** y muestra la lista de pasos con correcto, falló o no soportado y su tiempo. Éxito: los cinco pasos obligatorios en «correcto». `conditional-put`, `copy` y `cors` pueden salir «no soportado» sin impedir nada (`conditional-put` muestra el aviso de las URL de subida reutilizables durante 10 minutos).
+3. **«Guardar»**: vuelve a ejecutar el sondeo, ahora sobre la configuración que el guardado dejaría en vigor, y **solo guarda si pasan todos los pasos obligatorios**. Si falla uno, responde `422` con la propiedad `step`, la pantalla dice «No se guardó: el almacén no pasó «<paso>»» y **nada se guarda**; el mensaje detallado del paso está en «Probar conexión». El valor de `conditional_put` se guarda con lo que el sondeo detectó. Guardar con el **endpoint en blanco** borra la conexión sin sondear (y borra también la marca de PUT condicional): vuelve «sin almacenamiento configurado».
+4. **«Preparar bucket (CORS)»**: aplica la regla CORS (orígenes de los tenants y de sus dominios propios verificados) y, al arrancar, la app intenta además la política de lectura pública. Si el proveedor no admite los patrones con comodín en el origen, aplica `*` y la pantalla lo dice («CORS aplicado con el origen «*»»). En el log de `app`:
+   - «Bucket … preparado» = bien.
+   - «El proveedor rechazó las políticas de bucket: los archivos públicos se sirven por el dominio público configurado» = **esperado en OVHcloud y en R2**: una sola línea INFO y deja de reintentar. Las respuestas transitorias del proveedor (429, 500, 502, 503, 504) sí se reintentan.
+5. **Copia el valor** de «Configuración del Worker público» (`STORAGE_ORIGINS`) y comprueba que es el que ya está en los dos `wrangler*.jsonc` (§6.8); si difiere, añade lo que falte y redespliega los Workers del frontend.
+
+Si «Guardar» falla en un paso obligatorio, **no sigas**: vuelve a 59.3 con la causa.
+
+### 59.5 Secreto `STORAGE_S3` en los dos Workers
+
+Desde tu máquina, con Node 24 (`source ~/.nvm/nvm.sh && nvm use 24`) y `CLOUDFLARE_ACCOUNT_ID` exportado como en `make deploy-workers`. El JSON es **una sola línea** con **los seis campos**, con la clave de **solo lectura** (los valores del ejemplo son ficticios):
+
+```json
+{"endpoint":"https://s3.bhs.io.cloud.ovh.net","region":"bhs","bucket":"aulasvirtuales","accessKeyId":"AKIAEJEMPLOFICTICIO","secretAccessKey":"clave-secreta-ficticia-no-usar","pathStyle":true}
+```
+
+`endpoint` es solo el origen (`https://host[:puerto]`, sin ruta ni barra final; `http://` únicamente para `localhost`/`127.0.0.1`). `pathStyle: true` usa `https://host/<bucket>/<clave>`; `false`, `https://<bucket>.host/<clave>`. Cualquier campo ausente o mal formado invalida todo el secreto (el Worker responde `503` sin decir qué campo).
+
+```bash
+cd media-worker && pnpm wrangler secret put STORAGE_S3
+cd ../scorm-worker && pnpm wrangler secret put STORAGE_S3
+```
+
+Pega el JSON cuando Wrangler lo pida (no lo pases por la línea de órdenes). Éxito: `Success! Uploaded secret STORAGE_S3` en cada uno. **Es el mismo valor en los dos Workers** (`src/storage-config.ts` es idéntico en ambos). El Worker lo usa desde la petición siguiente, sin `deploy`. Comprobación rápida: la URL pública de un logo (59.6 paso 2) responde `200`; un `503` con `Cache-Control: no-store` significa secreto ausente o inválido (revisa que sea JSON de una línea y los seis campos). Un `502` con `no-store` es que el almacén respondió algo inesperado (clave sin permiso de lectura, endpoint o estilo de ruta equivocados).
+
+### 59.6 Humo manual tras cada cambio de proveedor
+
+Con una institución de pruebas, en este orden:
+
+1. **Subir y bajar un documento:** profesor → un curso → subir un PDF a una lección → como alumno, descargarlo. Esperado: el archivo descargado es idéntico (compara su suma de verificación) y en la pestaña Red la subida va por `PUT` al endpoint del almacén sin errores de CSP ni CORS.
+2. **Ver un logo público:** subir un logo en los ajustes de la institución; el logo se ve y su URL es `https://s3.aulasvirtuales.cloud/t/<tenant>/pub/<año>/<id>`:
+
+   ```bash
+   curl -sI "https://s3.aulasvirtuales.cloud/t/<tenant>/pub/<año>/<id>" | grep -iE '^HTTP|content-type|x-content-type-options|access-control-allow-origin'   # 200, imagen, nosniff, *
+   curl -sI "https://s3.aulasvirtuales.cloud/t/<tenant>/prv/<año>/<id>" | head -1                                                                           # 404
+   ```
+
+   **Un objeto `prv/` en ese host debe dar `404`** (el Worker solo sirve `pub/`), con cualquier proveedor.
+3. **Reproducir un paquete SCORM:** abrir uno ya procesado como alumno: carga el contenido, avanza y el avance se guarda (§47). En `aulasvirtuales-scorm` (Workers & Pages → Logs) no hay `502`; ver también un recurso con `Range` (un vídeo dentro del paquete).
+4. **Reproducir un MP4 directo:** con la sesión de un alumno, `GET /bff/tenant/items/<itemId>/playback` de un vídeo S3 y las comprobaciones de §22.5 (200 con `accept-ranges: bytes`; `206` con `Range`; `400` sin firma).
+5. **Respaldo de institución:** «Respaldos» de la institución de pruebas → crear un respaldo → estado listo y descargarlo (el respaldo se escribe y se lee por el almacén).
+
+Un fallo en 1 o 5 es del backend y del portal (59.4); en 2, 3 o 4, de `STORAGE_S3` (59.5). Si no se arregla en pocos minutos, vuelta atrás (59.8).
+
+### 59.7 Con datos que conservar: `rclone sync` antes y después
+
+Las claves de objeto son idénticas entre proveedores, así que las filas siguen apuntando a objetos que existen. En el **primer corte se hace como ensayo del runbook aunque los datos sean prescindibles**; si el ensayo falla, no bloquea el corte, pero se anota.
+
+Configura dos remotos en `~/.config/rclone/rclone.conf` (claves ficticias; la de R2 puede ser la de solo lectura de los Workers y la de OVH la de escritura del backend):
+
+```ini
+[r2viejo]
+type = s3
+provider = Cloudflare
+access_key_id = AKIAEJEMPLOFICTICIO
+secret_access_key = clave-secreta-ficticia-no-usar
+endpoint = https://<account-id>.r2.cloudflarestorage.com
+acl = private
+
+[ovhnuevo]
+type = s3
+provider = Other
+access_key_id = AKIAEJEMPLOFICTICIO2
+secret_access_key = otra-clave-ficticia-no-usar
+endpoint = https://s3.bhs.io.cloud.ovh.net
+region = bhs
+force_path_style = true
+acl = private
+```
+
+1. **Antes del paso 59.4** (con la plataforma sirviendo desde el almacén viejo): primero en seco y, si la lista es la esperada, de verdad:
+
+   ```bash
+   rclone sync r2viejo:aulasvirtualescloud ovhnuevo:aulasvirtuales --exclude '_platform_healthcheck/**' --exclude '_contract/**' --dry-run
+   rclone sync r2viejo:aulasvirtualescloud ovhnuevo:aulasvirtuales --exclude '_platform_healthcheck/**' --exclude '_contract/**' --transfers 16 --progress
+   ```
+
+2. **Después del paso 59.5** (cuando ya nada escribe en el almacén viejo), la **misma orden** otra vez: copia solo lo escrito entre medias.
+3. Comprobar que quedaron iguales (el tamaño; los ETag de multiparte difieren entre proveedores y no sirven):
+
+   ```bash
+   rclone check r2viejo:aulasvirtualescloud ovhnuevo:aulasvirtuales --size-only --exclude '_platform_healthcheck/**' --exclude '_contract/**'
+   ```
+
+   Éxito: `0 differences found`. **El destino debe ser un bucket nuevo y vacío:** `sync` borra en el destino lo que no esté en el origen.
+
+### 59.8 Vuelta atrás
+
+**Los mismos pasos con los valores anteriores** (los que había antes del cambio: guárdalos antes de empezar, en el gestor de contraseñas):
+
+1. Portal (59.4) con el endpoint, región, bucket, claves y estilo de ruta anteriores → «Probar conexión» → «Guardar».
+2. `pnpm wrangler secret put STORAGE_S3` en los dos Workers (59.5) con el JSON anterior.
+3. Humo (59.6).
+
+No hace falta versión: `STORAGE_ORIGINS` conserva el origen del almacén viejo a propósito. Lo escrito en el almacén nuevo mientras estuvo activo **no vuelve solo**: con datos que conservar, `rclone sync` en sentido contrario (59.7 con los remotos intercambiados). Después de la fase 1 de 59.9 **no se vuelve a la lectura por binding**: el binding ya no existe en el código; volver atrás a R2 es volver a R2 por la API S3.
+
+### 59.9 Primer despliegue (fase 1: R2 por la API S3, sin cambiar de proveedor)
+
+Despliega todo lo de §59 con **R2 como almacén**, leído por su API S3: demuestra que nada depende ya del binding ni del dominio del bucket. Sigue [[como-desplegar]] (§6.5.6 y §6.5.7): fusionado y empujado a `main`, CI verde de ese commit, el `approve` del usuario en el host y la etiqueta `vX.Y.Z` (no hay migración, pero cambian el backend y los Workers; el número lo fija quien publique). **`main` no despliega; solo la etiqueta.** Los pasos, **en este orden exacto**:
+
+1. **Crear en R2 un token de solo lectura del bucket.** Cloudflare → R2 → *Manage API tokens* → token *Object Read only* **limitado al bucket `aulasvirtualescloud`** (un token genérico `cfut_` no sirve como credencial S3). Su *Access Key ID* y *Secret Access Key* se muestran **una sola vez**: guárdalos en el gestor de contraseñas; nunca en un chat.
+2. **`secret put STORAGE_S3` en los dos Workers, antes de etiquetar** (59.5), con el JSON de R2: endpoint `https://<account-id>.r2.cloudflarestorage.com`, región `auto`, bucket `aulasvirtualescloud`, el token del paso 1 y `pathStyle: true`. **Debe ir antes del despliegue:** un Worker nuevo sin binding y sin secreto responde `503` a todo. Es seguro hacerlo ya: los Workers desplegados todavía (código anterior, con binding) ignoran el secreto.
+3. **Quitar el dominio `s3.aulasvirtuales.cloud` del bucket R2 y su registro DNS.** R2 → bucket → Settings → Custom domains → quitar `s3.aulasvirtuales.cloud`, y borrar en DNS el registro que creó. **Si no, `wrangler deploy` no puede crear el dominio personalizado del Worker `aulasvirtuales-media`** (`s3.aulasvirtuales.cloud` con `custom_domain: true`). **Desde aquí hasta el despliegue del Worker, lo público (logos, avatares, portadas, temas) da error:** hazlo con la CI verde, el `approve` en la mano y los Workers listos para desplegar, y fuera de horas de clase.
+4. **Etiquetar y desplegar:** empujar la etiqueta `vX.Y.Z`, `deploy.sh` en el host (backend) y **después** los Workers desde el árbol limpio de la etiqueta:
+
+   ```bash
+   make deploy-workers WORKERS="media scorm"
+   ```
+
+   Éxito: `aulasvirtuales-media` muestra los dominios `media.aulasvirtuales.cloud` y `s3.aulasvirtuales.cloud`, y `aulasvirtuales-scorm` su dominio, sin errores de despliegue. Si `wrangler deploy` dice que el dominio ya existe, el paso 3 no se terminó (el registro DNS sigue ahí).
+5. **Humo** (59.6). Con R2 los pasos 2 a 4 son nuevos respecto a lo que ya funcionaba: confirma sobre todo que `https://s3.aulasvirtuales.cloud/t/<tenant>/pub/<año>/<id>` da `200` y que el mismo host con `prv/` da `404` (ya **no** `403` por WAF, porque ya no hay bucket detrás de ese dominio).
+
+Si algo falla y no se arregla enseguida: `rollback.sh` + `wrangler rollback` de los Workers a la versión anterior; el dominio de `s3.` hay que volver a conectarlo al bucket R2 (y quitarlo del Worker) a mano.
+
+### 59.10 Corte a OVHcloud (fase 2: solo configuración)
+
+Con la fase 1 estable. Si hiciera falta código en este punto, la fase 1 no cumplió su objetivo. **Se repiten 59.2 a 59.8 con OVHcloud como destino:**
+
+1. **Bucket y claves** (59.2): bucket privado en OVH BHS y dos claves, lectura y escritura (backend) y solo lectura (Workers).
+2. **`make storage-contract`** contra un bucket de prueba de OVH BHS (59.3), **incluidos los cinco pendientes de §6 del diseño**, que solo se resuelven aquí.
+3. **Portal** (59.4) con endpoint `https://s3.bhs.io.cloud.ovh.net`, región `bhs`, estilo de ruta activado, URL pública `https://s3.aulasvirtuales.cloud`, y «Preparar bucket (CORS)».
+4. **`STORAGE_S3` en los dos Workers** (59.5) con el JSON de OVH y la clave de solo lectura.
+5. **Humo** (59.6).
+6. **Con datos:** `rclone sync` antes del paso 3 y otra vez tras el paso 4 (59.7), como ensayo.
+7. **Vuelta atrás** preparada (59.8): anota los valores de R2 vigentes antes de empezar.
+
+Pasos únicos del primer corte, **después** de que el humo pase:
+
+8. **Vaciar el nombre del bucket de la bandeja de RealtimeKit** (`/console/settings/realtimekit`, §34): la bandeja es un bucket R2 y el backend ya no la alcanza con las credenciales de OVH. Guardar y «Probar conexión»: `apiOk: true` y **`inboxOk: null`** (sin bandeja no se comprueba). Las dos claves de la bandeja se quedan guardadas y se ignoran (no se pueden vaciar desde la consola). Las grabaciones nuevas se quedan 7 días en RealtimeKit y se importan por la URL de la API; las filas que ya llevan clave de bandeja también (el importador ignora la clave sin bandeja).
+9. **Borrar la regla WAF «Bloquear objetos privados de R2»** (Cloudflare → zona `aulasvirtuales.cloud` → Security → WAF → Custom rules): `(http.host eq "s3.aulasvirtuales.cloud" and http.request.uri.path contains "/prv/")`. Ya no protege nada que no proteja el Worker. Comprobación: `curl -sI https://s3.aulasvirtuales.cloud/t/<tenant>/prv/<año>/<id>` sigue dando `404`.
+10. **Anotar el resultado de §6 del diseño** (lo que OVHcloud hace de verdad) en `memory/knowledge/aprendizajes.md` y al final de la spec, con esta tabla:
+
+    | Pendiente de §6 | Resultado en OVH BHS |
+    |---|---|
+    | Escritura condicional (`If-None-Match: *`) → `412` | (pendiente) |
+    | `CopyObject` dentro del bucket | (pendiente) |
+    | `PutBucketCors` con origen comodín `https://*.<dominio>` (si da `400`, el código cae a `*`) | (pendiente) |
+    | Estado de `GetBucketPolicy`/`PutBucketPolicy` | (pendiente) |
+    | `Range` → `206`, `HEAD` con `Content-Type`, `response-content-disposition` en GET prefirmado | (pendiente) |
+
+    Si la escritura condicional no está soportada, la conexión queda con `conditional_put` apagado y el aviso de 10 minutos en la pantalla: es aceptable, no un fallo.
+
+**Decisión de operación abierta (no cambia el código):** OVH Standard en BHS vive en un solo centro de datos y los objetos no tienen copia en otro sitio. Antes del primer cliente de pago hay que decidir entre replicar a una segunda región (duplica el coste de almacenamiento), activar solo versionado (protege de borrados, no de perder el centro) o aceptar el riesgo.
+
+### 59.11 Pendiente
+
+La **tarea 11 del plan** (desplegar la fase 1 con R2 por la API S3, ejecutar el contrato contra un bucket de prueba de OVH y hacer el corte de la fase 2) es **manual y está pendiente de la orden del usuario**. Nada de §59 se ha ejecutado en un entorno real: ni el contrato contra OVH, ni el despliegue de los Workers sin binding, ni el cambio del dominio `s3.`.

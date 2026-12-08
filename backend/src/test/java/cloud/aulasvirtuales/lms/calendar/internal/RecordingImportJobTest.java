@@ -61,9 +61,11 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
- * Importación de la grabación a la biblioteca (spec 2026-11-03 §5.3 a §5.5): la fila {@code IMPORTING} pasa a {@code READY} con su asset
- * y un aviso al docente, con reintentos, arrendamiento contra importaciones dobles y sondeo de lo que el webhook no entregó.
- * El almacenamiento es el de memoria; la descarga por URL (solo https) se sustituye por un doble de {@link RecordingSourceFallback}.
+ * Class: RecordingImportJobTest
+ *
+ * Recording import into the library (spec 2026-11-03 sections 5.3 to 5.5): the {@code IMPORTING} row becomes {@code READY} with its
+ * asset and a notice to the teacher, with retries, a lease against double imports and a sweep for what the webhook did not deliver.
+ * Storage is the in-memory one; the download by URL (https only) is replaced by a double of {@link RecordingSourceFallback}.
  */
 @Import(RecordingImportJobTest.MemoryStorage.class)
 class RecordingImportJobTest extends AbstractIntegrationTest {
@@ -106,7 +108,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         rootId = BunnyTestSettings.rootId(dataSource);
         configureRealtimeKit();
         t = fixtures.provision("recimp");
-        // 2026-11-03T03:00Z son las 22:00 del día 2 en Guayaquil: el nombre del archivo lleva la fecha de la zona del evento
+        // 2026-11-03T03:00Z is 22:00 on day 2 in Guayaquil: the file name carries the date in the event's time zone
         eventId = as(() -> events.insert(new EventStore.Row(null, null, "Clase de Algebra", "", Instant.parse("2026-11-03T03:00:00Z"), 60,
                 "America/Guayaquil", "ONLINE", "https://zoom.us/j/1", null, null, t.adminUserId(), null, null, 0, null, null, null, false,
                 null, null, "REALTIMEKIT", null, null)));
@@ -129,7 +131,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
                 SettingKeys.REALTIMEKIT_INBOX_SECRET_KEY, "inbox-secret-key"));
     }
 
-    // ---- ayudas ----
+    // ---- helpers ----
 
     <T> T as(Supplier<T> action) { return TenantContext.runAs(t.tenantId(), action); }
 
@@ -155,7 +157,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
 
     private String inboxKey(String file) { return t.tenantId() + "/" + eventId + "/" + file; }
 
-    /** Fila {@code IMPORTING} como la deja el webhook, con su objeto ya en la bandeja si {@code inInbox}. */
+    /** An {@code IMPORTING} row as the webhook leaves it, with its object already in the inbox when {@code inInbox}. */
     private UUID importing(boolean inInbox) {
         UUID rtkId = UUID.randomUUID();
         String key = inboxKey("clase_abc.mp4");
@@ -170,7 +172,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
 
     private Row row(UUID id) { return as(() -> recordings.find(id).orElseThrow()); }
 
-    /** Un archivo ya descargado, que el doble de la descarga por URL entrega como asset. */
+    /** An already downloaded file, which the URL download double hands over as an asset. */
     private void stubDownload() {
         storage.putIn(DOWNLOADS, CLIP, "video/mp4", new byte[] {9, 8, 7});
         when(fallback.fetch(any(), any())).thenAnswer(inv -> assets.importFromBucket(DOWNLOADS, CLIP, inv.getArgument(1)));
@@ -199,7 +201,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         }
     }
 
-    // ---- importación ----
+    // ---- import ----
 
     @Test
     void importMovesObjectAndNotifiesCreator() {
@@ -246,7 +248,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
 
         job.run(t.tenantId(), id);
 
-        // la importación termina, pero la publicación sola la rechaza el curso cerrado: queda READY, con asset y sin ítem
+        // the import finishes, but the closed course rejects the publication on its own: it stays READY, with an asset and no item
         Row ready = row(id);
         assertThat(ready.status()).isEqualTo("READY");
         assertThat(ready.assetId()).isNotNull();
@@ -254,7 +256,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         assertThat(api.post(admin, "/api/tenant/events/" + courseEvent + "/recordings/" + id + "/publish", "{\"title\":\"Clase final\"}"))
                 .hasStatus(409);
 
-        // reabierto el periodo, la publicación a mano crea el ítem
+        // once the period is reopened, publishing by hand creates the item
         assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"ACTIVE\"}")).hasStatusOk();
         var published = api.post(admin, "/api/tenant/events/" + courseEvent + "/recordings/" + id + "/publish", "{\"title\":\"Clase final\"}");
         assertThat(published).hasStatus(201);
@@ -291,7 +293,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
             CompletableFuture<Void> first = CompletableFuture.runAsync(() -> job.run(t.tenantId(), id), pool);
             assertThat(entered.await(30, TimeUnit.SECONDS)).as("el primero está dentro de la importación").isTrue();
 
-            job.run(t.tenantId(), id);   // arrendamiento vigente: este vuelve al instante sin importar nada
+            job.run(t.tenantId(), id);   // lease still valid: this call returns at once without importing anything
 
             assertThat(fetches.get()).isEqualTo(1);
             assertThat(row(id).status()).isEqualTo("IMPORTING");
@@ -375,7 +377,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
 
     @Test
     void tenRetriesThenFailed() {
-        UUID id = importing(false);   // bandeja vacía y la API responde 500 cada vez
+        UUID id = importing(false);   // empty inbox and the API answers 500 every time
         for (int n = 1; n <= 9; n++) {
             rtk.failNextWith(500);
             job.run(t.tenantId(), id);
@@ -445,7 +447,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
     void storageErrorDoesNotFallBackToDownload() {
         UUID id = importing(true);
         rtk.setRecording(recordingIds.get(id), uploadedWithUrl(recordingIds.get(id), Instant.now().plus(Duration.ofHours(1))));
-        storage.copyFails(true);   // un fallo de almacenamiento que no es «el objeto no existe» (p. ej. un 403 en el origen)
+        storage.copyFails(true);   // a storage failure that is not "the object does not exist" (e.g. a 403 at the origin)
 
         job.run(t.tenantId(), id);
 
@@ -465,14 +467,14 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         assertThat(row(id).error()).isEqualTo("inbox-error#1");
 
         storage.copyFails(false);
-        service.sweep(Instant.now());   // recién fallada: el sondeo la deja para más tarde
+        service.sweep(Instant.now());   // just failed: the sweep leaves it for later
         assertThat(row(id).status()).isEqualTo("IMPORTING");
 
-        job.run(t.tenantId(), id);      // pero un reintento directo sí puede reclamarla: no hay arrendamiento
+        job.run(t.tenantId(), id);      // but a direct retry can claim it: there is no lease
         assertThat(row(id).status()).isEqualTo("READY");
     }
 
-    // ---- sondeo ----
+    // ---- sweep ----
 
     @Test
     void sweepPollsStaleRecordings() {
@@ -523,9 +525,9 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
     @Test
     void freshLeaseIsSkippedBySweep() {
         UUID leased = importing(true), justArrived = importing(true), expired = importing(true);
-        touch(leased, "30 minutes");        // arrendada por otra ejecución
-        touch(justArrived, "-1 minute");    // el aviso acaba de llegar: su oyente la importará
-        touch(expired, "-6 minutes");       // nadie la tomó en más de 5 min
+        touch(leased, "30 minutes");        // leased by another run
+        touch(justArrived, "-1 minute");    // the notice has just arrived: its listener will import it
+        touch(expired, "-6 minutes");       // nobody took it for more than 5 min
         Instant leasedBefore = row(leased).updatedAt(), arrivedBefore = row(justArrived).updatedAt();
 
         as(() -> { service.sweep(Instant.now()); return null; });
@@ -555,9 +557,9 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         assertThat(assetCount()).isEqualTo(1);
     }
 
-    // ---- el asset de esta ejecución no queda huérfano si la fila ya no es nuestra ----
+    // ---- this run's asset is not left orphaned if the row is no longer ours ----
 
-    /** Sirve el vídeo descargado {@code key} como asset; con {@code afterImport} se simula lo que ocurre justo antes de guardarlo en la fila. */
+    /** Serves the downloaded video {@code key} as an asset; {@code afterImport} simulates what happens right before it is saved on the row. */
     private void stubDownloadOf(String key, Runnable afterImport) {
         storage.putIn(DOWNLOADS, key, "video/mp4", new byte[] {9, 8, 7});
         when(fallback.fetch(any(), any())).thenAnswer(inv -> {
@@ -577,7 +579,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
     void eventDeletedWhileImportingDoesNotLeaveAnOrphanAsset() {
         UUID id = importingFromApi();
         int objectsBefore = storage.count();
-        // el evento (y con él la fila de la grabación, por cascada) desaparece justo antes de que el asset se guarde en ella
+        // the event (and with it the recording row, by cascade) disappears right before the asset is saved on it
         stubDownloadOf("evento-borrado.mp4", () -> superuser(j -> j.update("DELETE FROM event WHERE id = ?", eventId)));
 
         job.run(t.tenantId(), id);
@@ -597,7 +599,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         AtomicInteger calls = new AtomicInteger();
         when(fallback.fetch(any(), any())).thenAnswer(inv -> {
-            if (calls.incrementAndGet() == 1) {   // la primera ejecución se queda dentro hasta que la otra termine
+            if (calls.incrementAndGet() == 1) {   // the first run stays inside until the other one finishes
                 entered.countDown();
                 assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
                 return assets.importFromBucket(DOWNLOADS, "primero.mp4", inv.getArgument(1));
@@ -608,7 +610,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         try {
             CompletableFuture<Void> first = CompletableFuture.runAsync(() -> job.run(t.tenantId(), id), pool);
             assertThat(entered.await(30, TimeUnit.SECONDS)).isTrue();
-            touch(id, "-1 minute");   // el arrendamiento de la primera venció (cayó, o tardó más que él): otra ejecución toma la fila
+            touch(id, "-1 minute");   // the first run's lease expired (it crashed, or took longer than the lease): another run takes the row
 
             job.run(t.tenantId(), id);
             Row winner = row(id);
@@ -632,7 +634,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
     void assetOfARowGoneBetweenAttachAndReadyIsDeleted() {
         UUID id = importing(true);
         int objectsBefore = storage.count();
-        // el espía corre dentro de la transacción de cada llamada: se actúa justo ANTES de `ready`, cuando aún no ha bloqueado nada
+        // the spy runs inside each call's transaction: it acts right BEFORE `ready`, while nothing is locked yet
         doAnswer(inv -> {
             superuser(j -> j.update("DELETE FROM event_recording WHERE id = ?", id));
             return inv.callRealMethod();
@@ -648,7 +650,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
     @Test
     void assetTheRowAlreadyReferencesIsNeverDeletedWhenReadyReturnsFalse() {
         UUID id = importing(true);
-        // otra ejecución tomó la fila tras guardar nuestro asset y la dejó READY con ese mismo asset
+        // another run took the row after our asset was saved and left it READY with that same asset
         doAnswer(inv -> {
             superuser(j -> j.update("UPDATE event_recording SET status = 'READY' WHERE id = ?", id));
             return inv.callRealMethod();
@@ -666,7 +668,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
     @Test
     void unexpectedFailureCountsAnAttemptAndEndsFailed() {
         UUID id = importing(true);
-        superuser(j -> j.update("UPDATE event SET timezone = 'No/Existe' WHERE id = ?", eventId));   // el nombre del archivo no se puede componer
+        superuser(j -> j.update("UPDATE event SET timezone = 'No/Existe' WHERE id = ?", eventId));   // the file name cannot be composed
 
         job.run(t.tenantId(), id);
         Row first = row(id);
@@ -702,7 +704,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         UUID running = as(() -> events.insert(eventRow("En curso", 60)));
         as(() -> { events.setMeeting(stale, m1); events.setMeeting(running, m2); return null; });
         Instant now = Instant.now();
-        // 60 min de clase + 2 h de margen = 3 h: hace 4 h está vencida, hace 2 h sigue en curso
+        // 60 min of class + 2 h of margin = 3 h: 4 h ago it is overdue, 2 h ago it is still in progress
         as(() -> { events.setLive(m1, now.minus(Duration.ofHours(4))); events.setLive(m2, now.minus(Duration.ofHours(2))); return null; });
 
         as(() -> { service.sweep(now); return null; });
@@ -732,7 +734,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         assertThat(as(() -> events.find(live).orElseThrow().meetingLiveSince())).isNull();
     }
 
-    // ---- oyente ----
+    // ---- listener ----
 
     @Test
     void listenerOnlySubmitsToExecutor() throws Exception {
@@ -747,7 +749,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         }).when(job).run(any(), any());
         String caller = Thread.currentThread().getName();
 
-        publisher.publishEvent(new RecordingImportRequested(t.tenantId(), id));   // vuelve sin esperar a la importación
+        publisher.publishEvent(new RecordingImportRequested(t.tenantId(), id));   // returns without waiting for the import
 
         assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
         assertThat(row(id).status()).as("el oyente no importó en la hebra que publica").isEqualTo("IMPORTING");

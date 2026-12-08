@@ -27,7 +27,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-/** Consola de plataforma «Reuniones (RealtimeKit)»: ajustes, máscara de secretos, auditoría y «Probar conexión» (spec 2026-11-03 §6). */
+/**
+ * Class: PlatformRealtimeKitSettingsTest
+ *
+ * Platform console "Reuniones (RealtimeKit)": settings, secret masking, audit trail and the connection test (spec 2026-11-03 section 6).
+ */
 @Import(PlatformRealtimeKitSettingsTest.MemoryStorage.class)
 class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
 
@@ -61,7 +65,7 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
     @BeforeEach
     void login() throws Exception {
         fake.reset();
-        // un contador de límite de ritmo por test: los tests comparten JVM y minuto
+        // one rate-limit counter per test: the tests share the JVM and the minute
         ip = "198.51.101." + (++ipSeq % 250 + 1);
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
@@ -82,7 +86,7 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(json).exchange();
     }
 
-    /** Todos los campos obligatorios (presets aparte), apuntando al bucket {@code bucket}. */
+    /** All the required fields (presets aside), pointing at the bucket {@code bucket}. */
     String all(String bucket) {
         return ("{\"accountId\":\"%s\",\"appId\":\"%s\",\"apiToken\":\"%s\",\"inboxBucket\":\"%s\",\"inboxAccessKey\":\"%s\","
                 + "\"inboxSecretKey\":\"%s\"}").formatted(ACCOUNT, APP, TOKEN, bucket, ACCESS_KEY, SECRET_KEY);
@@ -104,7 +108,7 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
         assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_API_TOKEN, "last4")).isEqualTo(List.of("9876"));
         assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_ACCESS_KEY, "last4")).isEqualTo(List.of("4321"));
         assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_SECRET_KEY, "last4")).isEqualTo(List.of("5555"));
-        // los no secretos se devuelven tal cual
+        // non-secrets are returned as they are
         assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_ACCOUNT_ID, "value")).isEqualTo(List.of(ACCOUNT));
         assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_APP_ID, "value")).isEqualTo(List.of(APP));
         assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_BUCKET, "value")).isEqualTo(List.of(BUCKET));
@@ -118,9 +122,9 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
         var bad = send("PUT", BASE, "{\"accountId\":\"no-es-hexadecimal\"}");
         assertThat(bad).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
         assertThat(bad).bodyJson().extractingPath("$.field").isEqualTo(SettingKeys.REALTIMEKIT_ACCOUNT_ID);
-        // nada se guardó: el rechazo es previo a escribir
+        // nothing was saved: the rejection happens before writing
         assertThat(get()).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_ACCOUNT_ID, "set")).isEqualTo(List.of(false));
-        // y un valor inválido junto a uno válido no deja guardado el válido
+        // and an invalid value next to a valid one does not leave the valid one saved
         assertThat(send("PUT", BASE, "{\"inboxBucket\":\"" + BUCKET + "\",\"appId\":\"no-uuid\"}")).hasStatus(422)
                 .bodyJson().extractingPath("$.field").isEqualTo(SettingKeys.REALTIMEKIT_APP_ID);
         assertThat(get()).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_BUCKET, "set")).isEqualTo(List.of(false));
@@ -133,7 +137,7 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
         assertThat(kept).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
         assertThat(kept).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_API_TOKEN, "last4")).isEqualTo(List.of("9876"));
         assertThat(kept).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_SECRET_KEY, "last4")).isEqualTo(List.of("5555"));
-        // un secreto no enviado tampoco cambia; uno nuevo sí
+        // a secret that is not sent does not change either; a new one does
         assertThat(send("PUT", BASE, "{\"appId\":\"" + APP + "\"}")).hasStatusOk()
                 .bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_ACCESS_KEY, "last4")).isEqualTo(List.of("4321"));
         assertThat(send("PUT", BASE, "{\"apiToken\":\"rtk_api_token_Nuevo0001\"}")).hasStatusOk()
@@ -150,7 +154,7 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
             String text = e.action() + " " + e.key() + " " + e.detail();
             assertThat(text).doesNotContain(TOKEN).doesNotContain(ACCESS_KEY).doesNotContain(SECRET_KEY);
         }
-        // un PUT con solo secretos en blanco no cambia nada: la entrada solo nombra lo que de verdad se envió
+        // a PUT with only blank secrets changes nothing: the audit entry only names what was really sent
         assertThat(send("PUT", BASE, "{\"apiToken\":\"\"}")).hasStatusOk();
         assertThat(settings.recentAudit(50).stream().filter(e -> "calendar.realtimekit.update".equals(e.action())).findFirst().orElseThrow().id())
                 .isEqualTo(entry.id());
@@ -230,7 +234,7 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
         assertThat(r).bodyJson().extractingPath("$.inboxOk").isNull();
         assertThat(r).bodyJson().extractingPath("$.error").isEqualTo("not-configured");
         assertThat(fake.requests()).isEmpty();
-        // un cuerpo parcial tampoco basta
+        // a partial body is not enough either
         assertThat(send("POST", BASE + "/test", "{\"accountId\":\"" + ACCOUNT + "\"}")).hasStatusOk()
                 .bodyJson().extractingPath("$.error").isEqualTo("not-configured");
     }
@@ -250,14 +254,14 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
     @Test
     void testWithBodyOverridesSavedAndBlankFallsBackToSaved() {
         sendSetup();
-        // el secreto en blanco usa el guardado; el bucket propuesto (inaccesible) se prueba sin tocar el guardado
+        // a blank secret uses the stored one; the proposed (unreachable) bucket is tested without touching the stored one
         storage.unreachable("bandeja-rota");
         var r = send("POST", BASE + "/test", "{\"apiToken\":\"\",\"inboxBucket\":\"bandeja-rota\"}");
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.apiOk").isEqualTo(true);
         assertThat(r).bodyJson().extractingPath("$.error").isEqualTo("inbox-unreachable");
         assertThat(fake.requests()).anyMatch(q -> ("Bearer " + TOKEN).equals(q.authorization()));
         assertThat(get()).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_BUCKET, "value")).isEqualTo(List.of(BUCKET));
-        // un valor inválido en el cuerpo se rechaza igual que en el PUT
+        // an invalid value in the body is rejected just like in the PUT
         assertThat(send("POST", BASE + "/test", "{\"accountId\":\"zzz\"}")).hasStatus(422)
                 .bodyJson().extractingPath("$.field").isEqualTo(SettingKeys.REALTIMEKIT_ACCOUNT_ID);
     }

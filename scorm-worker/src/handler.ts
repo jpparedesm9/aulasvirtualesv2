@@ -3,21 +3,41 @@ import { cachePath, objectKey } from './paths';
 import { ORIGIN, TOKEN_CHARS, check, parse, type Claims } from './token';
 import type { HandlerEnv } from './types';
 
-/** Los archivos de un paquete no cambian (un paquete nuevo es otro `packageId`): 30 días en el borde. */
+/**
+ * Constant: EDGE_CACHE_CONTROL
+ *
+ * Cache policy stored with the edge copy. The files of a package never change (a new package is a new `packageId`), so they are
+ * kept for 30 days.
+ */
 const EDGE_CACHE_CONTROL = 'public, max-age=2592000, immutable';
 const BROWSER_CACHE_CONTROL = 'private, max-age=3600';
 
 const empty = (status: number, headers: Record<string, string> = {}) => new Response(null, { status, headers });
 
 /**
- * - `GET|HEAD /p/<token>/<ruta>`: un archivo del paquete firmado (`t/<tenant>/scorm/<packageId>/<ruta>`).
- * - `GET|HEAD /player/<token>`: la contenedora (`generated/player.html`).
+ * Function: handle
  *
- * Orden: secreto (503) → método (405) → ruta (404) → forma del token (400) → firma y caducidad (403) → ruta dentro del paquete (404).
- * Nunca pone cookies. `frame-ancestors` sale del origen firmado y se añade **después** de leer la caché, que no lo guarda.
+ * Serves the SCORM content Worker routes:
+ *
+ * - `GET|HEAD /p/<token>/<path>`: a file of the signed package (`t/<tenant>/scorm/<packageId>/<path>`), read from the bucket through
+ *   the S3 API.
+ * - `GET|HEAD /player/<token>`: the player page (`generated/player.html`).
+ *
+ * Checks run in this order: secret (503), method (405), route (404), token shape (400), signature and expiry (403), path inside the
+ * package (404). Never sets cookies. `frame-ancestors` comes from the signed origin and is added *after* reading the cache, which
+ * does not store it.
+ *
+ * Parameters:
+ *
+ *    request - Incoming request.
+ *    env     - Bucket, cache and signing secret the handler runs against.
+ *
+ * Returns:
+ *
+ *    The response to send; bucket failures are answered as 502, never thrown.
  */
 export async function handle(request: Request, env: HandlerEnv): Promise<Response> {
-  // Una clave vacía o solo con espacios es «sin clave», como `isBlank()` en el backend.
+  // A blank or whitespace-only key means "no key", like `isBlank()` in the backend.
   if (!env.signingKey?.trim()) return empty(503, { 'cache-control': 'no-store' });
   const url = new URL(request.url);
   const route = /^\/(p|player)\/([^/]*)(?:\/(.*))?$/s.exec(url.pathname);
@@ -39,7 +59,7 @@ async function authorize(rawToken: string, env: HandlerEnv): Promise<Claims | Re
   const parsed = TOKEN_CHARS.test(rawToken) ? parse(rawToken) : null;
   if (!parsed) return empty(400);
   if (!(await check(env.signingKey, parsed, env.now()))) return empty(403);
-  // El origen va a una cabecera: solo la forma que firma el backend (AulaOrigin). Igual que la ruta de desarrollo.
+  // The origin goes into a header: only the shape the backend signs (AulaOrigin) is accepted, as on the development route.
   if (!ORIGIN.test(parsed.claims.origin)) return empty(400);
   return parsed.claims;
 }
@@ -52,7 +72,7 @@ function securityHeaders(frameAncestors: string): Record<string, string> {
   };
 }
 
-/** La contenedora; con `HEAD`, las mismas cabeceras sin cuerpo. */
+/** The player page; for `HEAD`, the same headers without a body. */
 function player(request: Request, claims: Claims, env: HandlerEnv): Response {
   return new Response(request.method === 'HEAD' ? null : env.playerHtml, {
     status: 200,
@@ -82,7 +102,7 @@ async function file(request: Request, url: URL, claims: Claims, path: string, en
   }
 }
 
-/** Con `Range` (★ decisión 14): un solo tramo leído del bucket, sin caché; `null` si el `Range` no se entiende (se sirve entero). */
+/** With `Range`: a single span read from the bucket (via the S3 API) without caching; `null` when the `Range` is not understood (the whole object is served). */
 async function ranged(key: string, header: string, headers: Headers, env: HandlerEnv): Promise<Response | null> {
   const head = await env.bucket.head(key);
   if (!head) return empty(404);
@@ -100,7 +120,7 @@ async function ranged(key: string, header: string, headers: Headers, env: Handle
   return new Response(object.body, { status: 206, headers });
 }
 
-/** Sin `Range`: desde la caché del borde o, si no está, del bucket, y se guarda en segundo plano (solo el 200 entero, sin cookies). */
+/** Without `Range`: from the edge cache or, on a miss, from the bucket, storing it in the background (only the whole 200, no cookies). */
 async function whole(request: Request, cacheUrl: string, key: string, headers: Headers, env: HandlerEnv): Promise<Response> {
   const hit = await env.cache.match(cacheUrl);
   if (hit) {
@@ -123,10 +143,10 @@ async function whole(request: Request, cacheUrl: string, key: string, headers: H
   headers.set('etag', object.etag);
   headers.set('content-length', String(object.size));
   const [forClient, forCache] = object.body.tee();
-  // Lo guardado no lleva cabeceras por persona (frame-ancestors): se añaden al leer.
+  // What is stored carries no per-person headers (frame-ancestors): they are added when reading.
   const stored = new Headers({ 'content-type': headers.get('content-type')!, 'cache-control': EDGE_CACHE_CONTROL, etag: object.etag,
     'content-length': String(object.size) });
-  // Una escritura de caché fallida solo cuesta la siguiente lectura del bucket.
+  // A failed cache write only costs the next bucket read.
   env.waitUntil(env.cache.put(cacheUrl, new Response(forCache, { status: 200, headers: stored })).catch(() => undefined));
   return new Response(forClient, { status: 200, headers });
 }
@@ -141,8 +161,19 @@ function copy(from: Headers, to: Headers, names: string[]): void {
 type RangeResult = { kind: 'full' } | { kind: 'partial'; start: number; end: number } | { kind: 'unsatisfiable' };
 
 /**
- * Un solo rango `bytes=a-b`, `bytes=a-` o `bytes=-n`, recortado al tamaño (RFC 9110 §14.1.2), como `media-worker`. Varios rangos o una
- * forma desconocida se ignoran (respuesta entera); un rango imposible es `unsatisfiable` (416).
+ * Function: parseRange
+ *
+ * Parses a single `bytes=a-b`, `bytes=a-` or `bytes=-n` range, clamped to the size (RFC 9110 section 14.1.2), as `media-worker` does.
+ * Several ranges or an unknown form are ignored (whole response); an impossible range is `unsatisfiable` (416).
+ *
+ * Parameters:
+ *
+ *    header - Value of the `Range` request header.
+ *    size   - Total size of the object in bytes.
+ *
+ * Returns:
+ *
+ *    `full`, a `partial` span with inclusive `start` and `end`, or `unsatisfiable`.
  */
 export function parseRange(header: string, size: number): RangeResult {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());

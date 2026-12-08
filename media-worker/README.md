@@ -4,13 +4,22 @@ Worker de Cloudflare en `media.<dominio>` que sirve los vídeos privados desde l
 proveedor. Ya **no usa ningún binding**: lee el bucket por la **API S3** (peticiones firmadas con SigV4, `HEAD` y `GET` con `Range`),
 así que funciona con cualquier almacén compatible con S3. Valida un token HMAC que firma el backend y
 cachea el objeto **por trozos de 8 MiB** con claves sin token, así que todos los alumnos de un mismo centro de datos comparten la caché.
-Diseño: `docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md`. Despliegue: `docs/deploy.md` §22.
+Diseño: `docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md`. Despliegue: `docs/deploy.md` §22. Cambio de proveedor de almacenamiento y primer despliegue sin binding: `docs/deploy.md` §59 (ADR 0150).
 
 ## URL y token
 
 `GET|HEAD https://media.<dominio>/v/<key>?exp=<epoch s>&sig=<hex>` con `key = t/<tenant>/prv/<año>/<assetId>` y
 `sig = HMAC-SHA256(MEDIA_SIGNING_KEY, "v1\n" + key + "\n" + exp)` en hex minúsculas. Vigencia 1 h (`app.storage.edge.ttl`).
 Respuestas: 200/206 (`Range` de un solo rango), 400 (forma), 403 (firma o caducidad), 404, 405, 416, 502 (bucket), 503 (sin secreto).
+
+## Archivos públicos (`s3.<dominio>`)
+
+El mismo Worker sirve el host de la variable `PUBLIC_HOST` (`s3.aulasvirtuales.cloud`): `GET|HEAD /<clave>` **sin token**, solo para claves
+`t/<uuid>/pub/<año>/<uuid>` (logos, avatares, portadas). Todo lo demás, incluidos `prv/`, SCORM y respaldos, da `404` antes de tocar el
+almacén, con cualquier proveedor. Respuesta con el tipo guardado en el objeto, `x-content-type-options: nosniff` y
+`access-control-allow-origin: *`; el objeto entero (hasta 32 MiB) se guarda en la Cache API bajo `/_p/<clave>` (1 día en el borde, 1 hora en el
+navegador). La forma de la URL pública no cambia. Antes del primer despliegue hay que quitar ese dominio del bucket R2 y su registro DNS
+(`docs/deploy.md` §59.9); la regla WAF «Bloquear objetos privados de R2» deja de hacer falta.
 
 ## Configuración
 

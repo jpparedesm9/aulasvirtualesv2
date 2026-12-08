@@ -58,3 +58,6 @@ Spec aprobada: `docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-disen
   - informe de interacciones;
   - abrir el paquete en una ventana aparte;
   - excepciones por estudiante.
+
+## Actualización (2026-12-07): lectura por la API S3
+`scorm-worker` ya no tiene binding R2: lee los paquetes por la API S3 con el secreto `STORAGE_S3` (clave de solo lectura) y responde `503` sin él. La separación de dominios y el resto del diseño no cambian. Ver [[0150-almacenamiento-independiente-del-proveedor]].

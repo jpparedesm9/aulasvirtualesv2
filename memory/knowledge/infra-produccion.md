@@ -2,13 +2,24 @@
 tipo: conocimiento
 estado: vigente
 fecha: 2026-10-07
-actualizado: 2026-11-15
+actualizado: 2026-12-07
 tags: [infraestructura, produccion, proxmox, cloudflare, dns, portal-superadmin, respaldos, despliegue, age, restauracion]
 ---
 
 # Infraestructura de producción
 
 Decisión: [[0021-produccion-ct103-aulasvirtualescloud]]. Despliegue general: `docs/deploy.md`. Despliegue por etiqueta y respaldos: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] y la sección «Respaldos y despliegue por etiqueta» al final.
+
+
+## Almacenamiento y Workers sin binding (2026-12-07, en `main`, sin desplegar)
+
+Decisión: [[0150-almacenamiento-independiente-del-proveedor]]; operación: `docs/deploy.md` §59. **Producción sigue hoy con R2 y los Workers desplegados con binding** hasta la fase 1 (tarea 11, manual).
+
+- **Los Workers `aulasvirtuales-media` y `aulasvirtuales-scorm` ya no usan binding R2**: leen el bucket por la API S3 (SigV4, `aws4fetch`) con el secreto **`STORAGE_S3`** (JSON de una línea: endpoint, región, bucket, clave de **solo lectura**, secreta y `pathStyle`), puesto con `pnpm wrangler secret put STORAGE_S3` en cada uno. Sin él responden `503` con `no-store`. Ya no hace falta la misma cuenta de Cloudflare que el bucket.
+- **`s3.aulasvirtuales.cloud` pasa a ser un dominio del Worker `aulasvirtuales-media`** (var `PUBLIC_HOST`), no del bucket R2: solo sirve `t/<uuid>/pub/<año>/<uuid>`. Antes de desplegar hay que quitar el dominio del bucket R2 y su registro DNS.
+- **La regla WAF «Bloquear objetos privados de R2» se borra en el corte a OVH** (ya no protege nada que no proteja el Worker).
+- **Destino:** OVHcloud Object Storage BHS, endpoint `https://s3.bhs.io.cloud.ovh.net`, región `bhs`, estilo de ruta. No tiene políticas de bucket; un solo centro de datos y sin copia en otro sitio (decisión de operación abierta en [[0150-almacenamiento-independiente-del-proveedor]]).
+- El bucket de respaldos de la base (`aulasvirtuales-backups`) se queda en R2.
 
 ## Servidor
 - Host Proxmox Hetzner `94.130.223.29` (`ssh root@94.130.223.29`, solo llave). Acceso al panel por Cloudflare Tunnel en `proxmox.aulasvirtuales.cloud` (no tocar).
@@ -21,7 +32,7 @@ Decisión: [[0021-produccion-ct103-aulasvirtualescloud]]. Despliegue general: `d
 | Registro | Destino | Estado |
 |---|---|---|
 | `api` | A `188.40.169.110` (DNS only) | **hecho**, sirve el backend |
-| `s3` | custom domain del bucket **R2** `aulasvirtualescloud` (no apunta al servidor) | **hecho** (2026-10-07) |
+| `s3` | custom domain del bucket **R2** `aulasvirtualescloud` (no apunta al servidor); **tras la fase 1 de [[0150-almacenamiento-independiente-del-proveedor]] será dominio del Worker `aulasvirtuales-media`** | **hecho** (2026-10-07) |
 | `@` y `*` | ficticio proxied (A `192.0.2.1`) para que actúe el Worker | **hecho** |
 | `admin-api` | A `188.40.169.110` (proxied tras emitir el certificado con nube gris) | **hecho** (portal) |
 | `admin` | dominio personalizado del Worker `aulasvirtuales-admin` | **hecho** (portal) |

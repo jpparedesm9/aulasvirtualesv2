@@ -30,4 +30,6 @@ Un vídeo S3 ([[0028-video-s3-por-defecto-bunny-con-permiso]]) se reproducía co
 - **HLS/calidades adaptativas:** exige transcodificar; sigue siendo Bunny con permiso.
 - **Tabla de métricas:** una migración y un panel para una primera medición; el registro y los contadores bastan para decidir por institución.
 
+**Actualización 2026-12-07:** `media-worker` ya no lee por binding R2: lee por la API S3 con el secreto `STORAGE_S3` (clave de solo lectura) y además sirve lo público en `s3.<dominio>`. El resto del diseño (token, trozos de 8 MiB, caché) no cambia. Ver [[0150-almacenamiento-independiente-del-proveedor]].
+
 Relacionado: [[0028-video-s3-por-defecto-bunny-con-permiso]] · [[0025-archivos-solo-en-s3-videos-bunny]] · [[0017-almacenamiento-s3]] · [[0050-progreso-del-estudiante-latido-y-servidor]] · [[decisions/README|ADR]]

@@ -3,7 +3,7 @@
 Worker de Cloudflare en `aulas-contenido.kiwikoders.com` (un dominio registrable distinto de `aulasvirtuales.cloud`, ADR-0117) que
 sirve los paquetes SCORM descomprimidos (los lee por la API S3 del almacén) y la **contenedora**: la página que expone la API SCORM con
 [`scorm-again`](https://github.com/jcputney/scorm-again) (MIT, versión fijada en `package.json`) y habla con el aula solo por `postMessage`.
-Diseño: `docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-diseno.md` §6. Mismo patrón que `media-worker/`.
+Diseño: `docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-diseno.md` §6. Mismo patrón que `media-worker/`. Cambio de proveedor de almacenamiento y primer despliegue sin binding: `docs/deploy.md` §59 (ADR 0150).
 
 ## Rutas y token
 
@@ -49,6 +49,7 @@ de la API y envía en el acto (sin esperar las promesas de scorm-again), así qu
 - Secreto `SCORM_SIGNING_KEY` (`openssl rand -hex 32`), el mismo valor que `SCORM_SIGNING_KEY` del backend; nunca en `vars`.
 - Secreto `STORAGE_S3`: JSON con los seis campos. La clave debe ser **de solo lectura** (el Worker solo hace `HEAD` y `GET`).
   Sin él, o si no es un JSON válido, el Worker responde 503 sin llamar al almacén. `src/storage-config.ts` es idéntico al de `media-worker/` (lo comprueba una prueba).
+  Se pone en cada Worker con `pnpm wrangler secret put STORAGE_S3` **antes** de desplegar una versión sin binding (§59.5 y §59.9 de `docs/deploy.md`).
 
   ```json
   {"endpoint":"https://s3.<region>.<proveedor>","region":"<region>","bucket":"<bucket>","accessKeyId":"…","secretAccessKey":"…","pathStyle":true}

@@ -18,4 +18,6 @@ El backend nunca transporta bytes; escala con el bucket; un mismo código sirve 
 
 **Actualización 2026-10-07:** convertido en regla de proyecto (todo en S3; vídeos a bunny.net) en [[0025-archivos-solo-en-s3-videos-bunny]]; `ObjectStorage` gana `upload`/`download`/`putHeaders` para los respaldos del servidor.
 
+**Actualización 2026-12-07:** el almacén deja de ser R2 en concreto: es cualquier S3, con OVHcloud como destino, y «Guardar» exige que pasen los pasos obligatorios de un sondeo de capacidades; se añaden los ajustes de estilo de ruta y escritura condicional (las claves `storage.r2.*` no se renombran). Ver [[0150-almacenamiento-independiente-del-proveedor]].
+
 Relacionado: [[0013-multitenancy-rls]] · [[0016-temas-tokens]] · [[decisions/README|ADR]]

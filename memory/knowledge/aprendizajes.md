@@ -1,12 +1,21 @@
 ---
 tipo: conocimiento
-actualizado: 2026-12-06
+actualizado: 2026-12-07
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## Almacenamiento independiente del proveedor: lo que enseñó (2026-12-07) — ver [[0150-almacenamiento-independiente-del-proveedor]]
+- **`SettingsCipher` ata cada secreto al nombre de su clave de ajuste:** renombrar `storage.r2.access_key` y `storage.r2.secret_key` los deja ilegibles y el backend cae en silencio a las variables de entorno. Por eso las claves `storage.r2.*` conservan su nombre aunque ya no signifiquen «R2»; solo cambian los textos de la pantalla.
+- **El sondeo de capacidades no debe reescribir la configuración del bucket:** el paso `cors` solo lee (`GetBucketCors`). Escribir la regla CORS viva desde «Probar» pisaría la que dejó «Preparar bucket (CORS)». El sondeo tampoco escribe política ni ciclo de vida; los objetos de prueba van bajo `_platform_healthcheck/<uuid>/` y se borran al terminar.
+- **«Guardar» debe sondear la configuración que el guardado dejaría en vigor** (lo del formulario sobrepuesto a lo guardado), no solo lo escrito: un secreto en blanco significa «conserva el guardado». Guardar con el endpoint en blanco borra la conexión sin sondear y borra también la marca de escritura condicional.
+- **La imagen `minio/minio` ya no se puede bajar de Docker Hub.** Las pruebas (CI y Testcontainers) usan `cgr.dev/chainguard/minio@sha256:e7ca559d9f7c0b5f24f5f669bb92f40f3ca88d56273b808bf3a7c116c17d2ffa`, fijada por resumen.
+- **Un proveedor sin políticas de bucket (OVH, R2) no debe hacer reintentar para siempre al `BucketInitializer`:** 429, 500, 502, 503 y 504 son transitorios y se reintentan; cualquier otra respuesta de `Get/PutBucketPolicy` termina el paso con una línea INFO. Distinguir por estado, no tratar todo como transitorio ni todo como definitivo.
+- **Un `403` del almacén no es «no existe»** en los adaptadores de los Workers: `head` devuelve `null` solo con `404`; cualquier otro estado es excepción (`502`). Y un `Range` que el almacén ignora (devuelve el objeto entero) es un error, no datos válidos.
+- **Pendiente de verificar contra OVH real** (solo lo resuelve `make storage-contract`): escritura condicional, `CopyObject`, `PutBucketCors` con comodín, estado de `Get/PutBucketPolicy` y `Range`/`Content-Type`/`response-content-disposition`. Anotar aquí el resultado en el corte (`docs/deploy.md` §59.10).
 
 ## Reuniones con Nexora: lo que enseñó construirlas contra un servidor falso (2026-12-06) — ver [[0149-reuniones-con-nexora-como-segundo-proveedor]]
 - **Escanear los pares de tareas que comparten archivo o interfaz ANTES de despachar encontró cuatro choques** (las constantes `SettingKeys` que usaba una tarea y definía otra, `http` en `127.0.0.1` frente al servidor falso, el campo `provider` que la consola necesitaba y el barrido de RealtimeKit que habría cobrado dos veces los eventos Nexora). Resolverlos en el plan costó minutos; en código habrían sido rondas de revisión.

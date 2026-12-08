@@ -77,3 +77,6 @@ Fusionada en `main` (`03438ea6`) y desplegada en producción con el interruptor 
 
 ## Corrección (2026-11-05): ya no graba al empezar
 La decisión 1 del contexto («`record_on_start` graba desde el primer participante») se invierte: `record_on_start` = false y la grabación la inicia el anfitrión con el botón de la sala (v1.1.5). Requiere que el preset del anfitrión tenga permiso de grabar (preset en RealtimeKit); sin verificar contra RealtimeKit real que una grabación iniciada a mano use el `storage_config` de la reunión. Las reuniones creadas antes conservan la grabación automática.
+
+## Actualización (2026-12-07): la bandeja R2 es opcional
+Con el nombre del bucket de la bandeja vacío no hay bandeja: no se envía `storage_config`, la grabación se queda 7 días en RealtimeKit y `RecordingImportJob` la importa por la URL de la API autenticada; «Probar» devuelve `inboxOk: null`. Necesario porque el almacén principal puede pasar a OVHcloud y la bandeja es un bucket R2. Ver [[0150-almacenamiento-independiente-del-proveedor]].
