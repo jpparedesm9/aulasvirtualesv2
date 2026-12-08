@@ -27,7 +27,7 @@ Resultado buscado: **un solo almacén activo a la vez, cualquiera compatible con
 - Tocar el servicio de vídeo: ya guarda en OVH por su cuenta.
 - Subida multiparte desde el navegador.
 - Retirar RealtimeKit: se hará cuando Nexora grabe. Aquí solo se le quita la dependencia de R2 (§5.5).
-- Anotar en cada archivo en qué almacén vive. Se propuso en la conversación y **se retira** (decisión mía, §7): con un solo almacén activo las claves son idénticas entre proveedores, así que un cambio futuro con datos es `rclone sync` + cambio de configuración + segunda sincronización. La columna solo sirve para convivencia, que es no objetivo; añadirla después es una migración aditiva.
+- Anotar en cada archivo en qué almacén vive. Se propuso en la conversación y **se retira** (decisión mía, §7): con un solo almacén activo las claves son idénticas entre proveedores, así que un cambio futuro con datos es `rclone sync` al bucket nuevo y vacío + cambio de configuración + `rclone copy` de lo escrito entre medias (nunca un segundo `sync`, que borraría lo ya escrito en el almacén nuevo). La columna solo sirve para convivencia, que es no objetivo; añadirla después es una migración aditiva.
 
 **Anti-objetivos** (sería un fracaso aunque funcione)
 
@@ -186,7 +186,7 @@ Almacenamiento S3
 3. Portal: rellenar, probar, guardar, «Preparar bucket» (CORS).
 4. `wrangler secret put STORAGE_S3` en `media-worker` y `scorm-worker`.
 5. Humo manual (§5.4).
-6. Con datos que conservar: `rclone sync` antes del paso 3 y otra vez después. En el primer corte se hace como ensayo aunque los datos sean prescindibles.
+6. Con datos que conservar: `rclone sync` al bucket vacío antes del paso 3 y `rclone copy` después (nunca un segundo `sync`: borraría lo escrito en el almacén nuevo desde el cambio). En el primer corte se hace como ensayo aunque los datos sean prescindibles.
 
 Pasos únicos del primer corte: quitar el dominio `s3.aulasvirtuales.cloud` del bucket R2 y desplegar `media-worker` con esa ruta (fase 1); borrar la regla WAF; vaciar el nombre del bucket de la bandeja de RealtimeKit (fase 2).
 

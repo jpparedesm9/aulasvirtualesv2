@@ -4779,16 +4779,17 @@ Spec `docs/superpowers/specs/2026-12-07-almacenamiento-independiente-del-proveed
 
 Cambiar de proveedor es **configuración, no código**: (1) la conexión del portal (`/console/settings/storage`) y (2) el secreto `STORAGE_S3` en **cada uno de los dos Workers** (`aulasvirtuales-media` y `aulasvirtuales-scorm`). **No hay versión de backend, ni etiqueta, ni redespliegue**: el backend recarga la conexión en caliente (caché de ajustes de hasta 30 s) y los Workers toman el secreto nuevo en la siguiente petición. Tampoco cambian las filas de la base (guardan la clave del objeto, `t/<tenant>/<pub|prv>/<año>/<id>`, nunca bucket ni endpoint) ni la forma de las URL públicas.
 
-- **Un solo almacén activo a la vez.** No hay convivencia de dos almacenes ni columna que diga en cuál vive cada archivo: con claves idénticas entre proveedores, un cambio con datos es `rclone sync` + cambio de configuración + segunda sincronización (59.7).
+- **Un solo almacén activo a la vez.** No hay convivencia de dos almacenes ni columna que diga en cuál vive cada archivo: con claves idénticas entre proveedores, un cambio con datos es `rclone sync` al bucket nuevo y vacío + cambio de configuración + `rclone copy` de lo escrito entre medias (59.7; la segunda pasada nunca es `sync`, que borraría lo ya escrito en el almacén nuevo).
 - **Hay una ventana entre el paso del portal (59.4) y el secreto de los Workers (59.5):** en ella el backend ya escribe y firma contra el almacén nuevo, pero los Workers siguen leyendo el viejo, así que los vídeos MP4 directos y los paquetes SCORM nuevos dan `404` o `502` hasta el secreto. Haz los dos pasos seguidos y fuera de horas de clase.
+- **Las cachés del borde no van atadas al almacén:** tras un cambio, los Workers siguen sirviendo durante un tiempo lo que guardaron del almacén viejo (metadatos de vídeo hasta 30 días, trozos de vídeo y objetos públicos hasta un día). Si los datos se copiaron es inocuo (mismas claves y bytes); si no, un objeto que no existe en el almacén nuevo puede seguir viéndose un tiempo y fallar después.
 - **Fuera de alcance:** el bucket de respaldos de la base (`aulasvirtuales-backups`, §6.5.4) es otro bucket y se queda en R2; el servicio de vídeo ya guarda en OVHcloud por su cuenta.
 
 ### 59.2 Requisitos
 
-1. **Un bucket privado y que ya exista** (el contrato y el portal no lo crean). Nada de lectura pública del bucket ni ACL públicas: lo público sale por `aulasvirtuales-media`.
+1. **Un bucket privado y que ya exista.** Nada lo crea en un proveedor real: ni el portal, ni el contrato del backend, ni las pruebas de los Workers (estas solo crean su bucket contra un MinIO local en `localhost`/`127.0.0.1`, como en la CI). Nada de lectura pública del bucket ni ACL públicas: lo público sale por `aulasvirtuales-media`.
 2. **Dos claves, separadas:**
    - **Lectura y escritura** (backend): la que se pega en el portal. Debe poder escribir, leer, listar, borrar, subir por partes y copiar.
-   - **Solo lectura** (Workers): la que va en `STORAGE_S3`. Los Workers solo hacen `HEAD` y `GET`; una clave con escritura ahí es un riesgo innecesario.
+   - **Solo lectura** (Workers): la que va en `STORAGE_S3`. Los Workers solo hacen `HEAD` y `GET`; una clave con escritura ahí es un riesgo innecesario. Debe poder **leer objetos y listar el bucket** (en una política S3, `GetObject` y `ListBucket`): sin permiso de listado, el almacén responde `403` y no `404` a una clave que no existe, y los Workers convierten ese `403` en `502` (59.6 paso 2 lo comprueba).
 3. **El endpoint en `STORAGE_ORIGINS`** de `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc` (la CSP deja subir desde el navegador solo a los orígenes listados). Hoy lista el endpoint de R2, `https://s3.bhs.io.cloud.ovh.net`, `https://s3.aulasvirtuales.cloud` y `https://media.aulasvirtuales.cloud`: el de OVH BHS ya está, y el de R2 se conserva a propósito para volver atrás sin versión (59.8). **Con otro proveedor hay que añadir su origen y redesplegar los Workers del frontend:** una etiqueta ya despliega los Workers (§6.5.6, trabajo `workers` del `Release`); `make deploy-workers` es la alternativa manual.
 4. **Datos del proveedor.** Para OVHcloud en BHS: endpoint `https://s3.bhs.io.cloud.ovh.net`, región `bhs`, **estilo de ruta activado**. Para R2: endpoint `https://<account-id>.r2.cloudflarestorage.com`, región `auto`.
 5. **Límites de OVHcloud, según su documentación y por verificar:** una subida por PUT único admite hasta 5 GiB, y 300 PUT/s y 900 GET/s por bucket. No tiene políticas de bucket (`GetBucketPolicy`/`PutBucketPolicy`): la app lo registra una vez y sigue (59.4).
@@ -4813,7 +4814,7 @@ make storage-contract
 
 Qué ejecuta, **en este orden** (si un bloque falla, `make` se detiene y los siguientes no corren):
 
-1. `media-worker`: `test/s3-bucket.integration.test.ts` (el adaptador `s3Bucket` contra el bucket: `HEAD`, `GET` con `Range`, claves con espacios, `+`, paréntesis y Unicode). Las pruebas de los Workers crean el bucket si falta.
+1. `media-worker`: `test/s3-bucket.integration.test.ts` (el adaptador `s3Bucket` contra el bucket: `HEAD`, `GET` con `Range`, claves con espacios, `+`, paréntesis y Unicode). Las pruebas de los Workers miran el bucket con un `HEAD` y solo lo crean si falta **contra un MinIO local** (`localhost`/`127.0.0.1`); contra cualquier otro endpoint, un bucket inexistente detiene la prueba con «The bucket "…" must exist» y no se crea nada.
 2. `scorm-worker`: la misma prueba con su copia del adaptador.
 3. Backend: `./mvnw -B test -Dtest='External*Storage*Test'`, es decir `ExternalObjectStorageContractTest` (todos los métodos de `ObjectStorage` sobre `S3ObjectStorage` real, URL prefirmadas por HTTP incluidas) y `ExternalStorageProbeTest` (el sondeo del portal).
 
@@ -4824,7 +4825,7 @@ Qué ejecuta, **en este orden** (si un bloque falla, `make` se detiene y los sig
 - **Solo falla el PUT condicional** y es la única diferencia: repite con `STORAGE_CONTRACT_CONDITIONAL_PUT=false`. El PUT condicional es opcional (sin él, una URL de subida puede reutilizarse 10 minutos para sobrescribir el objeto; es un aviso, no un error).
 - Si el fallo es del adaptador de los Workers y no del backend, **es código**: la fase 1 no cumplió su objetivo y hace falta una versión.
 
-Anota los resultados (qué pasó y qué no) en 59.10 paso 6.
+Anota los resultados (qué pasó y qué no) en 59.10 paso 10.
 
 ### 59.4 Portal: rellenar, «Probar conexión», «Guardar» y «Preparar bucket (CORS)»
 
@@ -4866,17 +4867,23 @@ Con una institución de pruebas, en este orden:
 
    ```bash
    curl -sI "https://s3.aulasvirtuales.cloud/t/<tenant>/pub/<año>/<id>" | grep -iE '^HTTP|content-type|x-content-type-options|access-control-allow-origin'   # 200, imagen, nosniff, *
-   curl -sI "https://s3.aulasvirtuales.cloud/t/<tenant>/prv/<año>/<id>" | head -1                                                                           # 404
+   curl -sI "https://s3.aulasvirtuales.cloud/t/<tenant>/pub/<año>/00000000-0000-0000-0000-000000000000" | head -1                                         # 404
+   curl -sI "https://s3.aulasvirtuales.cloud/t/<tenant>/scorm/x" | head -1                                                                                 # 404
+   curl -sI "https://s3.aulasvirtuales.cloud/t/<tenant>/prv/<año>/<id>" | head -1                                                                           # 403 con la regla WAF; 404 sin ella
    ```
 
-   **Un objeto `prv/` en ese host debe dar `404`** (el Worker solo sirve `pub/`), con cualquier proveedor.
+   (`<tenant>` y `<id>` son UUID y `<año>` tiene cuatro cifras, como en la URL del logo.)
+
+   - **Una clave `pub/` bien formada que no existe da `404`.** Si da `502`, la clave de solo lectura de `STORAGE_S3` no puede listar el bucket (59.2).
+   - **La ruta `scorm/` da `404`:** la rechaza el propio Worker (solo sirve `t/<uuid>/pub/<año>/<uuid>`), sin regla WAF de por medio. Es la prueba de que el Worker por sí solo no sirve lo que no es `pub/`, con cualquier proveedor.
+   - **La ruta `prv/` da `403` mientras exista la regla WAF «Bloquear objetos privados de R2»** (va por host y ruta, no por bucket, y se evalúa antes que el Worker); **`404` una vez borrada** (59.10 paso 9). Cualquiera de los dos es correcto según la fase; un `200` no lo es nunca.
 3. **Reproducir un paquete SCORM:** abrir uno ya procesado como alumno: carga el contenido, avanza y el avance se guarda (§47). En `aulasvirtuales-scorm` (Workers & Pages → Logs) no hay `502`; ver también un recurso con `Range` (un vídeo dentro del paquete).
 4. **Reproducir un MP4 directo:** con la sesión de un alumno, `GET /bff/tenant/items/<itemId>/playback` de un vídeo S3 y las comprobaciones de §22.5 (200 con `accept-ranges: bytes`; `206` con `Range`; `400` sin firma).
 5. **Respaldo de institución:** «Respaldos» de la institución de pruebas → crear un respaldo → estado listo y descargarlo (el respaldo se escribe y se lee por el almacén).
 
 Un fallo en 1 o 5 es del backend y del portal (59.4); en 2, 3 o 4, de `STORAGE_S3` (59.5). Si no se arregla en pocos minutos, vuelta atrás (59.8).
 
-### 59.7 Con datos que conservar: `rclone sync` antes y después
+### 59.7 Con datos que conservar: `rclone sync` antes y `rclone copy` después
 
 Las claves de objeto son idénticas entre proveedores, así que las filas siguen apuntando a objetos que existen. En el **primer corte se hace como ensayo del runbook aunque los datos sean prescindibles**; si el ensayo falla, no bloquea el corte, pero se anota.
 
@@ -4902,21 +4909,27 @@ force_path_style = true
 acl = private
 ```
 
-1. **Antes del paso 59.4** (con la plataforma sirviendo desde el almacén viejo): primero en seco y, si la lista es la esperada, de verdad:
+1. **Antes del paso 59.4** (con la plataforma sirviendo desde el almacén viejo), `rclone sync` **a un bucket nuevo y vacío** (`sync` borra en el destino lo que no esté en el origen: aquí no hay nada que borrar). Primero en seco y, si la lista es la esperada, de verdad:
 
    ```bash
    rclone sync r2viejo:aulasvirtualescloud ovhnuevo:aulasvirtuales --exclude '_platform_healthcheck/**' --exclude '_contract/**' --dry-run
    rclone sync r2viejo:aulasvirtualescloud ovhnuevo:aulasvirtuales --exclude '_platform_healthcheck/**' --exclude '_contract/**' --transfers 16 --progress
    ```
 
-2. **Después del paso 59.5** (cuando ya nada escribe en el almacén viejo), la **misma orden** otra vez: copia solo lo escrito entre medias.
-3. Comprobar que quedaron iguales (el tamaño; los ETag de multiparte difieren entre proveedores y no sirven):
+2. **Justo después del paso 59.5** (cuando ya nada escribe en el almacén viejo), **`rclone copy`, nunca `sync`**, con las mismas exclusiones: copia lo escrito en el almacén viejo entre la primera pasada y el cambio, y no borra nada. Desde 59.4 el backend ya escribe en el almacén nuevo, y un `sync` borraría del destino todo lo subido desde entonces (las filas de la base seguirían apuntando a esas claves). Primero en seco: **la salida del `--dry-run` no debe listar ningún borrado** (ninguna línea `Skipped delete`); si lista alguno, la orden es un `sync`: no la ejecutes.
 
    ```bash
-   rclone check r2viejo:aulasvirtualescloud ovhnuevo:aulasvirtuales --size-only --exclude '_platform_healthcheck/**' --exclude '_contract/**'
+   rclone copy r2viejo:aulasvirtualescloud ovhnuevo:aulasvirtuales --exclude '_platform_healthcheck/**' --exclude '_contract/**' --dry-run
+   rclone copy r2viejo:aulasvirtualescloud ovhnuevo:aulasvirtuales --exclude '_platform_healthcheck/**' --exclude '_contract/**' --transfers 16 --progress
    ```
 
-   Éxito: `0 differences found`. **El destino debe ser un bucket nuevo y vacío:** `sync` borra en el destino lo que no esté en el origen.
+3. Comprobar que todo lo del almacén viejo está en el nuevo (el tamaño; los ETag de multiparte difieren entre proveedores y no sirven). `--one-way` porque el nuevo tiene además lo escrito desde el cambio, que no es una diferencia:
+
+   ```bash
+   rclone check r2viejo:aulasvirtualescloud ovhnuevo:aulasvirtuales --one-way --size-only --exclude '_platform_healthcheck/**' --exclude '_contract/**'
+   ```
+
+   Éxito: `0 differences found`.
 
 ### 59.8 Vuelta atrás
 
@@ -4926,7 +4939,7 @@ acl = private
 2. `pnpm wrangler secret put STORAGE_S3` en los dos Workers (59.5) con el JSON anterior.
 3. Humo (59.6).
 
-No hace falta versión: `STORAGE_ORIGINS` conserva el origen del almacén viejo a propósito. Lo escrito en el almacén nuevo mientras estuvo activo **no vuelve solo**: con datos que conservar, `rclone sync` en sentido contrario (59.7 con los remotos intercambiados). Después de la fase 1 de 59.9 **no se vuelve a la lectura por binding**: el binding ya no existe en el código; volver atrás a R2 es volver a R2 por la API S3.
+No hace falta versión: `STORAGE_ORIGINS` conserva el origen del almacén viejo a propósito. Lo escrito en el almacén nuevo mientras estuvo activo **no vuelve solo**: con datos que conservar, `rclone copy` en sentido contrario (59.7 paso 2 con los remotos intercambiados, también primero en seco y sin ningún borrado). **Nunca `rclone sync` en sentido contrario:** borraría del almacén viejo todo lo que el nuevo no tenga (por ejemplo, si la copia de ida fue parcial o se omitió). Después de la fase 1 de 59.9 **no se vuelve a la lectura por binding**: el binding ya no existe en el código; volver atrás a R2 es volver a R2 por la API S3.
 
 ### 59.9 Primer despliegue (fase 1: R2 por la API S3, sin cambiar de proveedor)
 
@@ -4934,14 +4947,14 @@ Despliega todo lo de §59 con **R2 como almacén**, leído por su API S3: demues
 
 1. **Crear en R2 un token de solo lectura del bucket.** Cloudflare → R2 → *Manage API tokens* → token *Object Read only* **limitado al bucket `aulasvirtualescloud`** (un token genérico `cfut_` no sirve como credencial S3). Su *Access Key ID* y *Secret Access Key* se muestran **una sola vez**: guárdalos en el gestor de contraseñas; nunca en un chat.
 2. **`secret put STORAGE_S3` en los dos Workers, antes de etiquetar** (59.5), con el JSON de R2: endpoint `https://<account-id>.r2.cloudflarestorage.com`, región `auto`, bucket `aulasvirtualescloud`, el token del paso 1 y `pathStyle: true`. **Debe ir antes del despliegue:** un Worker nuevo sin binding y sin secreto responde `503` a todo. Es seguro hacerlo ya: los Workers desplegados todavía (código anterior, con binding) ignoran el secreto.
-3. **Quitar el dominio `s3.aulasvirtuales.cloud` del bucket R2 y su registro DNS.** R2 → bucket → Settings → Custom domains → quitar `s3.aulasvirtuales.cloud`, y borrar en DNS el registro que creó. **Si no, `wrangler deploy` no puede crear el dominio personalizado del Worker `aulasvirtuales-media`** (`s3.aulasvirtuales.cloud` con `custom_domain: true`).
+3. **Quitar el dominio `s3.aulasvirtuales.cloud` del bucket R2, su registro DNS y la ruta sin Worker `s3.aulasvirtuales.cloud/*`**, las tres cosas en el mismo momento. R2 → bucket → Settings → Custom domains → quitar `s3.aulasvirtuales.cloud`, y borrar en DNS el registro que creó. **Si no, `wrangler deploy` no puede crear el dominio personalizado del Worker `aulasvirtuales-media`** (`s3.aulasvirtuales.cloud` con `custom_domain: true`). Además, la zona tiene una **ruta sin Worker** con el patrón exacto `s3.aulasvirtuales.cloud/*` (§6.2: `s3` está en la lista de rutas sin Worker), y `media-worker/wrangler.jsonc` declara esa misma ruta para `aulasvirtuales-media`. Bórrala: zona `aulasvirtuales.cloud` → Workers Routes → la ruta `s3.aulasvirtuales.cloud/*` sin Worker → Delete (o con la API, `GET /zones/<zone>/workers/routes` para hallar su `id` y `DELETE /zones/<zone>/workers/routes/<id>`). Desde la fase 1, `s3` deja de estar en la lista de rutas sin Worker de §6.2. **No está probado contra Cloudflare** si `wrangler deploy` se queda con esa ruta o falla por conflicto: se borra antes para no depender de ello.
    **Cuánto dura el corte de lo público (logos, avatares, portadas, temas):** desde que quitas el dominio hasta que termina el trabajo `workers` del `Release`. Si lo haces antes de empujar la etiqueta, el corte incluye la construcción de la imagen (`image`), la espera del `approve` y el despliegue del backend. **El momento recomendado es el más tardío posible:** en `release.yml` el trabajo `workers` depende de `backend` (`needs: [meta, backend]`) y `backend` solo arranca tras tu `approve` en el host, así que puedes quitar el dominio **después del `approve`, mientras corre `backend` y antes de que arranque `workers`**. Sigue el trabajo `backend` en Actions y quita el dominio cuando esté a punto de terminar. Si `workers` arranca antes de quitarlo, su `wrangler deploy` falla por el dominio: quítalo y relanza solo ese trabajo (Re-run). Hazlo siempre fuera de horas de clase.
-4. **Etiquetar y desplegar.** Empuja la etiqueta `vX.Y.Z`, da el `approve` en el host (`av-deploy-ci.sh approve <etiqueta>`) y **mira la ejecución `Release` en Actions** (trabajos `meta`, `image`, `backend` y `workers`): una etiqueta ya despliega todo, el backend y después los Workers (los dos frontales, `aulasvirtuales-media` y `aulasvirtuales-scorm`), con la misma secuencia que `make deploy-workers`; **no ejecutes `deploy.sh` ni `make deploy-workers` a mano a la vez** (sería un despliegue duplicado y con carrera). Éxito: el trabajo `workers` en verde y el humo del paso 5; `aulasvirtuales-media` muestra los dominios `media.aulasvirtuales.cloud` y `s3.aulasvirtuales.cloud`, y `aulasvirtuales-scorm` su dominio. Si `workers` falla con «el dominio ya existe», el paso 3 no se terminó (el registro DNS sigue ahí). **Solo si el trabajo `workers` falla y no se puede relanzar**, y con el backend ya desplegado, el respaldo manual desde tu máquina y el árbol limpio de la etiqueta es:
+4. **Etiquetar y desplegar.** Empuja la etiqueta `vX.Y.Z`, da el `approve` en el host (`av-deploy-ci.sh approve <etiqueta>`) y **mira la ejecución `Release` en Actions** (trabajos `meta`, `image`, `backend` y `workers`): una etiqueta ya despliega todo, el backend y después los Workers (los dos frontales, `aulasvirtuales-media` y `aulasvirtuales-scorm`), con la misma secuencia que `make deploy-workers`; **no ejecutes `deploy.sh` ni `make deploy-workers` a mano a la vez** (sería un despliegue duplicado y con carrera). Éxito: el trabajo `workers` en verde y el humo del paso 5; `aulasvirtuales-media` muestra los dominios `media.aulasvirtuales.cloud` y `s3.aulasvirtuales.cloud`, y `aulasvirtuales-scorm` su dominio. Si `workers` falla con «el dominio ya existe», el paso 3 no se terminó (el registro DNS sigue ahí). Si falla con un error de **ruta duplicada o en conflicto** para `s3.aulasvirtuales.cloud/*` (que el patrón ya existe o ya está asignado), es la ruta sin Worker del paso 3 que sigue ahí: bórrala y relanza solo el trabajo `workers` (Re-run). El texto exacto de ese error no está verificado: este caso **no se ha probado contra Cloudflare**. **Solo si el trabajo `workers` falla y no se puede relanzar**, y con el backend ya desplegado, el respaldo manual desde tu máquina y el árbol limpio de la etiqueta es:
 
    ```bash
    make deploy-workers WORKERS="media scorm"
    ```
-5. **Humo** (59.6). Con R2 los pasos 2 a 4 son nuevos respecto a lo que ya funcionaba: confirma sobre todo que `https://s3.aulasvirtuales.cloud/t/<tenant>/pub/<año>/<id>` da `200` y que el mismo host con `prv/` da `404` (ya **no** `403` por WAF, porque ya no hay bucket detrás de ese dominio).
+5. **Humo** (59.6). Con R2 los pasos 2 a 4 son nuevos respecto a lo que ya funcionaba: confirma sobre todo que `https://s3.aulasvirtuales.cloud/t/<tenant>/pub/<año>/<id>` da `200`, que una clave `pub/` inexistente da `404` y que el mismo host con `scorm/` da `404` (lo rechaza el propio Worker). **Con `prv/` sigue dando `403`** en esta fase: la regla WAF «Bloquear objetos privados de R2» va por host y ruta, no por bucket, se evalúa antes que el Worker y no se borra hasta 59.10 paso 9; un `403` aquí es lo esperado y **no** es motivo de vuelta atrás.
 
 Si algo falla y no se arregla enseguida: `rollback.sh` + `wrangler rollback` de los Workers a la versión anterior; el dominio de `s3.` hay que volver a conectarlo al bucket R2 (y quitarlo del Worker) a mano.
 
@@ -4954,13 +4967,13 @@ Con la fase 1 estable. Si hiciera falta código en este punto, la fase 1 no cump
 3. **Portal** (59.4) con endpoint `https://s3.bhs.io.cloud.ovh.net`, región `bhs`, estilo de ruta activado, URL pública `https://s3.aulasvirtuales.cloud`, y «Preparar bucket (CORS)».
 4. **`STORAGE_S3` en los dos Workers** (59.5) con el JSON de OVH y la clave de solo lectura.
 5. **Humo** (59.6).
-6. **Con datos** (59.7), como ensayo: `rclone sync` antes del paso 3 de esta lista (portal, 59.4) y otra vez tras el paso 4 de esta lista (`STORAGE_S3`, 59.5).
+6. **Con datos** (59.7), como ensayo: `rclone sync` al bucket vacío antes del paso 3 de esta lista (portal, 59.4) y **`rclone copy` (nunca `sync`) justo después del paso 4** de esta lista (`STORAGE_S3`, 59.5), antes de que el humo del paso 5 suba nada; su `--dry-run` no debe listar ningún borrado, y el `rclone check` final va con `--one-way`.
 7. **Vuelta atrás** preparada (59.8): anota los valores de R2 vigentes antes de empezar.
 
 Pasos únicos del primer corte, **después** de que el humo (paso 5 de esta lista, 59.6) pase:
 
 8. **Vaciar el nombre del bucket de la bandeja de RealtimeKit** (`/console/settings/realtimekit`, §34): la bandeja es un bucket R2 y el backend ya no la alcanza con las credenciales de OVH. Guardar y «Probar conexión»: `apiOk: true` y **`inboxOk: null`** (sin bandeja no se comprueba). Las dos claves de la bandeja se quedan guardadas y se ignoran (no se pueden vaciar desde la consola). Las grabaciones nuevas se quedan 7 días en RealtimeKit y se importan por la URL de la API; las filas que ya llevan clave de bandeja también (el importador ignora la clave sin bandeja).
-9. **Borrar la regla WAF «Bloquear objetos privados de R2»** (Cloudflare → zona `aulasvirtuales.cloud` → Security → WAF → Custom rules): `(http.host eq "s3.aulasvirtuales.cloud" and http.request.uri.path contains "/prv/")`. Ya no protege nada que no proteja el Worker. Comprobación: `curl -sI https://s3.aulasvirtuales.cloud/t/<tenant>/prv/<año>/<id>` sigue dando `404`.
+9. **Borrar la regla WAF «Bloquear objetos privados de R2»** (Cloudflare → zona `aulasvirtuales.cloud` → Security → WAF → Custom rules): `(http.host eq "s3.aulasvirtuales.cloud" and http.request.uri.path contains "/prv/")`. Ya no protege nada que no proteja el Worker. Comprobación: `curl -sI https://s3.aulasvirtuales.cloud/t/<tenant>/prv/<año>/<id>` pasa a dar `404` (hasta ahora daba `403` por la regla): lo rechaza el Worker.
 10. **Anotar el resultado de §6 del diseño** (lo que OVHcloud hace de verdad) en `memory/knowledge/aprendizajes.md` y al final de la spec, con esta tabla:
 
     | Pendiente de §6 | Resultado en OVH BHS |

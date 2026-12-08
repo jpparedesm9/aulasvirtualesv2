@@ -470,7 +470,7 @@ git add backend frontend && git commit -m "feat(calendar): RealtimeKit works wit
   4. Portal: rellenar, «Probar», «Guardar», «Preparar bucket».
   5. `pnpm wrangler secret put STORAGE_S3` en `media-worker` y `scorm-worker`, con el JSON de ejemplo (claves ficticias).
   6. Humo: subir y bajar un documento; ver un logo público; reproducir un paquete SCORM; reproducir un MP4 directo; respaldo de institución.
-  7. Con datos: `rclone sync` antes del paso 4 y otra vez después; ejemplo con dos remotos.
+  7. Con datos: `rclone sync` al bucket vacío antes del paso 4 y `rclone copy` después (nunca un segundo `sync`: borraría lo escrito en el almacén nuevo desde el cambio); ejemplo con dos remotos.
   8. Vuelta atrás: los mismos pasos con los valores anteriores.
   9. **Primer despliegue (fase 1, R2 por API S3), en este orden exacto:** crear en R2 un token de solo lectura del bucket; `secret put STORAGE_S3` en los dos Workers **antes** de etiquetar (un Worker sin binding y sin secreto responde `503`); quitar el dominio `s3.aulasvirtuales.cloud` del bucket R2 y su registro DNS (si no, `wrangler deploy` no puede crear el dominio del Worker; hasta el despliegue lo público da error); etiquetar y desplegar; humo.
   10. **Corte a OVH (fase 2):** pasos 2 a 7 con OVH; vaciar el nombre del bucket de la bandeja de RealtimeKit; borrar la regla WAF «Bloquear objetos privados de R2»; anotar el resultado de §6 del diseño.
