@@ -790,7 +790,7 @@ Diagnóstico: si el portal muestra «No hay conexión con el servidor», el BFF 
 
 ### 6.8 Almacenamiento (R2) desde el portal
 
-1. En Cloudflare → R2: bucket `aulasvirtualescloud`, región `auto`, y dominio personalizado `s3.aulasvirtuales.cloud` conectado al bucket (la URL pública de objetos es `<base>/<clave>`, sin prefijo de bucket).
+1. En Cloudflare → R2: bucket `aulasvirtualescloud`, región `auto`. **El dominio personalizado `s3.aulasvirtuales.cloud` ya no se conecta al bucket** desde la fase 1 de §59 (59.9 paso 3): lo sirve el Worker `aulasvirtuales-media` y la URL pública de objetos sigue siendo `<base>/<clave>`, sin prefijo de bucket. (Hasta esa fase, en producción el dominio sigue conectado al bucket.)
 2. R2 → *Manage API tokens* → token *Object Read & Write* limitado al bucket; da *Access Key ID* y *Secret Access Key*. Un token genérico de «Mi perfil → API Tokens» (prefijo `cfut_`) **no** sirve como credencial S3. Nunca pegar tokens en un chat; si ocurre, revocarlos.
 3. Portal → Almacenamiento: endpoint `https://<account-id>.r2.cloudflarestorage.com`, región, bucket, URL pública, access key y secret key → **Probar conexión** → **Guardar** → **Preparar bucket (CORS)**. Las claves quedan cifradas en `platform_setting` (AES-GCM con `SETTINGS_MASTER_KEY`).
 4. `app` recarga el cliente S3 en caliente (caché de ajustes de hasta 30 s) sin reiniciar; en el log aparece «Bucket aulasvirtualescloud preparado».
@@ -4788,9 +4788,9 @@ Cambiar de proveedor es **configuración, no código**: (1) la conexión del por
 2. **Dos claves, separadas:**
    - **Lectura y escritura** (backend): la que se pega en el portal. Debe poder escribir, leer, listar, borrar, subir por partes y copiar.
    - **Solo lectura** (Workers): la que va en `STORAGE_S3`. Los Workers solo hacen `HEAD` y `GET`; una clave con escritura ahí es un riesgo innecesario.
-3. **El endpoint en `STORAGE_ORIGINS`** de `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc` (la CSP deja subir desde el navegador solo a los orígenes listados). Hoy lista el endpoint de R2, `https://s3.bhs.io.cloud.ovh.net`, `https://s3.aulasvirtuales.cloud` y `https://media.aulasvirtuales.cloud`: el de OVH BHS ya está, y el de R2 se conserva a propósito para volver atrás sin versión (59.8). **Con otro proveedor hay que añadir su origen y redesplegar los Workers del frontend** (`make deploy-workers`).
+3. **El endpoint en `STORAGE_ORIGINS`** de `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc` (la CSP deja subir desde el navegador solo a los orígenes listados). Hoy lista el endpoint de R2, `https://s3.bhs.io.cloud.ovh.net`, `https://s3.aulasvirtuales.cloud` y `https://media.aulasvirtuales.cloud`: el de OVH BHS ya está, y el de R2 se conserva a propósito para volver atrás sin versión (59.8). **Con otro proveedor hay que añadir su origen y redesplegar los Workers del frontend:** una etiqueta ya despliega los Workers (§6.5.6, trabajo `workers` del `Release`); `make deploy-workers` es la alternativa manual.
 4. **Datos del proveedor.** Para OVHcloud en BHS: endpoint `https://s3.bhs.io.cloud.ovh.net`, región `bhs`, **estilo de ruta activado**. Para R2: endpoint `https://<account-id>.r2.cloudflarestorage.com`, región `auto`.
-5. **Límites a conocer de OVHcloud:** una subida por PUT único admite hasta 5 GiB, y 300 PUT/s y 900 GET/s por bucket. No tiene políticas de bucket (`GetBucketPolicy`/`PutBucketPolicy`): la app lo registra una vez y sigue (59.4).
+5. **Límites de OVHcloud, según su documentación y por verificar:** una subida por PUT único admite hasta 5 GiB, y 300 PUT/s y 900 GET/s por bucket. No tiene políticas de bucket (`GetBucketPolicy`/`PutBucketPolicy`): la app lo registra una vez y sigue (59.4).
 6. **La zona de Cloudflare** de `aulasvirtuales.cloud` en la misma cuenta que los Workers (como hasta ahora; ya no hace falta que el bucket esté en esa cuenta).
 
 ### 59.3 Pruebas de contrato contra el bucket nuevo (`make storage-contract`)
@@ -4818,7 +4818,7 @@ Qué ejecuta, **en este orden** (si un bloque falla, `make` se detiene y los sig
 
 **Cómo leer el resultado:** correcto = Vitest termina con todas las pruebas en `passed` (dos veces) y Maven con `Tests run: N, Failures: 0, Errors: 0` y `BUILD SUCCESS`. Si falla:
 
-- El **nombre de la prueba** dice qué capacidad falla (`range`, `multipart`, firma prefirmada…): corresponde a un paso obligatorio del sondeo (59.1). Un paso obligatorio que falla significa que **ese proveedor no sirve tal cual**; no sigas con 59.4.
+- El **nombre de la prueba** dice qué capacidad falla (`range`, `multipart`, firma prefirmada…): corresponde a un paso obligatorio del sondeo (lista en la introducción de §59). Un paso obligatorio que falla (los pasos del sondeo están en la introducción de §59) significa que **ese proveedor no sirve tal cual**; no sigas con 59.4.
 - **`403` en todo:** clave sin permisos sobre el bucket o región equivocada. **`404` en todo:** el bucket no existe o el estilo de ruta está al revés.
 - **Solo falla el PUT condicional** y es la única diferencia: repite con `STORAGE_CONTRACT_CONDITIONAL_PUT=false`. El PUT condicional es opcional (sin él, una URL de subida puede reutilizarse 10 minutos para sobrescribir el objeto; es un aviso, no un error).
 - Si el fallo es del adaptador de los Workers y no del backend, **es código**: la fase 1 no cumplió su objetivo y hace falta una versión.
@@ -4933,31 +4933,30 @@ Despliega todo lo de §59 con **R2 como almacén**, leído por su API S3: demues
 
 1. **Crear en R2 un token de solo lectura del bucket.** Cloudflare → R2 → *Manage API tokens* → token *Object Read only* **limitado al bucket `aulasvirtualescloud`** (un token genérico `cfut_` no sirve como credencial S3). Su *Access Key ID* y *Secret Access Key* se muestran **una sola vez**: guárdalos en el gestor de contraseñas; nunca en un chat.
 2. **`secret put STORAGE_S3` en los dos Workers, antes de etiquetar** (59.5), con el JSON de R2: endpoint `https://<account-id>.r2.cloudflarestorage.com`, región `auto`, bucket `aulasvirtualescloud`, el token del paso 1 y `pathStyle: true`. **Debe ir antes del despliegue:** un Worker nuevo sin binding y sin secreto responde `503` a todo. Es seguro hacerlo ya: los Workers desplegados todavía (código anterior, con binding) ignoran el secreto.
-3. **Quitar el dominio `s3.aulasvirtuales.cloud` del bucket R2 y su registro DNS.** R2 → bucket → Settings → Custom domains → quitar `s3.aulasvirtuales.cloud`, y borrar en DNS el registro que creó. **Si no, `wrangler deploy` no puede crear el dominio personalizado del Worker `aulasvirtuales-media`** (`s3.aulasvirtuales.cloud` con `custom_domain: true`). **Desde aquí hasta el despliegue del Worker, lo público (logos, avatares, portadas, temas) da error:** hazlo con la CI verde, el `approve` en la mano y los Workers listos para desplegar, y fuera de horas de clase.
-4. **Etiquetar y desplegar:** empujar la etiqueta `vX.Y.Z`, `deploy.sh` en el host (backend) y **después** los Workers desde el árbol limpio de la etiqueta:
+3. **Quitar el dominio `s3.aulasvirtuales.cloud` del bucket R2 y su registro DNS.** R2 → bucket → Settings → Custom domains → quitar `s3.aulasvirtuales.cloud`, y borrar en DNS el registro que creó. **Si no, `wrangler deploy` no puede crear el dominio personalizado del Worker `aulasvirtuales-media`** (`s3.aulasvirtuales.cloud` con `custom_domain: true`).
+   **Cuánto dura el corte de lo público (logos, avatares, portadas, temas):** desde que quitas el dominio hasta que termina el trabajo `workers` del `Release`. Si lo haces antes de empujar la etiqueta, el corte incluye la construcción de la imagen (`image`), la espera del `approve` y el despliegue del backend. **El momento recomendado es el más tardío posible:** en `release.yml` el trabajo `workers` depende de `backend` (`needs: [meta, backend]`) y `backend` solo arranca tras tu `approve` en el host, así que puedes quitar el dominio **después del `approve`, mientras corre `backend` y antes de que arranque `workers`**. Sigue el trabajo `backend` en Actions y quita el dominio cuando esté a punto de terminar. Si `workers` arranca antes de quitarlo, su `wrangler deploy` falla por el dominio: quítalo y relanza solo ese trabajo (Re-run). Hazlo siempre fuera de horas de clase.
+4. **Etiquetar y desplegar.** Empuja la etiqueta `vX.Y.Z`, da el `approve` en el host (`av-deploy-ci.sh approve <etiqueta>`) y **mira la ejecución `Release` en Actions** (trabajos `meta`, `image`, `backend` y `workers`): una etiqueta ya despliega todo, el backend y después los Workers (los dos frontales, `aulasvirtuales-media` y `aulasvirtuales-scorm`), con la misma secuencia que `make deploy-workers`; **no ejecutes `deploy.sh` ni `make deploy-workers` a mano a la vez** (sería un despliegue duplicado y con carrera). Éxito: el trabajo `workers` en verde y el humo del paso 5; `aulasvirtuales-media` muestra los dominios `media.aulasvirtuales.cloud` y `s3.aulasvirtuales.cloud`, y `aulasvirtuales-scorm` su dominio. Si `workers` falla con «el dominio ya existe», el paso 3 no se terminó (el registro DNS sigue ahí). **Solo si el trabajo `workers` falla y no se puede relanzar**, y con el backend ya desplegado, el respaldo manual desde tu máquina y el árbol limpio de la etiqueta es:
 
    ```bash
    make deploy-workers WORKERS="media scorm"
    ```
-
-   Éxito: `aulasvirtuales-media` muestra los dominios `media.aulasvirtuales.cloud` y `s3.aulasvirtuales.cloud`, y `aulasvirtuales-scorm` su dominio, sin errores de despliegue. Si `wrangler deploy` dice que el dominio ya existe, el paso 3 no se terminó (el registro DNS sigue ahí).
 5. **Humo** (59.6). Con R2 los pasos 2 a 4 son nuevos respecto a lo que ya funcionaba: confirma sobre todo que `https://s3.aulasvirtuales.cloud/t/<tenant>/pub/<año>/<id>` da `200` y que el mismo host con `prv/` da `404` (ya **no** `403` por WAF, porque ya no hay bucket detrás de ese dominio).
 
 Si algo falla y no se arregla enseguida: `rollback.sh` + `wrangler rollback` de los Workers a la versión anterior; el dominio de `s3.` hay que volver a conectarlo al bucket R2 (y quitarlo del Worker) a mano.
 
 ### 59.10 Corte a OVHcloud (fase 2: solo configuración)
 
-Con la fase 1 estable. Si hiciera falta código en este punto, la fase 1 no cumplió su objetivo. **Se repiten 59.2 a 59.8 con OVHcloud como destino:**
+Con la fase 1 estable. Si hiciera falta código en este punto, la fase 1 no cumplió su objetivo. **Se repiten 59.2 a 59.8 con OVHcloud como destino** (la numeración de esta lista es propia; cada referencia cita su sección 59.x):
 
 1. **Bucket y claves** (59.2): bucket privado en OVH BHS y dos claves, lectura y escritura (backend) y solo lectura (Workers).
 2. **`make storage-contract`** contra un bucket de prueba de OVH BHS (59.3), **incluidos los cinco pendientes de §6 del diseño**, que solo se resuelven aquí.
 3. **Portal** (59.4) con endpoint `https://s3.bhs.io.cloud.ovh.net`, región `bhs`, estilo de ruta activado, URL pública `https://s3.aulasvirtuales.cloud`, y «Preparar bucket (CORS)».
 4. **`STORAGE_S3` en los dos Workers** (59.5) con el JSON de OVH y la clave de solo lectura.
 5. **Humo** (59.6).
-6. **Con datos:** `rclone sync` antes del paso 3 y otra vez tras el paso 4 (59.7), como ensayo.
+6. **Con datos** (59.7), como ensayo: `rclone sync` antes del paso 3 de esta lista (portal, 59.4) y otra vez tras el paso 4 de esta lista (`STORAGE_S3`, 59.5).
 7. **Vuelta atrás** preparada (59.8): anota los valores de R2 vigentes antes de empezar.
 
-Pasos únicos del primer corte, **después** de que el humo pase:
+Pasos únicos del primer corte, **después** de que el humo (paso 5 de esta lista, 59.6) pase:
 
 8. **Vaciar el nombre del bucket de la bandeja de RealtimeKit** (`/console/settings/realtimekit`, §34): la bandeja es un bucket R2 y el backend ya no la alcanza con las credenciales de OVH. Guardar y «Probar conexión»: `apiOk: true` y **`inboxOk: null`** (sin bandeja no se comprueba). Las dos claves de la bandeja se quedan guardadas y se ignoran (no se pueden vaciar desde la consola). Las grabaciones nuevas se quedan 7 días en RealtimeKit y se importan por la URL de la API; las filas que ya llevan clave de bandeja también (el importador ignora la clave sin bandeja).
 9. **Borrar la regla WAF «Bloquear objetos privados de R2»** (Cloudflare → zona `aulasvirtuales.cloud` → Security → WAF → Custom rules): `(http.host eq "s3.aulasvirtuales.cloud" and http.request.uri.path contains "/prv/")`. Ya no protege nada que no proteja el Worker. Comprobación: `curl -sI https://s3.aulasvirtuales.cloud/t/<tenant>/prv/<año>/<id>` sigue dando `404`.

@@ -41,7 +41,7 @@ Decisión: [[0150-almacenamiento-independiente-del-proveedor]]; operación: `doc
 ## Cloudflare
 - Worker `aulasvirtuales-frontend` desplegado (2026-10-07), rutas `aulasvirtuales.cloud/*` y `*.aulasvirtuales.cloud/*`. Rutas **sin Worker**: lista final en la línea siguiente y en «Portal superadmin» (incluye `admin-api`).
 - Secretos del Worker: `API_BASE_URL=https://api.aulasvirtuales.cloud`, `BFF_PROXY_TOKEN` (igual a `PROXY_TOKEN` del backend; no se guarda en el vault).
-- Rutas **sin Worker** (excluidas del wildcard): `api`, `s3`, `proxmox`, `gesadei`, `www`, `assets`, `adminriobamba`, `istriobamba`. Cualquier subdominio proxied nuevo con otro origen debe añadirse aquí (ver [[aprendizajes]], incidente 2026-10-07). `admin-api` se añadió con el portal. `www` queda excluido hasta que la plataforma esté en marcha (su origen anterior devuelve 502).
+- Rutas **sin Worker** (excluidas del wildcard): `api`, `s3` (**tras la fase 1 de [[0150-almacenamiento-independiente-del-proveedor]] (`docs/deploy.md` §59), `s3` deja de estar en esta lista**: lo sirve la ruta del Worker `aulasvirtuales-media`, más específica que el wildcard), `proxmox`, `gesadei`, `www`, `assets`, `adminriobamba`, `istriobamba`. Cualquier subdominio proxied nuevo con otro origen debe añadirse aquí (ver [[aprendizajes]], incidente 2026-10-07). `admin-api` se añadió con el portal. `www` queda excluido hasta que la plataforma esté en marcha (su origen anterior devuelve 502).
 - El token OAuth de wrangler no tiene permiso de DNS: los registros se crean desde el dashboard.
 
 ## Backend desplegado (2026-10-07; el procedimiento cambió el 2026-11-04, ver «Respaldos y despliegue por etiqueta»)
