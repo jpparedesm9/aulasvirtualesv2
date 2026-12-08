@@ -3,16 +3,30 @@ package cloud.aulasvirtuales.lms.storage.internal;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * {@code conditionalPut}: firma {@code If-None-Match: *} en el PUT prefirmado para que un objeto ya subido no pueda
- * sobrescribirse con la misma URL. Desactivar solo con almacenes S3 que no soporten escritura condicional.
+ * Class: StorageProperties
+ *
+ * Connection to the S3-compatible object store ({@code app.storage.*}, overridden key by key by the portal settings).
+ *
+ * {@code conditionalPut} signs {@code If-None-Match: *} into the presigned PUT so that an object already uploaded cannot
+ * be overwritten with the same URL. Turn it off only for S3 stores that do not support conditional writes.
  */
 @ConfigurationProperties("app.storage")
 public record StorageProperties(String endpoint, String region, String bucket, String accessKey, String secretKey,
                                 boolean pathStyle, String publicBaseUrl, long maxUploadBytes, boolean conditionalPut) {
 
-    /** Hay algún origen de credenciales/endpoint: sin ello las operaciones S3 no tienen a dónde ir. */
+    /**
+     * Function: isConfigured
+     *
+     * Whether S3 operations have somewhere to go. Only an explicit endpoint counts: stored keys without an endpoint
+     * (for example after the portal cleared the connection) are not a configuration, so no client ever falls back to
+     * the SDK's default AWS endpoint. AWS itself is configured with its regional endpoint like any other provider.
+     *
+     * Returns:
+     *
+     *    True when the endpoint is not blank.
+     */
     public boolean isConfigured() {
-        return !blank(endpoint) || !blank(accessKey);
+        return !blank(endpoint);
     }
 
     private static boolean blank(String s) { return s == null || s.isBlank(); }

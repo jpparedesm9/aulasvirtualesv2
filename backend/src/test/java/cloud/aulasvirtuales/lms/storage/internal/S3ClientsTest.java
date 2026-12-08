@@ -48,6 +48,20 @@ class S3ClientsTest {
     }
 
     @Test
+    void keysWithoutAnEndpointAreNotConfiguredAndBuildNoClient() {
+        StorageProperties keysOnly = new StorageProperties(" ", "us-east-1", "b", "test-key", "test-secret", true, "", 1L, true);
+        assertThat(keysOnly.isConfigured()).isFalse();
+        StorageConfigProvider config = mock(StorageConfigProvider.class);
+        when(config.current()).thenReturn(keysOnly);
+        S3Clients clients = new S3Clients(config, mock(ScheduledExecutorService.class), Duration.ofSeconds(60));
+
+        assertThatThrownBy(clients::requireConfigured).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code().name()).isEqualTo("STORAGE_NOT_CONFIGURED");
+        // never the SDK's default AWS endpoint: no client is built without an explicit endpoint
+        assertThatThrownBy(() -> S3Clients.build(keysOnly)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void halfConfiguredCredentialsMapToStorageNotConfigured() {
         StorageConfigProvider config = mock(StorageConfigProvider.class);
         when(config.current()).thenReturn(new StorageProperties("https://s3.example.invalid", "us-east-1", "b", "test-key", "", true, "", 1L, true));

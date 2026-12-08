@@ -22,8 +22,10 @@ import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /**
- * Clientes S3 reconstruibles: se recrean cuando la configuración efectiva (BD sobre entorno) cambia. El cliente anterior se
- * cierra tras un periodo de gracia para no cortar operaciones en vuelo.
+ * Class: S3Clients
+ *
+ * Rebuildable S3 clients: they are recreated when the effective configuration (database over environment) changes. The
+ * previous client is closed after a grace period so that operations in flight are not cut off.
  */
 @Component
 public class S3Clients implements DisposableBean {
@@ -81,26 +83,45 @@ public class S3Clients implements DisposableBean {
         }
     }
 
+    /**
+     * Function: requireConfigured
+     *
+     * The current clients, only when storage is configured (an explicit endpoint).
+     *
+     * Throws:
+     *
+     *    DomainException - {@code STORAGE_NOT_CONFIGURED} when there is no endpoint or the clients cannot be built.
+     */
     public Holder requireConfigured() {
+        if (!config.current().isConfigured()) throw new DomainException(ErrorCode.STORAGE_NOT_CONFIGURED);
         Holder h = holder();
         if (!h.props().isConfigured()) throw new DomainException(ErrorCode.STORAGE_NOT_CONFIGURED);
         return h;
     }
 
+    /**
+     * Function: build
+     *
+     * Builds a client and a presigner for the given configuration, always against its explicit endpoint.
+     *
+     * Throws:
+     *
+     *    IllegalArgumentException - When the endpoint is blank: without it the SDK would sign requests for its default
+     *                               AWS endpoint, a provider nobody configured.
+     */
     public static Holder build(StorageProperties p) {
+        if (!p.isConfigured()) throw new IllegalArgumentException("S3 endpoint is required");
         S3Configuration cfg = S3Configuration.builder().pathStyleAccessEnabled(p.pathStyle()).build();
         AwsCredentialsProvider creds = p.accessKey() == null || p.accessKey().isBlank()
                 ? DefaultCredentialsProvider.create()
                 : StaticCredentialsProvider.create(AwsBasicCredentials.create(p.accessKey(), p.secretKey()));
         Region region = Region.of(p.region() == null || p.region().isBlank() ? "us-east-1" : p.region());
-        URI endpoint = p.endpoint() == null || p.endpoint().isBlank() ? null : URI.create(p.endpoint());
+        URI endpoint = URI.create(p.endpoint());
+        // checksums only when required: interoperability with R2, MinIO, OVHcloud and other S3-compatible stores
         var s3 = S3Client.builder().region(region).credentialsProvider(creds).serviceConfiguration(cfg)
-                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED);   // interoperabilidad R2/S3/GCS
-        var presigner = S3Presigner.builder().region(region).credentialsProvider(creds).serviceConfiguration(cfg);
-        if (endpoint != null) {
-            s3.endpointOverride(endpoint);
-            presigner.endpointOverride(endpoint);
-        }
+                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED).endpointOverride(endpoint);
+        var presigner = S3Presigner.builder().region(region).credentialsProvider(creds).serviceConfiguration(cfg)
+                .endpointOverride(endpoint);
         return new Holder(p, s3.build(), presigner.build());
     }
 

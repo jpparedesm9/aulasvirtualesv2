@@ -255,4 +255,20 @@ class BucketInitializerTest {
         verify(scheduler).schedule(any(Runnable.class), org.mockito.ArgumentMatchers.eq(60L), org.mockito.ArgumentMatchers.eq(java.util.concurrent.TimeUnit.SECONDS));
         verify(s3, never()).headBucket(any(HeadBucketRequest.class));
     }
+
+    @Test
+    void keysWithoutAnEndpointNeverTouchS3() {
+        StorageProperties props = new StorageProperties("", "us-east-1", "b", "k", "s", true, "", 1L, true);
+        StorageConfigProvider keysOnly = mock(StorageConfigProvider.class);
+        when(keysOnly.current()).thenReturn(props);
+        S3Clients clients = mock(S3Clients.class);
+        when(clients.holder()).thenReturn(new S3Clients.Holder(props, s3,mock(software.amazon.awssdk.services.s3.presigner.S3Presigner.class)));
+        BucketInitializer waiting = new BucketInitializer(clients, keysOnly, scheduler);
+
+        waiting.run(null);
+
+        verify(s3, never()).headBucket(any(HeadBucketRequest.class));
+        verify(s3, never()).createBucket(any(CreateBucketRequest.class));
+        verify(scheduler).schedule(any(Runnable.class), eq(60L), eq(TimeUnit.SECONDS));
+    }
 }

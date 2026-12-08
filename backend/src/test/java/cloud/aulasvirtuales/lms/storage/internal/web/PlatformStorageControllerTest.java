@@ -237,6 +237,9 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
                 .containsKeys(SettingKeys.STORAGE_ACCESS_KEY, SettingKeys.STORAGE_SECRET_KEY);   // secrets cannot be blanked by a save
         assertThat(config.current().endpoint()).isEmpty();
         assertThat(config.current().conditionalPut()).isTrue();   // environment default again
+        assertThat(config.current().isConfigured()).isFalse();   // stored keys alone point nowhere
+        assertThat(mvc.get().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root)).hasStatusOk().bodyJson()
+                .extractingPath("$.configured").isEqualTo(false);
     }
 
     @Test
