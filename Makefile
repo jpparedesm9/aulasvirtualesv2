@@ -61,11 +61,12 @@ test-docker: ## Las mismas pruebas dentro de contenedores (sin JDK ni Node en tu
 	docker run --rm -v "$(CURDIR)":/work -v $(CACHE)-m2:/root/.m2 -v $(CACHE)-backend-target:/work/backend/target -v /var/run/docker.sock:/var/run/docker.sock --add-host host.docker.internal:host-gateway -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal -w /work/backend eclipse-temurin:21-jdk ./mvnw -B verify $(BACKEND_ARGS)
 	docker run --rm -v "$(CURDIR)":/work -v $(CACHE):/cache -v $(CACHE)-frontend-modules:/work/frontend/node_modules -e CI=true -e COREPACK_HOME=/cache/corepack -e npm_config_store_dir=/cache/pnpm -w /work/frontend node:24 sh -c 'corepack enable && pnpm install --frozen-lockfile && pnpm test $(FRONTEND_ARGS)'
 
-check: test ## Todo lo que debe pasar antes de integrar: test + lint + typecheck + build, y las pruebas y tipos del Worker de SCORM
+check: test ## Todo lo que debe pasar antes de integrar: test + lint + typecheck + build, y las pruebas y tipos de los Workers de SCORM y de vídeo
 	cd frontend && pnpm lint
 	cd frontend && pnpm typecheck
 	cd frontend && pnpm build
 	$(NODE24) && cd scorm-worker && pnpm install --frozen-lockfile && pnpm test && pnpm typecheck
+	$(NODE24) && cd media-worker && pnpm install --frozen-lockfile && pnpm test && pnpm typecheck
 
 e2e-mobile: ## Suite móvil (Pixel 7): reflow a 320 px, WCAG 2.1 en axe y ahorro de datos; con el backend de desarrollo en marcha
 	cd frontend && pnpm e2e --project=mobile

@@ -5,7 +5,8 @@
 #   changes    decides what to run from `git diff` (no third-party action)
 #   backend    ./mvnw -B verify in backend/ (Testcontainers: needs Docker, present on ubuntu-latest)
 #   frontend   pnpm lint, typecheck and test in frontend/ (Node 24, pnpm 9.15.0)
-#   scorm      pnpm typecheck and test in scorm-worker/
+#   scorm      pnpm typecheck and test in scorm-worker/ (its S3 integration test runs against MinIO)
+#   media      pnpm typecheck and test in media-worker/ (its S3 integration test runs against MinIO)
 #   infra      actionlint over .github/workflows plus the shell scenarios of infra/
 #   ci-ok      aggregate result: fails if any job failed; a skipped job counts as passed.
 #              This is the one check to require on `main` (a path-filtered job that is skipped
@@ -50,6 +51,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       scorm: ${{ steps.filter.outputs.scorm }}
+      media: ${{ steps.filter.outputs.media }}
       infra: ${{ steps.filter.outputs.infra }}
     steps:
       - name: Descargar el historial
@@ -75,7 +77,7 @@ jobs:
           # No usable base (manual run, first push, force push that dropped the old commit): run everything.
           if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
             echo "Sin base de comparación: se ejecutan todas las suites."
-            for key in backend frontend scorm infra; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            for key in backend frontend scorm media infra; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             exit 0
           fi
 
@@ -86,12 +88,14 @@ jobs:
           # `pattern` is an extended regex over the repository-relative path. This workflow file
           # re-runs everything. The SCORM protocol file is shared byte for byte between the player
           # and the frontend (protocol.test.ts compares them), so each side re-runs when the other moves.
+          # storage-config.ts is shared between the two Workers, so the SCORM job re-runs when the media copy moves.
           touches() { grep -qE "$1" changed.txt && echo true || echo false; }
           self='^\.github/workflows/ci\.yml$'
           {
             echo "backend=$(touches "$self|^backend/")"
             echo "frontend=$(touches "$self|^frontend/|^scorm-worker/player/protocol\.ts$")"
-            echo "scorm=$(touches "$self|^scorm-worker/|^frontend/src/lib/scorm/protocol\.ts$")"
+            echo "scorm=$(touches "$self|^scorm-worker/|^frontend/src/lib/scorm/protocol\.ts$|^media-worker/src/storage-config\.ts$")"
+            echo "media=$(touches "$self|^media-worker/")"
             echo "infra=$(touches "$self|^infra/|^\.github/")"
           } >> "$GITHUB_OUTPUT"
 
@@ -207,8 +211,100 @@ jobs:
         working-directory: scorm-worker
         run: pnpm typecheck
 
+      # MinIO RELEASE.2026-09-22T19-25-18Z, pinned by image digest like the actions are by SHA.
+      # Throwaway local container for the S3 integration test; the credentials are not secrets.
+      - name: Arrancar MinIO
+        run: |
+          set -euo pipefail
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=minio -e MINIO_ROOT_PASSWORD=minio12345 \
+            cgr.dev/chainguard/minio@sha256:e7ca559d9f7c0b5f24f5f669bb92f40f3ca88d56273b808bf3a7c116c17d2ffa \
+            server /data
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              echo "MinIO listo."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "MinIO no respondió a tiempo." >&2
+          docker logs minio >&2 || true
+          exit 1
+
       - name: Pruebas
         working-directory: scorm-worker
+        env:
+          STORAGE_CONTRACT_ENDPOINT: http://127.0.0.1:9000
+          STORAGE_CONTRACT_REGION: us-east-1
+          STORAGE_CONTRACT_BUCKET: contract
+          STORAGE_CONTRACT_ACCESS_KEY: minio
+          STORAGE_CONTRACT_SECRET_KEY: minio12345
+          STORAGE_CONTRACT_PATH_STYLE: 'true'
+        run: pnpm test
+
+  media:
+    name: Worker de vídeo (tipos, pruebas)
+    needs: changes
+    if: needs.changes.outputs.media == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preparar pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: media-worker/package.json
+
+      - name: Preparar Node 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: media-worker/pnpm-lock.yaml
+
+      - name: Instalar dependencias
+        working-directory: media-worker
+        run: pnpm install --frozen-lockfile
+
+      - name: Tipos
+        working-directory: media-worker
+        run: pnpm typecheck
+
+      # MinIO RELEASE.2026-09-22T19-25-18Z, pinned by image digest like the actions are by SHA.
+      # Throwaway local container for the S3 integration test; the credentials are not secrets.
+      - name: Arrancar MinIO
+        run: |
+          set -euo pipefail
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=minio -e MINIO_ROOT_PASSWORD=minio12345 \
+            cgr.dev/chainguard/minio@sha256:e7ca559d9f7c0b5f24f5f669bb92f40f3ca88d56273b808bf3a7c116c17d2ffa \
+            server /data
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              echo "MinIO listo."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "MinIO no respondió a tiempo." >&2
+          docker logs minio >&2 || true
+          exit 1
+
+      - name: Pruebas
+        working-directory: media-worker
+        env:
+          STORAGE_CONTRACT_ENDPOINT: http://127.0.0.1:9000
+          STORAGE_CONTRACT_REGION: us-east-1
+          STORAGE_CONTRACT_BUCKET: contract
+          STORAGE_CONTRACT_ACCESS_KEY: minio
+          STORAGE_CONTRACT_SECRET_KEY: minio12345
+          STORAGE_CONTRACT_PATH_STYLE: 'true'
         run: pnpm test
 
   infra:
@@ -248,7 +344,7 @@ jobs:
 
   ci-ok:
     name: CI en verde
-    needs: [changes, backend, frontend, scorm, infra]
+    needs: [changes, backend, frontend, scorm, media, infra]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
