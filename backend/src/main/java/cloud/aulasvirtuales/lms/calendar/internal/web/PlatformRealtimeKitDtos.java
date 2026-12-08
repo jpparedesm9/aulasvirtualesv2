@@ -43,15 +43,35 @@ public final class PlatformRealtimeKitDtos {
             return m;
         }
 
-        /** The non-blank proposed values over the current ones (for "Probar conexión" before saving). */
+        /**
+         * Function: applyTo
+         *
+         * The proposed values over the current ones (for "Probar conexión" before saving), with the same meaning a save gives
+         * them: an absent field keeps the current value; a blank non-secret field is cleared (an empty account, app or inbox
+         * bucket, a preset back to its default); a blank secret keeps the current one.
+         *
+         * Parameters:
+         *
+         *    current - The settings in force.
+         *
+         * Returns:
+         *
+         *    The configuration a save of this body would leave in force.
+         */
         public RealtimeKitConfig applyTo(RealtimeKitConfig current) {
-            return new RealtimeKitConfig(or(accountId, current.accountId()), or(appId, current.appId()), or(apiToken, current.apiToken()),
-                    or(inboxBucket, current.inboxBucket()), or(inboxAccessKey, current.inboxAccessKey()),
-                    or(inboxSecretKey, current.inboxSecretKey()), or(presetHost, current.presetHost()),
-                    or(presetParticipant, current.presetParticipant()));
+            return new RealtimeKitConfig(plain(accountId, current.accountId()), plain(appId, current.appId()),
+                    secret(apiToken, current.apiToken()), plain(inboxBucket, current.inboxBucket()),
+                    secret(inboxAccessKey, current.inboxAccessKey()), secret(inboxSecretKey, current.inboxSecretKey()),
+                    plain(presetHost, current.presetHost()), plain(presetParticipant, current.presetParticipant()));
         }
 
-        private static String or(String proposed, String current) { return proposed == null || proposed.isBlank() ? current : proposed.trim(); }
+        /** Non-secret: absent keeps the current value; anything sent, blank included, replaces it (the record trims it). */
+        private static String plain(String proposed, String current) { return proposed == null ? current : proposed; }
+
+        /** Secret: absent or blank keeps the current value. */
+        private static String secret(String proposed, String current) {
+            return proposed == null || proposed.isBlank() ? current : proposed.trim();
+        }
     }
 
     /**

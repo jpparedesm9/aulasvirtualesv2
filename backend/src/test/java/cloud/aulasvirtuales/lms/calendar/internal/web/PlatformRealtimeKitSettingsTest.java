@@ -252,7 +252,7 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void testWithBodyOverridesSavedAndBlankFallsBackToSaved() {
+    void testWithBodyOverridesSavedAndABlankSecretKeepsTheSavedOne() {
         sendSetup();
         // a blank secret uses the stored one; the proposed (unreachable) bucket is tested without touching the stored one
         storage.unreachable("bandeja-rota");
@@ -291,6 +291,54 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
         String text = update.toString();
 
         assertThat(text).doesNotContain("TOKEN-SECRET-123", "ACCESS-SECRET-456", "SECRET-SECRET-789").contains("acct", "bucket");
+    }
+
+    @Test
+    void testWithAClearedInboxBucketProbesNoInbox() {
+        storage.unreachable("bandeja-rota");
+        assertThat(send("PUT", BASE, all("bandeja-rota"))).hasStatusOk();
+        // the form sends a cleared field as "": it means "no inbox", as it does on save, so the stored (unreachable) inbox is not probed
+        var r = send("POST", BASE + "/test", "{\"inboxBucket\":\"\"}");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.apiOk").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.inboxOk").isNull();
+        assertThat(r).bodyJson().extractingPath("$.error").isNull();
+        // nothing was saved
+        assertThat(get()).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_BUCKET, "value")).isEqualTo(List.of("bandeja-rota"));
+    }
+
+    @Test
+    void testWithoutAnInboxBucketInTheBodyProbesTheSavedInbox() {
+        storage.unreachable("bandeja-rota");
+        assertThat(send("PUT", BASE, all("bandeja-rota"))).hasStatusOk();
+        var r = send("POST", BASE + "/test", "{\"apiToken\":\"\"}");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.inboxOk").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.error").isEqualTo("inbox-unreachable");
+    }
+
+    @Test
+    void testWithAClearedRequiredFieldIsNotConfigured() {
+        sendSetup();
+        fake.reset();
+        // a cleared non-secret is empty, as after saving it: account and app are required
+        for (String body : new String[] {"{\"accountId\":\"\"}", "{\"appId\":\" \"}"}) {
+            assertThat(send("POST", BASE + "/test", body)).hasStatusOk().bodyJson().extractingPath("$.error").isEqualTo("not-configured");
+        }
+        assertThat(fake.requests()).isEmpty();
+    }
+
+    @Test
+    void clearedPresetsFallBackToTheirDefaultsLikeASave() {
+        var stored = new cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitConfig(ACCOUNT, APP, TOKEN, BUCKET, ACCESS_KEY,
+                SECRET_KEY, "mi_host", "mi_participante");
+        var update = new PlatformRealtimeKitDtos.RealtimeKitUpdate(null, null, "", null, " ", null, "", null);
+
+        var proposed = update.applyTo(stored);
+
+        assertThat(proposed.presetHost()).isEqualTo(cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitConfig.DEFAULT_PRESET_HOST);
+        assertThat(proposed.presetParticipant()).isEqualTo("mi_participante");   // absent: kept
+        assertThat(proposed.apiToken()).isEqualTo(TOKEN);                        // blank secret: kept
+        assertThat(proposed.inboxAccessKey()).isEqualTo(ACCESS_KEY);
+        assertThat(proposed.inboxBucket()).isEqualTo(BUCKET);
     }
 
     private void sendSetup() { assertThat(send("PUT", BASE, all())).hasStatusOk(); }
