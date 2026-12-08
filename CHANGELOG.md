@@ -5,6 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- backend: si «Preparar bucket (CORS)» falla en el proveedor, el portal dice el estado HTTP recibido (antes mostraba solo «La solicitud contiene datos inválidos»).
+
 ## v2.23.0 (2026-12-08)
 
 - despliegue: **desplegada el 2026-12-08 por GitHub Actions** (ejecución `Release` nº 9; etiqueta anotada sobre `9525f0b1`, CI nº 42 en verde y `approve v2.23.0 120` en el host). `workers` pasó al segundo intento, tras borrar la ruta sin Worker `s3.aulasvirtuales.cloud/*`. Sin migraciones; secreto nuevo `STORAGE_S3` en los dos Workers.
