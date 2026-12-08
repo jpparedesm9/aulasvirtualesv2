@@ -17,9 +17,12 @@ public final class SettingKeys {
     public static final String STORAGE_ACCESS_KEY = "storage.r2.access_key";
     public static final String STORAGE_SECRET_KEY = "storage.r2.secret_key";
     public static final String STORAGE_PUBLIC_BASE_URL = "storage.r2.public_base_url";
+    // "on"/"off". The key names keep the historical "r2" prefix: the settings cipher authenticates with the key name.
+    public static final String STORAGE_PATH_STYLE = "storage.r2.path_style";
+    public static final String STORAGE_CONDITIONAL_PUT = "storage.r2.conditional_put";   // detected by the capability probe on save
 
     public static final List<String> STORAGE = List.of(STORAGE_ENDPOINT, STORAGE_REGION, STORAGE_BUCKET,
-            STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY, STORAGE_PUBLIC_BASE_URL);
+            STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY, STORAGE_PUBLIC_BASE_URL, STORAGE_PATH_STYLE, STORAGE_CONDITIONAL_PUT);
 
     // Default quotas for course material (bytes).
     public static final String MATERIAL_DEFAULT_FILE_BYTES_LIMIT = "material.default.file_bytes_limit";

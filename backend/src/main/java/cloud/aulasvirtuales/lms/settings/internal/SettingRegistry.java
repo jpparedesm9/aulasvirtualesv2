@@ -81,6 +81,8 @@ final class SettingRegistry {
             def(SettingKeys.STORAGE_ACCESS_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "access key no válida"),
             def(SettingKeys.STORAGE_SECRET_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "secret key no válida"),
             def(SettingKeys.STORAGE_PUBLIC_BASE_URL, false, SettingRegistry::publicBaseUrl),
+            def(SettingKeys.STORAGE_PATH_STYLE, false, v -> v.equals("on") || v.equals("off") ? null : "valor no válido (on u off)"),
+            def(SettingKeys.STORAGE_CONDITIONAL_PUT, false, v -> v.equals("on") || v.equals("off") ? null : "valor no válido (on u off)"),
             def(SettingKeys.MATERIAL_DEFAULT_FILE_BYTES_LIMIT, false, SettingRegistry::bytes),
             def(SettingKeys.MATERIAL_DEFAULT_MAX_FILE_BYTES, false, SettingRegistry::bytes),
             def(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, false, SettingRegistry::bytes),

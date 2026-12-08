@@ -59,6 +59,19 @@ class SettingRegistryTest {
     }
 
     @Test
+    void storagePathStyleAndConditionalPutAcceptOnlyOnOrOff() {
+        assertThat(SettingKeys.STORAGE).contains(SettingKeys.STORAGE_PATH_STYLE, SettingKeys.STORAGE_CONDITIONAL_PUT);
+        for (String key : List.of(SettingKeys.STORAGE_PATH_STYLE, SettingKeys.STORAGE_CONDITIONAL_PUT)) {
+            assertThat(SettingRegistry.require(key).secret()).isFalse();
+            assertThat(err(key, "on")).isNull();
+            assertThat(err(key, "off")).isNull();
+            assertThat(err(key, "true")).isNotNull();
+            assertThat(err(key, "ON")).isNotNull();
+            assertThat(err(key, "1")).isNotNull();
+        }
+    }
+
+    @Test
     void materialDefaultsArePositiveByteCounts() {
         for (String key : SettingKeys.MATERIAL_DEFAULTS) {
             assertThat(SettingRegistry.require(key).secret()).isFalse();
@@ -134,7 +147,7 @@ class SettingRegistryTest {
         assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "prj_01ARZ3NDEKTSV4RRFFQ69G5FAV")).isNull();
         assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "prj_01ARZ3NDEKTSV4RRFFQ69G5FA")).isNotNull();   // 25
         assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "prj_01ARZ3NDEKTSV4RRFFQ69G5FAVV")).isNotNull(); // 27
-        assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "prj_01ARZ3NDEKTSV4RRFFQ69G5FAI")).isNotNull();  // I no es Crockford
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "prj_01ARZ3NDEKTSV4RRFFQ69G5FAI")).isNotNull();  // I is not Crockford
         assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "vp_01ARZ3NDEKTSV4RRFFQ69G5FAV")).isNotNull();
 
         assertThat(err(SettingKeys.VIDEO_SERVICE_API_KEY, "vp_" + "a".repeat(20))).isNull();
@@ -239,7 +252,7 @@ class SettingRegistryTest {
         assertThat(SettingKeys.BILLING_PAGOPLUX_FEE_BP).isEqualTo("billing.pagoplux_fee_bp");
         assertThat(SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS).isEqualTo("billing.pagoplux_fee_fixed_cents");
         assertThat(SettingKeys.BILLING_PAGOPLUX_TAX_MODE).isEqualTo("billing.pagoplux_tax_mode");
-        // las tarifas viven en el grupo de cobros, no en el de PagoPlux
+        // the fees live in the payments group, not in PagoPlux's
         assertThat(SettingKeys.BILLING).contains(SettingKeys.BILLING_PAGOPLUX_FEE_BP, SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS,
                 SettingKeys.BILLING_PAGOPLUX_TAX_MODE);
         assertThat(SettingKeys.PAGOPLUX).doesNotContain(SettingKeys.BILLING_PAGOPLUX_FEE_BP, SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS,
@@ -267,7 +280,7 @@ class SettingRegistryTest {
     void pagoPluxModeRejectsLive() {
         assertThat(err(SettingKeys.PAGOPLUX_MODE, "sandbox")).isNull();
         assertThat(err(SettingKeys.PAGOPLUX_MODE, "prod")).isNull();
-        assertThat(err(SettingKeys.PAGOPLUX_MODE, "live")).isNotNull();   // «live» es de PayPal
+        assertThat(err(SettingKeys.PAGOPLUX_MODE, "live")).isNotNull();   // «live» is PayPal's
         assertThat(err(SettingKeys.PAGOPLUX_MODE, "PROD")).isNotNull();
         assertThat(err(SettingKeys.PAGOPLUX_MODE, "")).isNotNull();
     }
@@ -318,21 +331,21 @@ class SettingRegistryTest {
         assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, "a".repeat(128))).isNull();
         assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, "a".repeat(129))).isNotNull();
         assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, "con espacio")).isNotNull();
-        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, "usuario:clave")).isNotNull();   // el «:» separa usuario y clave en Basic
+        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, "usuario:clave")).isNotNull();   // the «:» separates user and password in Basic
     }
 
     @Test
     void settingRegistryRejectsAnEstablishmentNameWithoutLettersOrDigits() {
-        // al Paybox el nombre viaja saneado (sin & = { } < >): uno sin ninguna letra ni dígito no dejaría nada que mostrar. Un valor en blanco
-        // no está aquí: nunca llega al validador, borra el ajuste (PlatformSettingServiceTest#aBlankEstablishmentNameClearsTheSettingInsteadOfBeingValidated)
+        // the name reaches the Paybox sanitised (without & = { } < >): one without any letter or digit would leave nothing to show. A blank value
+        // is not here: it never reaches the validator, it deletes the setting (PlatformSettingServiceTest#aBlankEstablishmentNameClearsTheSettingInsteadOfBeingValidated)
         for (String name : new String[] {"&&&", "{}", "<>", "&= {}<>", "---", "...", "😀", "\u200b"}) {
             assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, name)).as("nombre «%s»", name).contains("letra");
         }
-        // basta con una letra o un dígito en cualquier alfabeto, aunque haya signos alrededor
+        // one letter or digit in any alphabet is enough, even with symbols around it
         for (String name : new String[] {"Academia Ñandú 2", "Aulas Virtuales", "Ríos & Asociados", "&&&A", "2", "Ñ", "{7}", "日本語", "a".repeat(80)}) {
             assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, name)).as("nombre «%s»", name).isNull();
         }
-        // lo que ya rechazaba sigue igual (el mensaje del tope y el de los controles)
+        // what it already rejected stays the same (the length-cap message and the control-character one)
         assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "a".repeat(81))).contains("80");
         assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "con\nsalto")).contains("control");
     }

@@ -8,12 +8,13 @@ import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.storage.ExtraCorsOrigins;
 import cloud.aulasvirtuales.lms.storage.Storage;
 import cloud.aulasvirtuales.lms.storage.internal.StorageConfigProvider;
-import cloud.aulasvirtuales.lms.storage.internal.StorageConnectionTester;
+import cloud.aulasvirtuales.lms.storage.internal.StorageProbe;
 import cloud.aulasvirtuales.lms.storage.internal.StorageProperties;
 import cloud.aulasvirtuales.lms.storage.internal.web.StorageSettingsDtos.StorageUpdate;
 import cloud.aulasvirtuales.lms.storage.internal.web.StorageSettingsDtos.StorageView;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -37,15 +38,15 @@ public class PlatformStorageController {
 
     private final PlatformSettings settings;
     private final StorageConfigProvider config;
-    private final StorageConnectionTester tester;
+    private final StorageProbe probe;
     private final Storage storage;
     private final ExtraCorsOrigins extraOrigins;
 
-    public PlatformStorageController(PlatformSettings settings, StorageConfigProvider config, StorageConnectionTester tester,
+    public PlatformStorageController(PlatformSettings settings, StorageConfigProvider config, StorageProbe probe,
                                      Storage storage, ExtraCorsOrigins extraOrigins) {
         this.settings = settings;
         this.config = config;
-        this.tester = tester;
+        this.probe = probe;
         this.storage = storage;
         this.extraOrigins = extraOrigins;
     }
@@ -55,22 +56,68 @@ public class PlatformStorageController {
         return new StorageView(settings.view(SettingKeys.STORAGE), config.current().isConfigured());
     }
 
+    /**
+     * Function: update
+     *
+     * Saves the storage connection. A configuration that points somewhere (endpoint or access key) is saved only if it passes
+     * the capability probe's required steps, and the conditional PUT the probe detected is saved with it; a configuration that
+     * points nowhere (blanking it) is saved without probing.
+     *
+     * Parameters:
+     *
+     *    body - Proposed values; a blank secret keeps the stored one.
+     *
+     * Returns:
+     *
+     *    The storage view after saving.
+     *
+     * Throws:
+     *
+     *    DomainException with {@code VALIDATION} for an invalid value, or with the properties {@code step} (first failed step)
+     *    and {@code reason} (its sanitised message) when the probe fails; nothing is saved then.
+     */
     @PutMapping
     public StorageView update(@Valid @RequestBody StorageUpdate body) {
-        settings.update(actor(), body.toValues());
+        Map<String, String> values = new LinkedHashMap<>(body.toValues());
+        values.forEach(settings::validate);   // before probing: never point the probe at an unsafe endpoint
+        StorageProperties proposed = body.applyTo(config.current());
+        if (proposed.isConfigured()) {
+            StorageProbe.ProbeResult r = probe.probe(proposed);
+            if (!r.ok()) {
+                StorageProbe.StepResult failed = firstFailed(r);
+                String step = failed == null ? "roundtrip" : failed.step();
+                String reason = failed == null ? null : failed.message();
+                throw new DomainException(ErrorCode.VALIDATION, "La conexión no superó la prueba «" + step + "»" + (reason == null ? "" : ": " + reason))
+                        .withProperty("step", step).withProperty("reason", reason);
+            }
+            values.put(SettingKeys.STORAGE_CONDITIONAL_PUT, r.conditionalPut() ? "on" : "off");
+        }
+        settings.update(actor(), values);
         return get();
     }
 
+    /**
+     * Function: test
+     *
+     * Runs the capability probe against the proposed configuration (or the one in force) without saving it. The audit records
+     * whether it passed, the first failed step and the time; never a message.
+     */
     @PostMapping("/test")
-    public StorageConnectionTester.TestResult test(@Valid @RequestBody(required = false) StorageUpdate body) {
+    public StorageProbe.ProbeResult test(@Valid @RequestBody(required = false) StorageUpdate body) {
         if (body != null) body.toValues().forEach(settings::validate);
         StorageProperties proposed = body == null ? config.current() : body.applyTo(config.current());
-        StorageConnectionTester.TestResult r = tester.test(proposed);
-        settings.recordAudit(actor(), "storage.test", null, "ok=" + r.ok() + " step=" + r.step() + " ms=" + r.elapsedMs());
+        StorageProbe.ProbeResult r = probe.probe(proposed);
+        StorageProbe.StepResult failed = firstFailed(r);
+        settings.recordAudit(actor(), "storage.test", null,
+                "ok=" + r.ok() + (failed == null ? "" : " step=" + failed.step()) + " ms=" + r.elapsedMs());
         return r;
     }
 
-    /** La regla incluye los dominios propios verificados (spec §3.8): preparar el bucket ya no los borra. */
+    private static StorageProbe.StepResult firstFailed(StorageProbe.ProbeResult r) {
+        return r.steps().stream().filter(s -> s.required() && s.outcome() != StorageProbe.Outcome.OK).findFirst().orElse(null);
+    }
+
+    /** The CORS rule includes the verified custom domains (spec §3.8): preparing the bucket no longer drops them. */
     @PostMapping("/prepare")
     public Map<String, String> prepare() {
         try {
@@ -84,7 +131,7 @@ public class PlatformStorageController {
         }
     }
 
-    /** Valor exacto de STORAGE_ORIGINS que debe llevar el Worker público (su CSP no se actualiza sola). */
+    /** Exact STORAGE_ORIGINS value the public Worker must carry (its CSP does not update itself). */
     @GetMapping("/origins")
     public Map<String, String> origins() {
         StorageProperties p = config.current();
