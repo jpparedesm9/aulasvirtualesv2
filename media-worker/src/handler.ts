@@ -1,17 +1,31 @@
 import { CHUNK_BYTES, chunkPlan, parseRange } from './range';
+import { handlePublic } from './public';
 import { KEY_PATTERN, verify } from './token';
 import type { HandlerEnv, ObjectMeta } from './types';
 
-/** Los objetos son inmutables (PUT condicional en la subida): trozos y metadatos se cachean 30 días en el borde. */
+/** Objects are immutable (conditional PUT on upload): chunks and metadata are cached at the edge for 30 days. */
 const CACHED_HEADERS = { 'cache-control': 'public, max-age=2592000, immutable' };
 const EXP_PATTERN = /^\d{1,12}$/;
 const SIG_PATTERN = /^[0-9a-f]{64}$/;
 
 /**
- * `GET|HEAD /v/{key}?exp=&sig=`: valida el token, sirve `Range` desde la caché por trozos y nunca cachea con el token.
- * Orden: método → ruta → forma → firma → metadatos → rango → cuerpo en streaming (un trozo por `pull`, sin lectura adelantada).
+ * Function: handle
+ *
+ * Dispatches by host: the public host goes to `handlePublic` (no token, `pub/` keys only); any other host
+ * serves `GET|HEAD /v/{key}?exp=&sig=`, which validates the token, serves `Range` from the chunk cache and never caches with the token.
+ * Order: host, method, path, shape, signature, metadata, range, streaming body (one chunk per `pull`, no read-ahead).
+ *
+ * Parameters:
+ *
+ *    request - The incoming request.
+ *    env - Handler dependencies.
+ *
+ * Returns:
+ *
+ *    The response to send.
  */
 export async function handle(request: Request, env: HandlerEnv): Promise<Response> {
+  if (env.publicHost && new URL(request.url).hostname === env.publicHost) return handlePublic(request, env);
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
   const url = new URL(request.url);
   if (!url.pathname.startsWith('/v/')) return new Response(null, { status: 404 });
@@ -60,7 +74,7 @@ async function metadata(key: string, origin: string, env: HandlerEnv): Promise<O
   return meta;
 }
 
-/** Trozo `index` (de `CHUNK_BYTES`) desde la caché o, si no está, desde el bucket (y se guarda en segundo plano). */
+/** Chunk `index` (of `CHUNK_BYTES`) from the cache or, if absent, from the bucket (then stored in the background). */
 async function chunk(key: string, origin: string, index: number, offset: number, length: number, env: HandlerEnv): Promise<ArrayBuffer | null> {
   const cacheUrl = `${origin}/_c/${key}/${index}`;
   const hit = await env.cache.match(cacheUrl);
@@ -70,7 +84,7 @@ async function chunk(key: string, origin: string, index: number, offset: number,
   return buf;
 }
 
-/** `highWaterMark: 0`: solo se pide un trozo cuando el consumidor lo reclama; cancelar deja de leer el bucket. */
+/** `highWaterMark: 0`: a chunk is requested only when the consumer asks for it; cancelling stops reading the bucket. */
 function stream(key: string, origin: string, start: number, end: number, size: number, env: HandlerEnv): ReadableStream<Uint8Array> {
   const plan = chunkPlan(start, end, size);
   let next = 0;

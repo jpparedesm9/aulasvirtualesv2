@@ -38,6 +38,7 @@ export default {
     return handle(request, {
       signingKey: env.MEDIA_SIGNING_KEY,
       allowedOriginSuffix: env.ALLOWED_ORIGIN_SUFFIX,
+      publicHost: env.PUBLIC_HOST ?? '',
       bucket: s3Bucket(storage),
       cache: edgeCache(caches.default),
       waitUntil: (p) => ctx.waitUntil(p),

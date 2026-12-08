@@ -15,14 +15,14 @@ export class FakeBucket implements BucketLike {
   put(key: string, bytes: Uint8Array, contentType = 'video/mp4', etag = '"etag-1"') { this.objects.set(key, { bytes, contentType, etag }); }
 
   async head(key: string): Promise<ObjectMeta | null> {
-    if (this.failing) throw new Error('r2 down');
+    if (this.failing) throw new Error('bucket down');
     this.heads++;
     const o = this.objects.get(key);
     return o ? { size: o.bytes.byteLength, etag: o.etag, contentType: o.contentType } : null;
   }
 
   async getRange(key: string, offset: number, length: number): Promise<ArrayBuffer | null> {
-    if (this.failing) throw new Error('r2 down');
+    if (this.failing) throw new Error('bucket down');
     this.reads.push({ offset, length });
     const o = this.objects.get(key);
     if (!o) return null;
@@ -55,6 +55,7 @@ export function env(overrides: Partial<HandlerEnv> = {}): TestEnv {
   return {
     signingKey: SECRET,
     allowedOriginSuffix: '.aulasvirtuales.cloud',
+    publicHost: 's3.aulasvirtuales.cloud',
     bucket: new FakeBucket(),
     cache: new FakeCache(),
     waitUntil: (p) => { pending.push(p); },

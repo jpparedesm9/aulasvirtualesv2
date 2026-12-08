@@ -1,4 +1,9 @@
-/** Interfaces mínimas del bucket y de la caché: `index.ts` las adapta al binding R2 y a `caches.default`; las pruebas usan dobles en memoria. */
+/**
+ * File: types.ts
+ *
+ * Minimal bucket and cache interfaces: `index.ts` adapts the S3 client and `caches.default` to them;
+ * tests use in-memory fakes.
+ */
 export interface ObjectMeta { size: number; etag: string; contentType: string }
 
 export interface BucketLike {
@@ -14,9 +19,11 @@ export interface CacheLike {
 export interface HandlerEnv {
   signingKey: string;
   allowedOriginSuffix: string;
+  /** Hostname serving public assets without a token; empty means there is no public host. */
+  publicHost: string;
   bucket: BucketLike;
   cache: CacheLike;
   waitUntil(p: Promise<unknown>): void;
-  /** Segundos epoch. */
+  /** Epoch seconds. */
   now(): number;
 }
