@@ -11,8 +11,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
- * Lecturas de lo emitido (spec frente C §6.5, §8): lo emitido en la lista de participantes y en «Tu certificado», «Mis certificados»,
- * la lista de la institución con su búsqueda y el PDF con sus reglas de acceso.
+ * Reads of what was issued (spec front C §6.5, §8): what was issued in the participants' list and in «Tu certificado», «Mis certificados»,
+ * the institution's list with its search, and the PDF with its access rules.
  */
 @Import(TemplateFlowTest.MemoryStorage.class)
 class CertificateReadsFlowTest extends CertificateFlowSupport {
@@ -42,11 +42,21 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
         return id;
     }
 
-    /** Un campo de un renglón de la lista de la institución. */
+    /** One field of one row of the institution's list. */
     Object item(String id, String field) {
         net.minidev.json.JSONArray found = TenantApi.json(api.get(admin, "/api/tenant/certificates?size=100"),
                 "$.items[?(@.id=='" + id + "')]." + field);
         return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * A query meant to match names only. The list also searches {@code q} inside the codes, which are random, so a query that could be
+     * part of a code makes a total depend on chance. This one cannot: once normalized as a code it keeps a character no code has.
+     */
+    static String nameQuery(String q) {
+        assertThat(CodeGenerator.normalize(q).chars().anyMatch(c -> CodeGenerator.ALPHABET.indexOf(c) < 0))
+                .as("«%s» could be part of a code", q).isTrue();
+        return q;
     }
 
     String code(String id) { return (String) item(id, "code"); }
@@ -73,7 +83,7 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
         me.extractingPath("$.participationCertificate.id").isEqualTo(first);
         me.extractingPath("$.approvalCertificate.status").isEqualTo("REVOKED");
 
-        // revocado el vigente y emitido otro: gana el vigente más reciente; con uno vigente y otro revocado, el vigente
+        // the valid one revoked and another issued: the most recent valid one wins; with one valid and one revoked, the valid one
         revoke(first);
         String second = issue(teacher, studentId, "PARTICIPATION");
         assertThat(api.get(student, certificate() + "/me")).hasStatusOk().bodyJson()
@@ -93,7 +103,7 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
 
         var mine = assertThat(api.get(student, "/api/tenant/me/certificates")).hasStatusOk().bodyJson();
         mine.extractingPath("$.length()").isEqualTo(2);
-        mine.extractingPath("$[0].id").isEqualTo(b);   // la más reciente primero
+        mine.extractingPath("$[0].id").isEqualTo(b);   // most recent first
         mine.extractingPath("$[0].status").isEqualTo("REVOKED");
         mine.extractingPath("$[0].type").isEqualTo("APPROVAL");
         mine.extractingPath("$[1].id").isEqualTo(a);
@@ -108,9 +118,9 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
     @Test
     void listsCarryTheDayPrintedInThePlatformZone() {
         assertThat(configure(teacher, settings(true, false, null, 70, false))).hasStatusOk();
-        doReturn(Instant.parse("2026-12-01T03:00:00Z")).when(clock).now();   // 22:00 del 30 de noviembre en Guayaquil
+        doReturn(Instant.parse("2026-12-01T03:00:00Z")).when(clock).now();   // 22:00 on 30 November in Guayaquil
         String id = issue(teacher, studentId, "PARTICIPATION");
-        revoke(id);   // la revocación toma la hora real
+        revoke(id);   // the revocation takes the real time
 
         assertThat(api.get(student, "/api/tenant/me/certificates")).hasStatusOk().bodyJson()
                 .extractingPath("$[0].issuedOn").isEqualTo("2026-11-30");
@@ -122,7 +132,7 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
     @Test
     void institutionListSearchesAndPages() {
         assertThat(configure(teacher, settings(true, false, null, 70, false))).hasStatusOk();
-        String other = student("zoe");
+        String other = student("ursula");
         String a = issue(teacher, studentId, "PARTICIPATION");
         String b = issue(teacher, studentId, "APPROVAL");
         String c = issue(teacher, other, "PARTICIPATION");
@@ -131,14 +141,14 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
         var all = assertThat(api.get(admin, "/api/tenant/certificates")).hasStatusOk().bodyJson();
         all.extractingPath("$.total").isEqualTo(3);
         all.extractingPath("$.items.length()").isEqualTo(3);
-        all.extractingPath("$.items[0].id").isEqualTo(c);   // la más reciente primero
+        all.extractingPath("$.items[0].id").isEqualTo(c);   // most recent first
         assertThat(item(b, "status")).isEqualTo("REVOKED");
         assertThat(item(b, "revokedAt")).isNotNull();
         assertThat(item(a, "manual")).isEqualTo(true);
         assertThat(item(a, "courseName")).isEqualTo("Certificado 1");
         assertThat(item(a, "type")).isEqualTo("PARTICIPATION");
 
-        // por código, con y sin guiones, en minúsculas y entero o parcial
+        // by code, with and without hyphens, in lower case, whole or partial
         String code = code(c);
         for (String typed : List.of(code, code.toLowerCase(), code.replace("-", ""), code.replace("-", " ").toLowerCase(),
                 code.substring(0, 6).replace("-", ""))) {
@@ -149,15 +159,19 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
         assertThat(api.get(admin, "/api/tenant/certificates?q=" + code.replace("-", "")))
                 .hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(1);
 
-        // por nombre de quien lo recibe y por curso
-        assertThat(api.get(admin, "/api/tenant/certificates?q=zoe")).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(1);
-        assertThat(api.get(admin, "/api/tenant/certificates?q=ALUMNA")).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(2);
+        // by the recipient's name and by course; nameQuery keeps a random code from adding a match (q=zoe was also the code fragment Z0E)
+        assertThat(api.get(admin, "/api/tenant/certificates?q=" + nameQuery("ursula"))).hasStatusOk().bodyJson()
+                .extractingPath("$.total").isEqualTo(1);
+        assertThat(api.get(admin, "/api/tenant/certificates?q=" + nameQuery("ALUMNA"))).hasStatusOk().bodyJson()
+                .extractingPath("$.total").isEqualTo(2);
+        // every row matches the course, so a code match cannot change this total
         assertThat(api.get(admin, "/api/tenant/certificates?q=certificado 1")).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(3);
-        assertThat(api.get(admin, "/api/tenant/certificates?q=nadie")).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(0);
-        // los comodines de LIKE se buscan como texto
+        assertThat(api.get(admin, "/api/tenant/certificates?q=" + nameQuery("ninguno"))).hasStatusOk().bodyJson()
+                .extractingPath("$.total").isEqualTo(0);
+        // LIKE wildcards are searched as text
         assertThat(api.get(admin, "/api/tenant/certificates?q=%")).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(0);
 
-        // por estado, curso y fechas
+        // by status, course and dates
         assertThat(api.get(admin, "/api/tenant/certificates?status=REVOKED")).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(1);
         assertThat(api.get(admin, "/api/tenant/certificates?status=VALID")).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(2);
         assertThat(api.get(admin, "/api/tenant/certificates?courseId=" + courseId)).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(3);
@@ -169,7 +183,7 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
         assertThat(api.get(admin, "/api/tenant/certificates?to=2020-01-01")).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(0);
         assertThat(api.get(admin, "/api/tenant/certificates?from=2999-01-01")).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(0);
 
-        // paginación (de 0 en 0): el total no cambia, size se acota a 100
+        // paging (page starts at 0): the total does not change, size is capped at 100
         var first = assertThat(api.get(admin, "/api/tenant/certificates?page=0&size=2")).hasStatusOk().bodyJson();
         first.extractingPath("$.total").isEqualTo(3);
         first.extractingPath("$.items.length()").isEqualTo(2);
@@ -178,7 +192,7 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
         second.extractingPath("$.items.length()").isEqualTo(1);
         assertThat(api.get(admin, "/api/tenant/certificates?size=100000")).hasStatusOk().bodyJson().extractingPath("$.items.length()").isEqualTo(3);
 
-        // valores inválidos ⇒ 422; sin certificate:manage ⇒ 403
+        // invalid values ⇒ 422; without certificate:manage ⇒ 403
         for (String bad : List.of("status=OTRO", "courseId=x", "from=ayer", "to=2020-13-45")) {
             assertThat(api.get(admin, "/api/tenant/certificates?" + bad)).hasStatus(422);
         }
@@ -202,16 +216,16 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
         assertThat(own.getResponse().getHeader("Location")).startsWith("memory://get/");
         assertThat(api.get(teacher, "/api/tenant/certificates/" + mine + "/pdf")).hasStatus(302);
         assertThat(api.get(admin, "/api/tenant/certificates/" + mine + "/pdf")).hasStatus(302);
-        assertThat(api.get(assistant, "/api/tenant/certificates/" + mine + "/pdf")).hasStatus(302);   // su paralelo
+        assertThat(api.get(assistant, "/api/tenant/certificates/" + mine + "/pdf")).hasStatus(302);   // their own group
 
-        // otro alumno, quien no tiene nada que ver y un docente restringido a otro paralelo: 404, sin delatar que existe
+        // another student, someone unrelated and a teacher restricted to another group: 404, without revealing that it exists
         assertThat(api.get(otherStudent, "/api/tenant/certificates/" + mine + "/pdf")).hasStatus(404);
         assertThat(api.get(outsider, "/api/tenant/certificates/" + mine + "/pdf")).hasStatus(404);
         assertThat(api.get(assistant, "/api/tenant/certificates/" + theirs + "/pdf")).hasStatus(404);
         assertThat(api.get(teacher, "/api/tenant/certificates/" + theirs + "/pdf")).hasStatus(302);
         assertThat(api.get(student, "/api/tenant/certificates/" + java.util.UUID.randomUUID() + "/pdf")).hasStatus(404);
 
-        // revocado: el participante recibe 409; quien gestiona sigue viendo el PDF (se conserva)
+        // revoked: the participant gets 409; whoever manages still sees the PDF (it is kept)
         revoke(mine);
         MvcTestResult revoked = api.get(student, "/api/tenant/certificates/" + mine + "/pdf");
         assertThat(revoked).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("CERTIFICATE_REVOKED");
