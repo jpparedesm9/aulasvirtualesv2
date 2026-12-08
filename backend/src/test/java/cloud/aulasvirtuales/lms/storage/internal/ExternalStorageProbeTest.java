@@ -12,10 +12,13 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
  * Class: ExternalStorageProbeTest
  *
  * Runs the capability probe against a real bucket, on demand ({@code make storage-contract}), with the same
- * {@code STORAGE_CONTRACT_*} variables as {@link ExternalObjectStorageContractTest}. Conditional PUT is reported, not required:
+ * {@code STORAGE_CONTRACT_*} variables and the same enabling condition (endpoint and both keys) as
+ * {@link ExternalObjectStorageContractTest}. Conditional PUT is reported, not required:
  * the step-by-step result is printed to the test log.
  */
 @EnabledIfEnvironmentVariable(named = "STORAGE_CONTRACT_ENDPOINT", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "STORAGE_CONTRACT_ACCESS_KEY", matches = ".*\\S.*")
+@EnabledIfEnvironmentVariable(named = "STORAGE_CONTRACT_SECRET_KEY", matches = ".*\\S.*")
 class ExternalStorageProbeTest {
 
     @Test

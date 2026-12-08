@@ -6,7 +6,9 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
  * Class: ExternalObjectStorageContractTest
  *
  * Runs the ObjectStorage contract against a real bucket, on demand ({@code make storage-contract}). Enabled only when
- * {@code STORAGE_CONTRACT_ENDPOINT} is set; the bucket must already exist, this test never creates it.
+ * {@code STORAGE_CONTRACT_ENDPOINT}, {@code STORAGE_CONTRACT_ACCESS_KEY} and {@code STORAGE_CONTRACT_SECRET_KEY} are all set:
+ * with a blank key the SDK would sign with the developer's default AWS credentials. The bucket must already exist, this test
+ * never creates it.
  *
  * Environment:
  *
@@ -15,6 +17,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
  *    (default true).
  */
 @EnabledIfEnvironmentVariable(named = "STORAGE_CONTRACT_ENDPOINT", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "STORAGE_CONTRACT_ACCESS_KEY", matches = ".*\\S.*")
+@EnabledIfEnvironmentVariable(named = "STORAGE_CONTRACT_SECRET_KEY", matches = ".*\\S.*")
 class ExternalObjectStorageContractTest extends ObjectStorageContract {
 
     @Override

@@ -270,7 +270,8 @@ abstract class ObjectStorageContract {
         try {
             storage.copyObject(props().bucket(), src, dst, "image/png");
         } catch (CopyUnsupportedException unsupported) {
-            return;   // a provider may legitimately refuse; the platform then streams the bytes instead
+            // a provider may legitimately refuse (the platform then streams the bytes instead): reported as skipped, not passed
+            Assumptions.abort("CopyObject within the bucket is not supported by this provider");
         }
 
         ObjectStorage.ObjectMeta meta = storage.head(dst).orElseThrow();
