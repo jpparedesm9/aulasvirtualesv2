@@ -177,7 +177,7 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
                 .satisfies(json -> {
                     assertThat(json).extractingPath("$.code").isEqualTo("VALIDATION");
                     assertThat(json).extractingPath("$.step").isEqualTo("multipart");
-                    assertThat(json).extractingPath("$.reason").isEqualTo("HTTP 501 NotImplemented");
+                    assertThat(json).extractingPath("$").asMap().doesNotContainKey("reason");
                 });
         assertThat(mvc.put().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON)
                 .content(CONFIGURED)).bodyText().doesNotContain("topsecret-abc-123").doesNotContain("AKIA1234567890");
@@ -204,6 +204,65 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
         assertThat(c.getValue().secretKey()).isEqualTo("stored-secret-123");   // blank secret = keep the stored one
         assertThat(config.current().pathStyle()).isFalse();
         assertThat(config.current().endpoint()).isEqualTo("https://proposed.r2.cloudflarestorage.com");
+    }
+
+    @Test
+    void blankingTheStoredEndpointSavesWithoutProbingWhenNothingElsePointsAnywhere() {
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+                SettingKeys.STORAGE_BUCKET, "stored-bucket"));
+        assertThat(config.current().isConfigured()).isTrue();   // env has no endpoint and no access key
+
+        assertThat(mvc.put().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"endpoint\":\"\"}")).hasStatusOk();
+        verify(probe, never()).probe(any());
+        assertThat(config.current().isConfigured()).isFalse();
+        assertThat(settings.fresh().values()).doesNotContainKey(SettingKeys.STORAGE_ENDPOINT);
+    }
+
+    @Test
+    void blankingTheBucketProbesTheEnvironmentBucketNotTheStoredOne() {
+        String envBucket = config.current().bucket();
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+                SettingKeys.STORAGE_BUCKET, "stored-bucket", SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001",
+                SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123"));
+
+        assertThat(mvc.put().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"bucket\":\"\"}")).hasStatusOk();
+        ArgumentCaptor<StorageProperties> c = ArgumentCaptor.forClass(StorageProperties.class);
+        verify(probe).probe(c.capture());
+        assertThat(c.getValue().bucket()).isEqualTo(envBucket).isNotEqualTo("stored-bucket");
+        assertThat(config.current().bucket()).isEqualTo(envBucket);
+    }
+
+    @Test
+    void aBlankSecretInTheBodyProbesTheStoredSecret() {
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+                SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001", SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123"));
+
+        assertThat(mvc.put().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"secretKey\":\"\",\"region\":\"auto\"}")).hasStatusOk();
+        ArgumentCaptor<StorageProperties> c = ArgumentCaptor.forClass(StorageProperties.class);
+        verify(probe).probe(c.capture());
+        assertThat(c.getValue().secretKey()).isEqualTo("stored-secret-123");
+        assertThat(c.getValue().region()).isEqualTo("auto");
+    }
+
+    @Test
+    void testEndpointProbesTheSameConfigurationTheSaveWouldLeave() {
+        String envBucket = config.current().bucket();
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+                SettingKeys.STORAGE_BUCKET, "stored-bucket", SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001",
+                SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123"));
+
+        mvc.post().uri(BASE + "/test").header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"bucket\":\"\",\"secretKey\":\"\",\"pathStyle\":\"off\"}").exchange();
+        ArgumentCaptor<StorageProperties> c = ArgumentCaptor.forClass(StorageProperties.class);
+        verify(probe).probe(c.capture());
+        assertThat(c.getValue().bucket()).isEqualTo(envBucket);
+        assertThat(c.getValue().secretKey()).isEqualTo("stored-secret-123");
+        assertThat(c.getValue().endpoint()).isEqualTo("https://stored.r2.cloudflarestorage.com");
+        assertThat(c.getValue().pathStyle()).isFalse();
+        assertThat(config.current().bucket()).isEqualTo("stored-bucket");   // nothing saved
     }
 
     @Test
@@ -273,13 +332,18 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
         long updates = auditCount("setting.update");
         asRoot();
         try {
-            for (StorageUpdate body : List.of(
+            Map<StorageUpdate, StorageProperties> cases = Map.of(
                     new StorageUpdate(null, null, null, null, "wrong-secret-0000", null, null),
-                    new StorageUpdate(null, null, "no-such-bucket-ctl", null, null, null, null))) {
+                    new StorageProperties(minio.endpoint(), minio.region(), minio.bucket(), minio.accessKey(), "wrong-secret-0000", true, "", 1, true),
+                    new StorageUpdate(null, null, "no-such-bucket-ctl", null, null, null, null),
+                    new StorageProperties(minio.endpoint(), minio.region(), "no-such-bucket-ctl", minio.accessKey(), minio.secretKey(), true, "", 1, true));
+            for (Map.Entry<StorageUpdate, StorageProperties> c : cases.entrySet()) {
+                StorageUpdate body = c.getKey();
+                when(cfg.preview(body.toValues())).thenReturn(c.getValue());   // what the save would leave in force
                 DomainException e = catchThrowableOfType(DomainException.class, () -> controller.update(body));
                 assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION);
                 assertThat(e.properties()).containsEntry("step", "roundtrip");
-                assertThat(String.valueOf(e.properties().get("reason"))).startsWith("HTTP 4");
+                assertThat(e.properties()).containsOnlyKeys("step");
                 assertThat(e.properties().values() + " " + List.of(e.args())).doesNotContain("wrong-secret-0000")
                         .doesNotContain(minio.secretKey()).doesNotContain(minio.accessKey()).doesNotContain("X-Amz-");
             }

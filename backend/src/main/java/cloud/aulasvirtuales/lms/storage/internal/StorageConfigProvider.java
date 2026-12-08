@@ -2,8 +2,12 @@ package cloud.aulasvirtuales.lms.storage.internal;
 
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.settings.SettingView;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -39,6 +43,34 @@ public class StorageConfigProvider {
             }
             return merge(env, Map.of());
         }
+    }
+
+    /**
+     * Function: preview
+     *
+     * The effective configuration that {@link #current()} would return right after {@code PlatformSettings.update} stored
+     * {@code changes}, without storing anything: a non-blank value replaces the stored one, a blank secret keeps it, a blank
+     * non-secret deletes it (the environment's value applies) and an absent key keeps it. Secrecy comes from the settings API.
+     *
+     * Parameters:
+     *
+     *    changes - Setting key to proposed value (e.g. from the storage form).
+     *
+     * Returns:
+     *
+     *    The configuration the save would leave in force.
+     */
+    public StorageProperties preview(Map<String, String> changes) {
+        Map<String, String> db = new HashMap<>(settings.fresh().values());
+        Set<String> secrets = changes.isEmpty() ? Set.of() : settings.view(changes.keySet()).stream()
+                .filter(SettingView::secret).map(SettingView::key).collect(Collectors.toSet());
+        changes.forEach((key, value) -> {
+            if (value == null) return;
+            String v = value.trim();
+            if (!v.isEmpty()) db.put(key, v);
+            else if (!secrets.contains(key)) db.remove(key);
+        });
+        return merge(env, db);
     }
 
     static StorageProperties merge(StorageProperties env, Map<String, String> db) {

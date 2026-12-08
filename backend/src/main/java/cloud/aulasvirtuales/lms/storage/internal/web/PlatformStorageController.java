@@ -65,7 +65,7 @@ public class PlatformStorageController {
      *
      * Parameters:
      *
-     *    body - Proposed values; a blank secret keeps the stored one.
+     *    body - Proposed values; a blank secret keeps the stored one, a blank non-secret falls back to the environment.
      *
      * Returns:
      *
@@ -73,22 +73,20 @@ public class PlatformStorageController {
      *
      * Throws:
      *
-     *    DomainException with {@code VALIDATION} for an invalid value, or with the properties {@code step} (first failed step)
-     *    and {@code reason} (its sanitised message) when the probe fails; nothing is saved then.
+     *    DomainException with {@code VALIDATION} for an invalid value, or with the property {@code step} (first failed required
+     *    step) when the probe fails; nothing is saved then. The step's detailed message is available through «Probar».
      */
     @PutMapping
     public StorageView update(@Valid @RequestBody StorageUpdate body) {
         Map<String, String> values = new LinkedHashMap<>(body.toValues());
         values.forEach(settings::validate);   // before probing: never point the probe at an unsafe endpoint
-        StorageProperties proposed = body.applyTo(config.current());
+        StorageProperties proposed = config.preview(values);   // exactly what the save below would leave in force
         if (proposed.isConfigured()) {
             StorageProbe.ProbeResult r = probe.probe(proposed);
             if (!r.ok()) {
                 StorageProbe.StepResult failed = firstFailed(r);
                 String step = failed == null ? "roundtrip" : failed.step();
-                String reason = failed == null ? null : failed.message();
-                throw new DomainException(ErrorCode.VALIDATION, "La conexión no superó la prueba «" + step + "»" + (reason == null ? "" : ": " + reason))
-                        .withProperty("step", step).withProperty("reason", reason);
+                throw new DomainException(ErrorCode.VALIDATION, "La conexión no superó la prueba «" + step + "»").withProperty("step", step);
             }
             values.put(SettingKeys.STORAGE_CONDITIONAL_PUT, r.conditionalPut() ? "on" : "off");
         }
@@ -99,13 +97,14 @@ public class PlatformStorageController {
     /**
      * Function: test
      *
-     * Runs the capability probe against the proposed configuration (or the one in force) without saving it. The audit records
+     * Runs the capability probe against the configuration that saving the same body would leave in force (the one in force when
+     * there is no body), without saving it. The audit records
      * whether it passed, the first failed step and the time; never a message.
      */
     @PostMapping("/test")
     public StorageProbe.ProbeResult test(@Valid @RequestBody(required = false) StorageUpdate body) {
         if (body != null) body.toValues().forEach(settings::validate);
-        StorageProperties proposed = body == null ? config.current() : body.applyTo(config.current());
+        StorageProperties proposed = config.preview(body == null ? Map.of() : body.toValues());
         StorageProbe.ProbeResult r = probe.probe(proposed);
         StorageProbe.StepResult failed = firstFailed(r);
         settings.recordAudit(actor(), "storage.test", null,

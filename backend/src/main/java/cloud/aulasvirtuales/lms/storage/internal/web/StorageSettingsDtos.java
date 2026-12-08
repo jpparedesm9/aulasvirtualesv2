@@ -2,7 +2,6 @@ package cloud.aulasvirtuales.lms.storage.internal.web;
 
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.settings.SettingView;
-import cloud.aulasvirtuales.lms.storage.internal.StorageProperties;
 import jakarta.validation.constraints.Size;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,38 +33,6 @@ public final class StorageSettingsDtos {
             if (publicBaseUrl != null) m.put(SettingKeys.STORAGE_PUBLIC_BASE_URL, publicBaseUrl);
             if (pathStyle != null) m.put(SettingKeys.STORAGE_PATH_STYLE, pathStyle);
             return m;
-        }
-
-        /**
-         * Function: applyTo
-         *
-         * Proposed configuration for the probe: what was sent (not blank) over the effective current one.
-         *
-         * Parameters:
-         *
-         *    base - Effective configuration in force.
-         *
-         * Returns:
-         *
-         *    The configuration to probe; it is not saved.
-         */
-        public StorageProperties applyTo(StorageProperties base) {
-            return new StorageProperties(or(endpoint, base.endpoint()), or(region, base.region()), or(bucket, base.bucket()),
-                    or(accessKey, base.accessKey()), or(secretKey, base.secretKey()), onOff(pathStyle, base.pathStyle()),
-                    or(publicBaseUrl, base.publicBaseUrl()), base.maxUploadBytes(), base.conditionalPut());
-        }
-
-        private static String or(String proposed, String fallback) {
-            return proposed == null || proposed.isBlank() ? fallback : proposed.trim();
-        }
-
-        private static boolean onOff(String proposed, boolean fallback) {
-            if (proposed == null) return fallback;
-            return switch (proposed.trim()) {
-                case "on" -> true;
-                case "off" -> false;
-                default -> fallback;
-            };
         }
     }
 }
