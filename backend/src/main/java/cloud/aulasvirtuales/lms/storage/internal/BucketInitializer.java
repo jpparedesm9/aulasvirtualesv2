@@ -21,12 +21,13 @@ import software.amazon.awssdk.services.s3.model.PutBucketPolicyRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 /**
- * Crea el bucket si no existe y se asegura de que exista la política de lectura anónima SOLO de los objetos públicos
- * ({@code t/<tenant>/pub/...}); los privados ({@code prv}) solo se sirven con URL prefirmada. Nunca hace fallar el arranque.
+ * Class: BucketInitializer
+ * Creates the bucket if it does not exist and makes sure the anonymous-read policy exists for the public objects only
+ * ({@code t/<tenant>/pub/...}); private ones ({@code prv}) are served only through presigned URLs. It never fails startup.
  *
- * <p>Si el primer intento falla (p. ej. en el primer despliegue Caddy aún está obteniendo certificados y
- * {@code https://s3.<dominio>} no responde), reintenta en segundo plano con espera creciente (10 s, 30 s, 60 s y luego
- * cada 5 min, máximo {@value #MAX_RETRIES} reintentos) hasta que el bucket exista y el paso de política haya corrido.
+ * If the first attempt fails (for example on the first deployment Caddy is still obtaining certificates and
+ * {@code https://s3.<domain>} does not answer), it retries in the background with growing waits (10 s, 30 s, 60 s and
+ * then every 5 min, at most {@value #MAX_RETRIES} retries) until the bucket exists and the policy step has run.
  */
 @Component
 public class BucketInitializer implements ApplicationRunner {
@@ -67,7 +68,7 @@ public class BucketInitializer implements ApplicationRunner {
         return retry <= BACKOFF_SECONDS.length ? BACKOFF_SECONDS[retry - 1] : STEADY_SECONDS;
     }
 
-    /** @return true cuando el bucket existe y el paso de política terminó (no hay nada más que reintentar). */
+    /** Returns true when the bucket exists and the policy step finished (nothing is left to retry). */
     private boolean attempt() {
         if (!config.current().isConfigured()) {
             log.info("Almacenamiento sin configurar: se reintentará cuando el portal lo configure");
@@ -127,16 +128,24 @@ public class BucketInitializer implements ApplicationRunner {
         }
     }
 
+    /*
+     * Function: ensurePublicReadPolicy
+     * Writes the anonymous-read policy for t/<tenant>/pub/* unless the bucket already has one.
+     *
+     * A 404 on GetBucketPolicy means "no policy yet" and the policy is written. Any other S3Exception, on read or on
+     * write, is a rejection by the provider (it has no bucket policies or does not let this key manage them), so the
+     * step ends without retry: public files are served through the configured public domain. Exceptions that are not
+     * S3Exception (network failures, SdkClientException) are transient and keep retrying.
+     *
+     * Returns:
+     *   true when there is nothing left to retry, false when the attempt must be repeated.
+     */
     private boolean ensurePublicReadPolicy() {
         try {
             clients.holder().s3().getBucketPolicy(GetBucketPolicyRequest.builder().bucket(config.current().bucket()).build());
-            return true;   // ya hay una política: no se pisa
+            return true;   // a policy already exists: it is not overwritten
         } catch (S3Exception e) {
-            if (noBucketPolicies(e)) return providerWithoutPolicies();
-            if (e.statusCode() != 404) {
-                log.warn("No se pudo leer la política del bucket {}: {}", config.current().bucket(), e.toString());
-                return false;
-            }
+            if (e.statusCode() != 404) return providerWithoutPolicies();
         } catch (Exception e) {
             log.warn("No se pudo leer la política del bucket {}: {}", config.current().bucket(), e.toString());
             return false;
@@ -149,10 +158,7 @@ public class BucketInitializer implements ApplicationRunner {
             clients.holder().s3().putBucketPolicy(PutBucketPolicyRequest.builder().bucket(config.current().bucket()).policy(policy).build());
             return true;
         } catch (S3Exception e) {
-            if (noBucketPolicies(e)) return providerWithoutPolicies();
-            log.warn("No se pudo aplicar la política de lectura pública a {} ({}). Los assets PUBLIC no serán accesibles hasta que se "
-                    + "configure manualmente la lectura anónima de t/*/pub/* (o se sirvan por CDN/proxy).", config.current().bucket(), e.toString());
-            return false;
+            return providerWithoutPolicies();
         } catch (Exception e) {
             log.warn("No se pudo aplicar la política de lectura pública a {} ({}). Los assets PUBLIC no serán accesibles hasta que se "
                     + "configure manualmente la lectura anónima de t/*/pub/* (o se sirvan por CDN/proxy).", config.current().bucket(), e.toString());
@@ -160,13 +166,9 @@ public class BucketInitializer implements ApplicationRunner {
         }
     }
 
-    /** Cloudflare R2 no implementa Get/PutBucketPolicy (501 NotImplemented). */
-    private static boolean noBucketPolicies(S3Exception e) {
-        return e.statusCode() == 501 || (e.awsErrorDetails() != null && "NotImplemented".equals(e.awsErrorDetails().errorCode()));
-    }
-
+    /** Ends the policy step with a single INFO line; it never logs the exception, credentials or the policy body. */
     private boolean providerWithoutPolicies() {
-        log.info("El proveedor no admite políticas de bucket (NotImplemented): las lecturas públicas se sirven por el dominio personalizado del bucket");
+        log.info("El proveedor rechazó las políticas de bucket: los archivos públicos se sirven por el dominio público configurado");
         return true;
     }
 }

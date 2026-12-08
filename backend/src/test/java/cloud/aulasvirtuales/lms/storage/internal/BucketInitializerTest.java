@@ -16,7 +16,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.BucketAlreadyOwnedByYouException;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
@@ -99,6 +102,48 @@ class BucketInitializerTest {
 
         init.run(null);
 
+        verify(scheduler, never()).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 403, 405, 501})
+    void anyProviderRejectionOfGetBucketPolicyEndsTheInitialisation(int status) {
+        when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(S3Exception.builder().statusCode(status).message("rejected").build());
+
+        init.run(null);
+
+        verify(s3, never()).putBucketPolicy(any(PutBucketPolicyRequest.class));
+        verify(scheduler, never()).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 403, 405, 501})
+    void anyProviderRejectionOfPutBucketPolicyEndsTheInitialisation(int status) {
+        when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(noPolicy());
+        when(s3.putBucketPolicy(any(PutBucketPolicyRequest.class))).thenThrow(S3Exception.builder().statusCode(status).message("rejected").build());
+
+        init.run(null);
+
+        verify(s3).putBucketPolicy(any(PutBucketPolicyRequest.class));
+        verify(scheduler, never()).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
+    }
+
+    @Test
+    void aNetworkFailureStillRetries() {
+        when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(SdkClientException.create("connection reset"));
+
+        init.run(null);
+
+        verify(scheduler).schedule(any(Runnable.class), eq(10L), eq(TimeUnit.SECONDS));
+    }
+
+    @Test
+    void a404OnGetStillWritesThePolicy() {
+        when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(noPolicy());
+
+        init.run(null);
+
+        verify(s3).putBucketPolicy(any(PutBucketPolicyRequest.class));
         verify(scheduler, never()).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
     }
 
