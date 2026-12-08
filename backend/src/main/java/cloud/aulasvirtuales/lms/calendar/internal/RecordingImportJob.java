@@ -28,37 +28,38 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Importa la grabación de una reunión a la biblioteca (spec 2026-11-03 §5.3): mueve el archivo de la bandeja de RealtimeKit a un asset
- * {@code COURSE_VIDEO} privado del docente que creó el evento y le avisa. Lo ejecuta el hilo {@code calendar-import-*} (oyente de
- * {@link RecordingImportRequested}) o el sondeo; nunca lanza.
+ * Class: RecordingImportJob
+ * Imports a meeting's recording into the library (spec 2026-11-03 section 5.3): moves the file from the RealtimeKit inbox (or, without an
+ * inbox, from the API download URL) into a private {@code COURSE_VIDEO} asset of the teacher who created the event, and notifies them. It runs
+ * on the {@code calendar-import-*} thread (listener of {@link RecordingImportRequested}) or from the sweep; it never throws.
  *
- * <p><b>Un solo importador por fila.</b> No se retiene ningún bloqueo durante el trabajo (una descarga puede durar 30 min): una
- * transacción corta bloquea la fila ({@code FOR UPDATE SKIP LOCKED}), la <i>arrienda</i> dejando {@code updated_at} 45 min en el futuro
- * y se cierra; el trabajo corre fuera de toda transacción. Una fila con {@code updated_at <= now()} está libre (recién creada por el
- * webhook, o liberada por un intento fallido); una arrendada la salta cualquier otro {@code run}. Si el proceso cae, la fila es elegible
- * para el sondeo ~50 min después de arrendarla (45 de arrendamiento + 5 de reposo) y, con el tick de 15 min, hasta ~65 min: eso vale solo
- * para una caída del importador. Un intento fallido registrado libera el arrendamiento y se reintenta en ≈5–20 min (reposo de 5 min + tick).
+ * <p><b>One importer per row.</b> No lock is held during the work (a download can last 30 min): a short transaction locks the row
+ * ({@code FOR UPDATE SKIP LOCKED}), <i>leases</i> it by setting {@code updated_at} 45 min in the future and closes; the work runs outside
+ * any transaction. A row with {@code updated_at <= now()} is free (just created by the webhook, or released by a failed attempt); a leased
+ * one is skipped by any other {@code run}. If the process dies, the row becomes eligible for the sweep ~50 min after being leased (45 of
+ * lease + 5 of rest) and, with the 15 min tick, up to ~65 min: that holds only for an importer crash. A recorded failed attempt releases
+ * the lease and is retried in about 5-20 min (5 min rest + tick).
  *
- * <p><b>Idempotencia.</b> En cuanto el asset existe se guarda su id en la fila ({@link RecordingStore#attachAsset}) y solo luego pasa a
- * {@code READY}: si cae entre medias, el reintento ve el asset y salta la importación. La ventana entre crear el asset y guardar su id
- * (dos escrituras en sistemas distintos) no se puede cerrar: un fallo justo ahí deja un asset huérfano y el reintento importa otro;
- * se acepta, pues el origen ya se borró y el caso es rarísimo. Si al guardar el id o al pasar a {@code READY} la fila ya no es de esta
- * ejecución (el evento se borró durante la importación, o un segundo importador terminó antes tras vencer el arrendamiento), el asset que
- * ella creó se borra ({@link #discard}); el que la fila ya referencia nunca.
+ * <p><b>Idempotency.</b> As soon as the asset exists its id is saved on the row ({@link RecordingStore#attachAsset}) and only then does it
+ * become {@code READY}: if it dies in between, the retry sees the asset and skips the import. The window between creating the asset and saving
+ * its id (two writes in different systems) cannot be closed: a failure right there leaves an orphan asset and the retry imports another;
+ * this is accepted, since the source was already deleted and the case is extremely rare. If, when saving the id or moving to {@code READY},
+ * the row is no longer this run's (the event was deleted during the import, or a second importer finished first after the lease expired),
+ * the asset it created is deleted ({@link #discard}); the one the row already references never is.
  *
- * <p><b>Errores.</b> El motivo se guarda como {@code <código>#<n>} con n = intentos fallidos; al décimo la fila queda {@code FAILED} con el
- * código solo. Toda salida inesperada tras el arrendamiento (una excepción cualquiera) cuenta como {@code import-failed}; un evento que ya no
- * existe deja {@code FAILED event-missing} al instante. El aviso al docente es de cortesía: si falla, la grabación queda {@code READY}
- * igualmente. Códigos: {@code inbox-error} (fallo de almacenamiento que no es «el objeto no existe»: no se baja por URL, un 403 o una red
- * caída hay que verlos), {@code import-failed}, {@code download-failed}, y {@code download-expired} (sin URL vigente: {@code FAILED} ya,
- * no se reintenta). Una fila sin clave de bandeja va directa a la API. Solo se registra la clase de la excepción y el id de la grabación,
- * jamás una URL.
+ * <p><b>Errors.</b> The reason is stored as {@code <code>#<n>} with n = failed attempts; at the tenth the row becomes {@code FAILED} with
+ * the bare code. Any unexpected exit after the lease (any exception) counts as {@code import-failed}; an event that no longer exists leaves
+ * {@code FAILED event-missing} at once. The notice to the teacher is a courtesy: if it fails, the recording stays {@code READY} anyway.
+ * Codes: {@code inbox-error} (a storage failure that is not "the object does not exist": it is not downloaded by URL, a 403 or a network
+ * outage must be seen), {@code import-failed}, {@code download-failed}, and {@code download-expired} (no valid URL: {@code FAILED} at once,
+ * not retried). A row without an inbox key, or with RealtimeKit configured without an inbox bucket, goes straight to the API download. Only
+ * the exception class and the recording id are logged, never a URL.
  */
 @Component
 class RecordingImportJob {
     private static final Logger log = LoggerFactory.getLogger(RecordingImportJob.class);
     static final int MAX_ATTEMPTS = 10;
-    /** Más que el plazo de la descarga por URL (30 min) y la copia: un arrendamiento no puede vencer con el trabajo en marcha. */
+    /** Longer than the URL download deadline (30 min) plus the copy: a lease cannot expire while the work is running. */
     static final Duration LEASE = Duration.ofMinutes(45);
     private static final int MAX_TITLE = 100;
 
@@ -94,7 +95,7 @@ class RecordingImportJob {
         try {
             process(cfg, row);
         } catch (RuntimeException e) {
-            // cualquier salida inesperada tras el arrendamiento cuenta como intento: libera la fila y, al décimo, la deja FAILED
+            // any unexpected exit after the lease counts as an attempt: it releases the row and, at the tenth, leaves it FAILED
             attempt(row, "import-failed", e);
         }
     }
@@ -106,15 +107,15 @@ class RecordingImportJob {
             tx.executeWithoutResult(s -> recordings.fail(row.id(), "event-missing"));
             return;
         }
-        boolean created = row.assetId() == null;   // ¿lo crea ESTA ejecución? solo ese asset es nuestro para borrarlo
+        boolean created = row.assetId() == null;   // created by THIS run? only that asset is ours to delete
         UUID assetId = created ? importAsset(cfg, row, event) : row.assetId();
-        if (assetId == null) return;   // el fallo ya quedó anotado, o la fila ya no es nuestra y el asset se descartó
+        if (assetId == null) return;   // the failure was already recorded, or the row is no longer ours and the asset was discarded
         Boolean ready = tx.execute(s -> recordings.ready(row.id(), assetId));
         if (!Boolean.TRUE.equals(ready)) {
             if (created) discard(row.id(), assetId, "la fila ya no estaba pendiente de importar");
             return;
         }
-        // el aviso es de cortesía y va aparte: si falla, la grabación ya está READY y no se revierte
+        // the notice is a courtesy and is separate: if it fails, the recording is already READY and is not reverted
         try {
             tx.executeWithoutResult(s -> notifier.recordingReady(event));
         } catch (RuntimeException e) {
@@ -128,12 +129,13 @@ class RecordingImportJob {
         return locked.isPresent() && recordings.lease(id, LEASE) ? locked.get() : null;
     }
 
-    /** El id del asset ya guardado en la fila, o {@code null} si falló (anotado). */
+    /** The id of the asset already saved on the row, or {@code null} if it failed (recorded). */
     private UUID importAsset(RealtimeKitConfig cfg, Row row, EventStore.Row event) {
         ImportRequest request = new ImportRequest(fileName(event), "video/mp4", AssetPurpose.COURSE_VIDEO, UploadRequest.Visibility.PRIVATE,
                 event.createdBy());
         AssetView view = null;
-        if (row.inboxKey() != null && !row.inboxKey().isBlank()) {   // sin clave de bandeja no hay nada que mirar allí: directo a la API
+        // without an inbox configured, or without an inbox key on the row, there is nothing to look at there: straight to the API download
+        if (cfg.hasInbox() && row.inboxKey() != null && !row.inboxKey().isBlank()) {
             try {
                 view = assets.importFromBucket(cfg.inboxBucket(), row.inboxKey(), cfg.inboxAccessKey(), cfg.inboxSecretKey(), request);
             } catch (DomainException e) {
@@ -147,12 +149,12 @@ class RecordingImportJob {
             }
         }
         if (view == null) {
-            view = download(cfg, row, request);   // el objeto no está en la bandeja: la API autenticada da una URL firmada
+            view = download(cfg, row, request);   // the object is not in the inbox: the authenticated API gives a signed URL
             if (view == null) return null;
         }
         UUID assetId = view.id();
         if (!Boolean.TRUE.equals(tx.execute(s -> recordings.attachAsset(row.id(), assetId)))) {
-            // la fila desapareció (evento borrado durante la importación) o la superó otro importador: el asset recién creado no lo referencia nadie
+            // the row vanished (event deleted during the import) or another importer superseded it: nobody references the asset just created
             discard(row.id(), assetId, "la fila cambió mientras se importaba");
             return null;
         }
@@ -160,8 +162,8 @@ class RecordingImportJob {
     }
 
     /**
-     * Publica sola la grabación READY en la unidad del evento (visible a los estudiantes), si el evento tiene curso y unidad. Es de cortesía y va
-     * aparte, como el aviso: un fallo (cuota de vídeo llena, unidad borrada…) se registra y la grabación queda READY para publicarla a mano.
+     * Publishes the READY recording by itself in the event's unit (visible to students), if the event has a course and unit. It is a courtesy
+     * and separate, like the notice: a failure (video quota full, unit deleted...) is logged and the recording stays READY to publish by hand.
      */
     private void autoPublish(Row row, EventStore.Row event, UUID assetId) {
         if (event.courseId() == null || event.sectionId() == null) return;
@@ -177,10 +179,10 @@ class RecordingImportJob {
     }
 
     /**
-     * Borra el asset que esta ejecución acaba de crear y que la fila no ha adoptado: sin esto quedaría huérfano para siempre (en {@code asset} y en
-     * R2; ningún barrido cubre un {@code COURSE_VIDEO} listo). Va en su propia transacción y nunca lanza: si algún día el asset ya respalda un
-     * vídeo publicado, el borrado fallará por la FK y solo se registra. Si la fila existe y ya referencia ese asset (otro importador lo adoptó
-     * entre medias) no se toca. Se registra solo la clase de la excepción y los ids, jamás una URL.
+     * Deletes the asset this run just created and the row has not adopted: without this it would stay orphaned forever (in {@code asset} and in
+     * object storage; no sweep covers a ready {@code COURSE_VIDEO}). It runs in its own transaction and never throws: if some day the asset
+     * already backs a published video, the delete fails on the FK and is only logged. If the row exists and already references that asset
+     * (another importer adopted it in between) it is left alone. Only the exception class and the ids are logged, never a URL.
      */
     private void discard(UUID recordingId, UUID assetId, String reason) {
         try {
@@ -193,7 +195,7 @@ class RecordingImportJob {
         }
     }
 
-    /** La URL de descarga sale SOLO de la API autenticada, nunca del aviso del webhook, y no se escribe en ningún log. */
+    /** The download URL comes ONLY from the authenticated API, never from the webhook notice, and is written to no log. */
     private AssetView download(RealtimeKitConfig cfg, Row row, ImportRequest request) {
         Optional<RecordingStatus> status;
         try {
@@ -241,7 +243,7 @@ class RecordingImportJob {
         }
     }
 
-    /** {@code <título>-<yyyy-MM-dd>.mp4}, con la fecha en la zona del evento. Assets termina de limpiar el nombre. */
+    /** {@code <title>-<yyyy-MM-dd>.mp4}, with the date in the event's zone. Assets finishes sanitizing the name. */
     static String fileName(EventStore.Row e) {
         String title = e.title().replaceAll("[\\p{Cntrl}/\\\\]", " ").replaceAll("\\s+", " ").trim();
         if (title.length() > MAX_TITLE) title = title.substring(0, MAX_TITLE).trim();

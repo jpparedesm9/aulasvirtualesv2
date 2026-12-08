@@ -1048,7 +1048,7 @@
     "appIdHelp": "RealtimeKit dashboard → your app → \"App ID\" (uuid format).",
     "apiToken": "API token",
     "inboxBucket": "Inbox bucket",
-    "inboxBucketHelp": "Name of the R2 bucket where RealtimeKit drops recordings, for example rtk-inbox.",
+    "inboxBucketHelp": "Optional. Only if the platform storage is R2 in the same account; left blank, recordings are imported through the RealtimeKit API.",
     "inboxAccessKey": "Inbox access key",
     "inboxSecretKey": "Inbox secret key",
     "presetHost": "Host preset",
@@ -1078,7 +1078,7 @@
       "inbox-unreachable": "The backend could not reach the recordings inbox. Check the bucket name and the platform storage."
     },
     "groupApi": "RealtimeKit connection",
-    "groupInbox": "Recordings inbox (R2)",
+    "groupInbox": "Recordings inbox (R2, optional)",
     "resultOk": "Passed",
     "resultFail": "Failed",
     "statusTitle": "Status",
@@ -1093,7 +1093,7 @@
     "copy": "Copy",
     "copied": "Copied",
     "inboxTitle": "Recordings inbox",
-    "inboxBody": "Create an R2 bucket just for recordings and a token limited to that bucket with Object Read & Write permission. RealtimeKit writes there and the backend moves each recording to the main storage.",
+    "inboxBody": "Optional. Create an R2 bucket just for recordings and a token limited to that bucket with Object Read & Write permission. RealtimeKit writes there and the backend moves each recording to the main storage.",
     "costTitle": "Cost",
     "costBody": "RealtimeKit bills per participant-minute and per recorded minute, to the Cloudflare account. The per-institution switch is the gate for that spend: turn it on only where it will be used."
   },

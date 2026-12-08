@@ -1048,7 +1048,7 @@
     "appIdHelp": "Panel de RealtimeKit → tu app → «App ID» (formato uuid).",
     "apiToken": "Token de la API",
     "inboxBucket": "Bucket de la bandeja",
-    "inboxBucketHelp": "Nombre del bucket R2 donde RealtimeKit deja las grabaciones, por ejemplo rtk-bandeja.",
+    "inboxBucketHelp": "Opcional. Solo si el almacén de la plataforma es R2 de la misma cuenta; en blanco, las grabaciones se importan por la API de RealtimeKit.",
     "inboxAccessKey": "Clave de acceso de la bandeja",
     "inboxSecretKey": "Clave secreta de la bandeja",
     "presetHost": "Preset del anfitrión",
@@ -1078,7 +1078,7 @@
       "inbox-unreachable": "No se pudo llegar a la bandeja de grabaciones desde el backend. Revisa el nombre del bucket y el almacenamiento de la plataforma."
     },
     "groupApi": "Conexión con RealtimeKit",
-    "groupInbox": "Bandeja de grabaciones (R2)",
+    "groupInbox": "Bandeja de grabaciones (R2, opcional)",
     "resultOk": "Correcto",
     "resultFail": "Falló",
     "statusTitle": "Estado",
@@ -1093,7 +1093,7 @@
     "copy": "Copiar",
     "copied": "Copiado",
     "inboxTitle": "Bandeja de grabaciones",
-    "inboxBody": "Crea un bucket R2 solo para las grabaciones y un token limitado a ese bucket con permiso Object Read & Write. RealtimeKit escribe ahí y el backend mueve cada grabación al almacenamiento principal.",
+    "inboxBody": "Opcional. Crea un bucket R2 solo para las grabaciones y un token limitado a ese bucket con permiso Object Read & Write. RealtimeKit escribe ahí y el backend mueve cada grabación al almacenamiento principal.",
     "costTitle": "Coste",
     "costBody": "RealtimeKit factura por minuto de participante y por minuto grabado, a la cuenta de Cloudflare. El interruptor de cada institución es la compuerta de ese gasto: actívalo solo donde se vaya a usar."
   },

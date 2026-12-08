@@ -132,6 +132,34 @@ describe('RealtimeKitForm', () => {
     expect(region).not.toHaveTextContent(/válid/i);
   });
 
+  it('sin bandeja, «Probar» muestra solo la línea de la API y el resultado es correcto', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ apiOk: true, inboxOk: null, error: null }));
+    render(<RealtimeKitForm initial={initial} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Probar' }));
+    const region = await screen.findByTestId('rtk-test-result');
+    await waitFor(() => expect(region).toHaveTextContent(/La API de RealtimeKit responde/));
+    expect(region).toHaveTextContent('Todo en orden.');
+    expect(region).not.toHaveTextContent(/bandeja/i);
+    expect(region.querySelectorAll('li')).toHaveLength(1);
+  });
+
+  it('a missing inboxOk is also read as no inbox', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ apiOk: true, error: null }));
+    render(<RealtimeKitForm initial={initial} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Probar' }));
+    const region = await screen.findByTestId('rtk-test-result');
+    await waitFor(() => expect(region).toHaveTextContent('Todo en orden.'));
+    expect(region.querySelectorAll('li')).toHaveLength(1);
+  });
+
+  it('the inbox bucket is optional and its help says so', () => {
+    render(<RealtimeKitForm initial={initial} />);
+    const bucket = screen.getByLabelText(/^Bucket de la bandeja/);
+    expect(bucket).not.toHaveAttribute('aria-required');
+    expect(bucket).toHaveAccessibleDescription(/^Opcional\. Solo si el almacén de la plataforma es R2 de la misma cuenta; en blanco, las grabaciones se importan por la API de RealtimeKit\./);
+    for (const name of [/^Clave de acceso de la bandeja/, /^Clave secreta de la bandeja/]) expect(screen.getByLabelText(name)).not.toHaveAttribute('aria-required');
+  });
+
   it('clears the test result when the form changes', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ apiOk: true, inboxOk: true, error: null }));
     render(<RealtimeKitForm initial={initial} />);

@@ -28,18 +28,19 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Cliente mínimo de la API REST de Cloudflare RealtimeKit (spec 2026-11-03 §2): Bearer con el token de API, sin redirecciones,
- * límites de tiempo y de tamaño de respuesta. Los errores se reducen a {@link RealtimeKitException} sin cuerpo ni secretos (solo {@code campo:código} de validación); este
- * cliente no escribe logs (el token y las credenciales de la bandeja viajan en cada petición).
+ * Class: RealtimeKitClient
+ * Minimal client of the Cloudflare RealtimeKit REST API (spec 2026-11-03 section 2): Bearer with the API token, no redirects, time and
+ * response-size limits. Errors are reduced to {@link RealtimeKitException} without body or secrets (only the validation {@code field:code});
+ * this client writes no logs (the token and the inbox credentials travel in every request).
  */
 @Component
 public class RealtimeKitClient {
 
     /**
-     * {@code recording_config.storage_config.type} para R2. La API real (verificada el 2026-11-04 con el script de diagnóstico) solo admite
-     * {@code aws|azure|digitalocean|gcs|sftp}: {@code cloudflare} da 400 y {@code account_id} no existe en ese objeto. R2 habla S3, así que se
-     * usa {@code aws} con {@code region=auto} y {@code host} = endpoint de R2 de la cuenta. POR VERIFICAR con una grabación real que
-     * {@code host} se use como endpoint; si no, la grabación sigue en el bucket de RealtimeKit 7 días y el importador la baja por URL.
+     * {@code recording_config.storage_config.type} for R2. The real API (verified on 2026-11-04 with the diagnostic script) only accepts
+     * {@code aws|azure|digitalocean|gcs|sftp}: {@code cloudflare} gives 400 and {@code account_id} does not exist in that object. R2 speaks S3,
+     * so {@code aws} is used with {@code region=auto} and {@code host} = the account's R2 endpoint. STILL TO VERIFY with a real recording that
+     * {@code host} is used as the endpoint; if not, the recording stays in RealtimeKit's bucket for 7 days and the importer downloads it by URL.
      */
     public static final String STORAGE_TYPE = "aws";
     public static final String STORAGE_REGION = "auto";
@@ -50,12 +51,12 @@ public class RealtimeKitClient {
     private static final Pattern ACCOUNT = Pattern.compile("^[0-9a-fA-F]{32}$");
     private static final Pattern UUID_FORM = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
-    /** {@code maxSeconds} ya acotado por quien llama (RealtimeKit admite 60 a 86 400). */
+    /** {@code maxSeconds} already bounded by the caller (RealtimeKit accepts 60 to 86 400). */
     public record CreateMeeting(String title, int maxSeconds, String fileNamePrefix, String storagePath) { }
 
     public record AddParticipant(UUID meetingId, UUID userId, String name, String picture, String presetName, Instant expiresOn) { }
 
-    /** Estado de una grabación; todo salvo {@code id} y {@code status} puede faltar mientras no esté subida. */
+    /** State of a recording; everything except {@code id} and {@code status} may be missing until it is uploaded. */
     public record RecordingStatus(UUID id, String status, String outputFileName, Long fileSize, Integer durationSeconds, Instant startedTime,
                                   Instant stoppedTime, String downloadUrl, Instant downloadUrlExpiry) { }
 
@@ -70,25 +71,38 @@ public class RealtimeKitClient {
         this.http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(props.connectTimeout()).build();
     }
 
-    /** Crea la reunión (NO graba al empezar: graba solo cuando el anfitrión pulsa «grabar»; los archivos van a la bandeja R2) y devuelve su id. */
+    /**
+     * Function: createMeeting
+     * Creates the meeting and returns its id. It does NOT record on start: it records only when the host presses "record". With an inbox, the
+     * files go to the inbox bucket; without one, no storage_config is sent and RealtimeKit keeps the recording itself.
+     *
+     * Parameters:
+     * c - current settings.
+     * m - meeting data.
+     *
+     * Returns:
+     * the id of the new meeting.
+     */
     public UUID createMeeting(RealtimeKitConfig c, CreateMeeting m) {
         ObjectNode body = mapper.createObjectNode();
         body.put("title", m.title());
-        body.put("record_on_start", false);   // la grabación la inicia el anfitrión desde la sala
+        body.put("record_on_start", false);   // the host starts the recording from the room
         body.put("persist_chat", false);
         ObjectNode rec = body.putObject("recording_config");
         rec.put("file_name_prefix", m.fileNamePrefix());
         rec.put("max_seconds", m.maxSeconds());
         rec.putObject("video_config").put("codec", "H264");
         rec.putObject("audio_config").put("codec", "AAC").put("channel", "stereo");
-        rec.putObject("storage_config").put("type", STORAGE_TYPE).put("access_key", c.inboxAccessKey()).put("secret", c.inboxSecretKey())
-                .put("bucket", c.inboxBucket()).put("path", m.storagePath()).put("region", STORAGE_REGION)
-                .put("host", c.accountId().toLowerCase(Locale.ROOT) + ".r2.cloudflarestorage.com");
+        if (c.hasInbox()) {
+            rec.putObject("storage_config").put("type", STORAGE_TYPE).put("access_key", c.inboxAccessKey()).put("secret", c.inboxSecretKey())
+                    .put("bucket", c.inboxBucket()).put("path", m.storagePath()).put("region", STORAGE_REGION)
+                    .put("host", c.accountId().toLowerCase(Locale.ROOT) + ".r2.cloudflarestorage.com");
+        }
         rec.putObject("realtimekit_bucket_config").put("enabled", true);
         return uuidOf(send(c, "POST", "/meetings", body).path("data").path("id"));
     }
 
-    /** Da de alta al participante y devuelve su token de cliente. Repetir el alta del mismo usuario es válido. */
+    /** Registers the participant and returns their client token. Registering the same user again is valid. */
     public String addParticipant(RealtimeKitConfig c, AddParticipant p) {
         ObjectNode body = mapper.createObjectNode();
         body.put("custom_participant_id", p.userId().toString());
@@ -101,7 +115,7 @@ public class RealtimeKitClient {
         return token;
     }
 
-    /** Estado de una grabación; 404 = vacío. */
+    /** State of a recording; 404 = empty. */
     public Optional<RecordingStatus> recording(RealtimeKitConfig c, UUID recordingId) {
         JsonNode d;
         try {
@@ -118,7 +132,7 @@ public class RealtimeKitClient {
                 instantOrNull(d, "download_url_expiry")));
     }
 
-    /** «Probar conexión»: la cuenta, la app y el token existen y están autorizados (200 en {@code GET …/presets}). Cualquier fallo = false. */
+    /** "Probar conexión": the account, app and token exist and are authorized (200 on {@code GET .../presets}). Any failure = false. */
     public boolean probe(RealtimeKitConfig c) {
         try {
             send(c, "GET", "/presets", null);
@@ -129,7 +143,7 @@ public class RealtimeKitClient {
     }
 
     private JsonNode send(RealtimeKitConfig c, String method, String path, Object body) {
-        // cuenta y app van en la ruta: solo su forma real, nunca un valor que pueda alterar la URL
+        // account and app go in the path: only their real shape, never a value that could alter the URL
         if (!ACCOUNT.matcher(c.accountId()).matches() || !UUID_FORM.matcher(c.appId()).matches()) throw new RealtimeKitException(0, "bad-config");
         URI uri = URI.create(props.apiBaseUrl().replaceAll("/+$", "") + "/accounts/" + c.accountId() + "/realtime/kit/" + c.appId() + path);
         long deadline = System.nanoTime() + props.requestTimeout().toNanos();
@@ -138,7 +152,7 @@ public class RealtimeKitClient {
             b = HttpRequest.newBuilder(uri).timeout(props.requestTimeout())
                     .header("Authorization", "Bearer " + c.apiToken()).header("Accept", "application/json");
         } catch (IllegalArgumentException e) {
-            // token con caracteres de control o no válidos para una cabecera HTTP: motivo fijo, nunca el token
+            // token with control characters or invalid for an HTTP header: fixed reason, never the token
             throw new RealtimeKitException(0, "bad-config");
         }
         CompletableFuture<HttpResponse<InputStream>> pending = null;
@@ -147,7 +161,7 @@ public class RealtimeKitClient {
             if (body == null) b.method(method, HttpRequest.BodyPublishers.noBody());
             else b.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(body)));
             pending = http.sendAsync(b.build(), HttpResponse.BodyHandlers.ofInputStream());
-            // HttpRequest.timeout solo cubre hasta las cabeceras: el plazo total (cabeceras + cuerpo) se impone aquí
+            // HttpRequest.timeout only covers up to the headers: the total deadline (headers + body) is enforced here
             HttpResponse<InputStream> r = pending.get(remaining(deadline), TimeUnit.NANOSECONDS);
             in = r.body();
             if (r.statusCode() < 200 || r.statusCode() >= 300) throw new RealtimeKitException(r.statusCode(), "http", errorDetail(in, deadline));
@@ -171,14 +185,14 @@ public class RealtimeKitClient {
         } finally {
             if (pending != null) pending.cancel(true);
             if (in != null) {
-                try { in.close(); } catch (IOException ignored) { /* ya se descarta la conexión */ }
+                try { in.close(); } catch (IOException ignored) { /* the connection is discarded anyway */ }
             }
         }
     }
 
     /**
-     * De un error de la API (p. ej. 400 de validación) solo conserva {@code campo:código} de cada detalle, con un alfabeto y una longitud
-     * acotados: sin mensajes ni valores, que podrían repetir lo enviado (claves de la bandeja). Cualquier fallo leyendo = vacío.
+     * From an API error (e.g. a 400 validation error) it keeps only the {@code field:code} of each detail, with a bounded alphabet and
+     * length: no messages or values, which could repeat what was sent (inbox keys). Any failure while reading = empty.
      */
     private String errorDetail(InputStream in, long deadline) {
         try {

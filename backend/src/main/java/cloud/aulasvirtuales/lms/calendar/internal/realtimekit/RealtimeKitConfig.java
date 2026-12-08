@@ -1,8 +1,9 @@
 package cloud.aulasvirtuales.lms.calendar.internal.realtimekit;
 
 /**
- * Ajustes vigentes de RealtimeKit (descifrados). toString() nunca incluye los secretos: este objeto puede acabar en un log.
- * Los presets en blanco toman su valor por defecto.
+ * Class: RealtimeKitConfig
+ * Current RealtimeKit settings (decrypted). toString() never includes the secrets: this object may end up in a log.
+ * Blank presets take their default value. A blank inbox bucket name means "no inbox": the inbox keys are then ignored, even if some are stored.
  */
 public record RealtimeKitConfig(String accountId, String appId, String apiToken, String inboxBucket, String inboxAccessKey,
                                 String inboxSecretKey, String presetHost, String presetParticipant) {
@@ -21,11 +22,27 @@ public record RealtimeKitConfig(String accountId, String appId, String apiToken,
         presetParticipant = blankToEmpty(presetParticipant).isEmpty() ? DEFAULT_PRESET_PARTICIPANT : presetParticipant.trim();
     }
 
-    /** Cuenta, app, token y bandeja con sus credenciales: lo necesario para crear reuniones que graban a R2. */
+    /**
+     * Function: isConfigured
+     * Account, app and token, plus both inbox keys when an inbox bucket is named: what is needed to create meetings.
+     *
+     * Returns:
+     * true when meetings can be created.
+     */
     public boolean isConfigured() {
         return !accountId.isEmpty() && !appId.isEmpty() && !apiToken.isEmpty()
-                && !inboxBucket.isEmpty() && !inboxAccessKey.isEmpty() && !inboxSecretKey.isEmpty();
+                && (!hasInbox() || (!inboxAccessKey.isEmpty() && !inboxSecretKey.isEmpty()));
     }
+
+    /**
+     * Function: hasInbox
+     * Whether recordings are written by RealtimeKit into an inbox bucket (the bucket name is not blank). Without an inbox, RealtimeKit keeps
+     * the recording and the backend imports it through the API download URL.
+     *
+     * Returns:
+     * true when an inbox bucket is named.
+     */
+    public boolean hasInbox() { return !inboxBucket.isEmpty(); }
 
     @Override
     public String toString() {

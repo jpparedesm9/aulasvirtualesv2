@@ -415,6 +415,33 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void withoutInboxARowThatHasAnInboxKeyGoesStraightToTheDownloadUrl() {
+        settings.clear(rootId, SettingKeys.REALTIMEKIT_INBOX_BUCKET);   // the stored keys stay: a blank bucket means no inbox
+        UUID id = importing(true);                                      // the row carries an inbox key and the object is even there
+        rtk.setRecording(recordingIds.get(id), uploadedWithUrl(recordingIds.get(id), Instant.now().plus(Duration.ofHours(1))));
+        stubDownload();
+
+        job.run(t.tenantId(), id);
+
+        Row r = row(id);
+        assertThat(r.status()).isEqualTo("READY");
+        assertThat(r.assetId()).isNotNull();
+        verify(fallback).fetch(any(), any());
+        assertThat(readyNotices()).hasSize(1);
+    }
+
+    @Test
+    void withInboxTheBehaviourIsUnchanged() {
+        UUID id = importing(true);
+
+        job.run(t.tenantId(), id);
+
+        Row r = row(id);
+        assertThat(r.status()).isEqualTo("READY");
+        verify(fallback, never()).fetch(any(), any());
+    }
+
+    @Test
     void storageErrorDoesNotFallBackToDownload() {
         UUID id = importing(true);
         rtk.setRecording(recordingIds.get(id), uploadedWithUrl(recordingIds.get(id), Instant.now().plus(Duration.ofHours(1))));

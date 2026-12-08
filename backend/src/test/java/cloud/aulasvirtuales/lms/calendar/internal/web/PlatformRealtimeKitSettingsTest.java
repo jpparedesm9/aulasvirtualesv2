@@ -159,14 +159,35 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
     @Test
     void configuredFlagTracksRequiredSettings() {
         assertThat(get()).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+        // the inbox is optional: account, app and token are enough
         assertThat(send("PUT", BASE, "{\"accountId\":\"" + ACCOUNT + "\",\"appId\":\"" + APP + "\",\"apiToken\":\"" + TOKEN + "\"}"))
-                .hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+                .hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+        // but an inbox bucket needs both of its keys
         assertThat(send("PUT", BASE, "{\"inboxBucket\":\"" + BUCKET + "\",\"inboxAccessKey\":\"" + ACCESS_KEY + "\"}"))
                 .hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
-        // los presets son opcionales: con el último secreto ya está configurado
+        // the presets are optional: with the last secret it is configured again
         assertThat(send("PUT", BASE, "{\"inboxSecretKey\":\"" + SECRET_KEY + "\"}"))
                 .hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
-        assertThat(send("PUT", BASE, "{\"inboxBucket\":\"\"}")).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+        // a blank bucket means no inbox: the keys are ignored and the rest is enough
+        assertThat(send("PUT", BASE, "{\"inboxBucket\":\"\"}")).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+    }
+
+    @Test
+    void savingWithABlankInboxBucketLeavesItConfigured() {
+        assertThat(send("PUT", BASE, all(""))).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+        assertThat(get()).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+    }
+
+    @Test
+    void testWithoutInboxReportsApiOnly() throws Exception {
+        assertThat(send("PUT", BASE, all(""))).hasStatusOk();
+        var r = send("POST", BASE + "/test", "");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.apiOk").isEqualTo(true);
+        // null, not false: the inbox is not probed at all (a probe of the blank bucket would have produced a boolean)
+        assertThat(r).bodyJson().extractingPath("$.inboxOk").isNull();
+        assertThat(r).bodyJson().extractingPath("$.error").isNull();
+        // pinned: the project's Jackson configuration writes the null explicitly (the frontend still treats absent the same way)
+        assertThat(r.getResponse().getContentAsString()).contains("\"inboxOk\":null");
     }
 
     @Test
@@ -206,7 +227,7 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
     void testReportsNotConfiguredWhenEmpty() {
         var r = send("POST", BASE + "/test", "");
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.apiOk").isEqualTo(false);
-        assertThat(r).bodyJson().extractingPath("$.inboxOk").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.inboxOk").isNull();
         assertThat(r).bodyJson().extractingPath("$.error").isEqualTo("not-configured");
         assertThat(fake.requests()).isEmpty();
         // un cuerpo parcial tampoco basta

@@ -11,19 +11,19 @@ import java.util.Map;
 public final class PlatformRealtimeKitDtos {
     private PlatformRealtimeKitDtos() { }
 
-    /** {@code configured} = hay lo necesario para crear reuniones que graban (cuenta, app, token y bandeja con sus credenciales). */
+    /** {@code configured} = there is what meetings need (account, app, token and, if an inbox bucket is named, both its keys). */
     public record RealtimeKitView(List<SettingView> fields, boolean configured, String webhookUrl) { }
 
     /**
-     * Ausente = sin cambio; en blanco = borrar (no secretos) o conservar (secretos), como el servicio de vídeo. Los topes de longitud solo
-     * acotan el cuerpo: el formato de cada valor lo valida el registro de ajustes.
+     * Absent = no change; blank = clear (non-secrets) or keep (secrets), like the video service. The length caps only bound the body: the
+     * format of each value is validated by the settings registry. A blank {@code inboxBucket} means "no inbox".
      */
     public record RealtimeKitUpdate(@Size(max = 64) String accountId, @Size(max = 64) String appId, @Size(max = 600) String apiToken,
                                     @Size(max = 64) String inboxBucket, @Size(max = 600) String inboxAccessKey,
                                     @Size(max = 600) String inboxSecretKey, @Size(max = 100) String presetHost,
                                     @Size(max = 100) String presetParticipant) {
 
-        /** Spring MVC puede loguear el cuerpo (DEBUG/TRACE): ni el token ni las claves de la bandeja salen de aquí. */
+        /** Spring MVC may log the body (DEBUG/TRACE): neither the token nor the inbox keys leave from here. */
         @Override
         public String toString() {
             return "RealtimeKitUpdate[accountId=" + accountId + ", appId=" + appId + ", apiToken=****, inboxBucket=" + inboxBucket
@@ -43,7 +43,7 @@ public final class PlatformRealtimeKitDtos {
             return m;
         }
 
-        /** Lo propuesto no vacío sobre lo vigente (para «Probar conexión» antes de guardar). */
+        /** The non-blank proposed values over the current ones (for "Probar conexión" before saving). */
         public RealtimeKitConfig applyTo(RealtimeKitConfig current) {
             return new RealtimeKitConfig(or(accountId, current.accountId()), or(appId, current.appId()), or(apiToken, current.apiToken()),
                     or(inboxBucket, current.inboxBucket()), or(inboxAccessKey, current.inboxAccessKey()),
@@ -55,8 +55,9 @@ public final class PlatformRealtimeKitDtos {
     }
 
     /**
-     * Resultado de «Probar conexión». {@code error} es un código fijo, nunca un mensaje de excepción: {@code not-configured},
-     * {@code api-unreachable}, {@code inbox-unreachable}, o nulo si todo va bien.
+     * Result of "Probar conexión". {@code inboxOk} is {@code null} when no inbox bucket is configured (nothing was probed). {@code error} is
+     * a fixed code, never an exception message: {@code not-configured}, {@code api-unreachable}, {@code inbox-unreachable}, or null when all
+     * is well.
      */
-    public record TestResult(boolean apiOk, boolean inboxOk, String error) { }
+    public record TestResult(boolean apiOk, Boolean inboxOk, String error) { }
 }

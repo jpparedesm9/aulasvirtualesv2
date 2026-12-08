@@ -29,9 +29,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Pantalla «Reuniones (RealtimeKit)» del portal superadmin (spec 2026-11-03 §6), con el mismo patrón que /settings/video-service. En PUT un
- * campo no secreto en blanco lo borra y un secreto en blanco conserva el vigente; en POST /test el blanco significa «usar el vigente»
- * (lo propuesto no vacío se superpone a lo guardado y nada se persiste).
+ * Class: PlatformRealtimeKitController
+ * "Reuniones (RealtimeKit)" screen of the superadmin portal (spec 2026-11-03 section 6), with the same pattern as /settings/video-service.
+ * On PUT a blank non-secret field clears it and a blank secret keeps the current one; on POST /test blank means "use the current value"
+ * (non-blank proposed values are overlaid on the saved ones and nothing is persisted). The inbox settings are optional: with a blank
+ * inbox bucket RealtimeKit keeps the recordings itself.
  */
 @RestController
 @RequestMapping("/api/platform/settings/realtimekit")
@@ -68,17 +70,24 @@ public class PlatformRealtimeKitController {
         Map<String, String> values = body.toValues();
         values.forEach(this::validate);
         settings.update(actor(), values);
-        // solo los nombres de los campos que de verdad se tocaron (un secreto en blanco no cambia nada); nunca los valores
+        // only the names of the fields actually touched (a blank secret changes nothing); never the values
         String touched = String.join(",", changedKeys(values));
         if (!touched.isEmpty()) settings.recordAudit(actor(), "calendar.realtimekit.update", null, "keys=" + touched);
         return get();
     }
 
     /**
-     * «Probar conexión»: {@code apiOk} = la cuenta, la app y el token existen y están autorizados; {@code inboxOk} = el BACKEND alcanza el
-     * bucket de la bandeja. Ojo: {@link Assets#bucketReachable} usa las credenciales de la bandeja de los ajustes (la clave R2 limitada a ese
-     * bucket), las mismas con las que el backend importará de él: comprueba que el bucket existe y que esa clave lo lee, no que RealtimeKit
-     * pueda subir a él. {@code error} es un código fijo, nunca el mensaje de una excepción.
+     * Function: test
+     * "Probar conexión": {@code apiOk} = the account, app and token exist and are authorized; {@code inboxOk} = the BACKEND reaches the inbox
+     * bucket, or {@code null} when no inbox is configured (nothing is probed). Note: {@link Assets#bucketReachable} uses the inbox
+     * credentials from the settings (the R2 key limited to that bucket), the same ones the backend will import with: it checks that the bucket
+     * exists and that key can read it, not that RealtimeKit can write to it. {@code error} is a fixed code, never an exception message.
+     *
+     * Parameters:
+     * body - proposed values overlaid on the saved ones, or null to test the saved settings.
+     *
+     * Returns:
+     * the test result.
      */
     @PostMapping("/test")
     public TestResult test(@Valid @RequestBody(required = false) RealtimeKitUpdate body) {
@@ -91,14 +100,15 @@ public class PlatformRealtimeKitController {
     }
 
     private TestResult run(RealtimeKitConfig c) {
-        if (!c.isConfigured()) return new TestResult(false, false, NOT_CONFIGURED);
+        Boolean unprobed = c.hasInbox() ? Boolean.FALSE : null;   // without an inbox there is nothing to probe: null, not false
+        if (!c.isConfigured()) return new TestResult(false, unprobed, NOT_CONFIGURED);
         boolean apiOk = client.probe(c);
-        boolean inboxOk = assets.bucketReachable(c.inboxBucket(), c.inboxAccessKey(), c.inboxSecretKey());
-        String error = !apiOk ? API_UNREACHABLE : !inboxOk ? INBOX_UNREACHABLE : null;
+        Boolean inboxOk = c.hasInbox() ? assets.bucketReachable(c.inboxBucket(), c.inboxAccessKey(), c.inboxSecretKey()) : null;
+        String error = !apiOk ? API_UNREACHABLE : Boolean.FALSE.equals(inboxOk) ? INBOX_UNREACHABLE : null;
         return new TestResult(apiOk, inboxOk, error);
     }
 
-    /** Mismo 422 VALIDATION que el servicio de vídeo, más la propiedad {@code field} (la clave del ajuste) para que la consola marque el campo. */
+    /** Same 422 VALIDATION as the video service, plus the {@code field} property (the setting key) so the console can mark the field. */
     private void validate(String key, String value) {
         try {
             settings.validate(key, value);
@@ -107,7 +117,7 @@ public class PlatformRealtimeKitController {
         }
     }
 
-    /** Con valor nuevo, o en blanco en un campo no secreto (lo borra); un secreto en blanco se conserva y no cuenta. */
+    /** With a new value, or blank on a non-secret field (clears it); a blank secret is kept and does not count. */
     private List<String> changedKeys(Map<String, String> values) {
         Set<String> secrets = settings.view(SettingKeys.REALTIMEKIT).stream().filter(SettingView::secret).map(SettingView::key)
                 .collect(Collectors.toSet());

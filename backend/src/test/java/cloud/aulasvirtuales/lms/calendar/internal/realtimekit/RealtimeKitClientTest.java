@@ -77,6 +77,27 @@ class RealtimeKitClientTest {
     }
 
     @Test
+    void createMeetingKeepsStorageConfigWithInbox() {
+        client.createMeeting(config, new CreateMeeting("Clase 1", 3600, "abc123_", "tenant/evento"));
+
+        JsonNode rec = fake.lastCreateMeeting().path("recording_config");
+        assertThat(rec.has("storage_config")).isTrue();
+        assertThat(rec.path("storage_config").path("bucket").asString()).isEqualTo("bandeja-test");
+    }
+
+    @Test
+    void createMeetingOmitsStorageConfigWithoutInbox() {
+        RealtimeKitConfig noInbox = new RealtimeKitConfig(ACCOUNT, APP, TOKEN, "", "stale-access", "stale-secret", "", "");
+
+        client.createMeeting(noInbox, new CreateMeeting("Clase 1", 3600, "abc123_", "tenant/evento"));
+
+        JsonNode rec = fake.lastCreateMeeting().path("recording_config");
+        assertThat(rec.has("storage_config")).isFalse();
+        assertThat(rec.path("realtimekit_bucket_config").path("enabled").asBoolean()).isTrue();
+        assertThat(rec.path("file_name_prefix").asString()).isEqualTo("abc123_");
+    }
+
+    @Test
     void addParticipantReturnsTokenAndSetsExpiry() {
         UUID meeting = client.createMeeting(config, new CreateMeeting("Clase", 3600, "p_", "t/e"));
         UUID user = UUID.randomUUID();

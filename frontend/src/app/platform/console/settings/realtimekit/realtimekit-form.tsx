@@ -13,7 +13,7 @@ type FieldName = 'accountId' | 'appId' | 'apiToken' | 'inboxBucket' | 'inboxAcce
 type SecretName = 'apiToken' | 'inboxAccessKey' | 'inboxSecretKey';
 type Values = Record<FieldName, string>;
 
-/** Mismas reglas que `SettingRegistry` del backend (RTK_*); en blanco siempre vale (borra un valor o conserva un secreto). */
+/** Same rules as the backend's `SettingRegistry` (RTK_*); blank is always valid (clears a value or keeps a secret). */
 const HEX32 = /^[0-9a-fA-F]{32}$/;
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
@@ -33,7 +33,7 @@ const KEY_OF: Record<FieldName, string> = {
 };
 const FIELD_OF_KEY = Object.fromEntries(Object.entries(KEY_OF).map(([name, key]) => [`meetings.realtimekit.${key}`, name as FieldName])) as Record<string, FieldName>;
 
-/** Los no secretos se envían siempre (en blanco = borrar); los secretos solo si se escribieron (en blanco = conservar). */
+/** Non-secrets are always sent (blank = clear); secrets only if typed (blank = keep). */
 function toBody(v: Values): Record<string, string> {
   const body: Record<string, string> = {
     accountId: v.accountId, appId: v.appId, inboxBucket: v.inboxBucket, presetHost: v.presetHost, presetParticipant: v.presetParticipant,
@@ -44,14 +44,14 @@ function toBody(v: Values): Record<string, string> {
   return body;
 }
 
-/** El 422 trae en `field` la clave del ajuste que falló: se vuelca al campo del formulario que le corresponde. */
+/** The 422 carries in `field` the key of the failed setting: it is mapped to the matching form field. */
 function fieldOf(e: unknown): FieldName | null {
   return isApiError(e) && e.status === 422 && e.problem?.field ? (FIELD_OF_KEY[e.problem.field] ?? null) : null;
 }
 
 const field = (fields: SettingView[], name: FieldName) => fields.find((f) => f.key === `meetings.realtimekit.${KEY_OF[name]}`);
 
-/** Pantalla «Reuniones (RealtimeKit)» (spec 2026-11-03 §6): ajustes cifrados, prueba, estado y webhook. */
+/** "Reuniones (RealtimeKit)" screen (spec 2026-11-03 section 6): encrypted settings, test, status and webhook. The inbox fields are optional. */
 export function RealtimeKitForm({ initial }: { initial: RealtimeKitSettings }) {
   const t = useTranslations('platformRealtimeKit');
   const te = useTranslations('errors');
@@ -73,7 +73,7 @@ export function RealtimeKitForm({ initial }: { initial: RealtimeKitSettings }) {
         return await api.put<RealtimeKitSettings>('platform/settings/realtimekit', toBody(v));
       } catch (e) {
         const name = fieldOf(e);
-        // useApiForm reparte `fieldErrors` por campo: se rehace el error con el campo del 422.
+        // useApiForm distributes `fieldErrors` per field: the error is rebuilt with the 422's field.
         if (name && isApiError(e)) throw new ApiError(e.status, e.code, e.message, { [name]: e.message }, e.problem);
         throw e;
       }
@@ -86,7 +86,7 @@ export function RealtimeKitForm({ initial }: { initial: RealtimeKitSettings }) {
     },
   });
   const { register, formState: { errors } } = form;
-  // Un resultado de «Probar» deja de valer en cuanto cambia cualquier valor del formulario.
+  // A "Probar" result stops being valid as soon as any form value changes.
   useEffect(() => {
     const sub = form.watch(() => setResult(null));
     return () => sub.unsubscribe();
@@ -120,7 +120,12 @@ export function RealtimeKitForm({ initial }: { initial: RealtimeKitSettings }) {
     </Field>
   );
 
-  const ok = result?.apiOk && result.inboxOk;
+  // `inboxOk` is null (or absent) when no inbox bucket is configured: nothing was probed, so it neither passes nor fails the test.
+  const inboxOk = result?.inboxOk ?? null;
+  const ok = result ? result.apiOk && inboxOk !== false : false;
+  const lines: [boolean, string][] = result
+    ? [[result.apiOk, t(result.apiOk ? 'testApiOk' : 'testApiFail')], ...(inboxOk === null ? [] : [[inboxOk, t(inboxOk ? 'testInboxOk' : 'testInboxFail')] as [boolean, string]])]
+    : [];
   return (
     <div className="grid max-w-2xl gap-9">
       {!initial.configured ? <Alert tone="warning">{t('notConfigured')}</Alert> : null}
@@ -166,7 +171,7 @@ export function RealtimeKitForm({ initial }: { initial: RealtimeKitSettings }) {
                 {result.error ? <span className="mt-1 block">{t(`errors.${result.error}`)}</span> : null}
               </Alert>
               <ul className="grid gap-2 text-sm">
-                {([[result.apiOk, t(result.apiOk ? 'testApiOk' : 'testApiFail')], [result.inboxOk, t(result.inboxOk ? 'testInboxOk' : 'testInboxFail')]] as const).map(([pass, label]) => (
+                {lines.map(([pass, label]) => (
                   <li key={label} className="flex flex-wrap items-center gap-3">
                     <Badge tone={pass ? 'success' : 'danger'}>{t(pass ? 'resultOk' : 'resultFail')}</Badge>
                     <span className="min-w-0 text-fg-primary">{label}</span>

@@ -221,7 +221,8 @@ export type VideoServiceTestResult = StorageTestResult
 export interface RealtimeKitSettings { fields: SettingView[]; configured: boolean; webhookUrl: string | null }
 /** `apiOk`: the RealtimeKit API responds. `inboxOk`: the BACKEND reaches the inbox with its own storage credentials (the typed inbox keys are not exercised). */
 export type RealtimeKitTestError = 'not-configured' | 'api-unreachable' | 'inbox-unreachable'
-export interface RealtimeKitTestResult { apiOk: boolean; inboxOk: boolean; error: RealtimeKitTestError | null }
+/** `inboxOk` is `null` (or absent) when no inbox bucket is configured: nothing was probed. */
+export interface RealtimeKitTestResult { apiOk: boolean; inboxOk?: boolean | null; error: RealtimeKitTestError | null }
 /** Meeting provider of the platform (`meetings.provider`) or of one institution. */
 export type MeetingProvider = 'REALTIMEKIT' | 'NEXORA'
 /**
