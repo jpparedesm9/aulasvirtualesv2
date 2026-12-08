@@ -3,8 +3,10 @@ package cloud.aulasvirtuales.lms.calendar.internal;
 import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraClient;
 import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraClient.AddParticipant;
 import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraClient.CreateMeeting;
+import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraConfig;
 import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraConfigProvider;
 import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraException;
+import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraProperties;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.time.Instant;
@@ -19,7 +21,10 @@ import org.springframework.stereotype.Component;
  * Nexora (ComputeHub's meetings service) behind {@link MeetingBackend} (spec 2026-12-06 §4.3). Nexora's meeting id ({@code mtg_...})
  * is not a uuid: the key is the event's own id and the Nexora id is the {@code ref}. The meeting is created with the event's title and
  * {@code metadata = tenantId/eventId} (the webhook finds the event with it), without {@code maxParticipants} or {@code permissions}
- * (Nexora's defaults apply). No recording. Creating a meeting and the server URL (checked first on every join) require Nexora
+ * (Nexora's defaults apply), and with the media profile of {@link NexoraProperties#mediaProfile()} ("classroom" by default: it caps the
+ * video each person receives, which is what the meeting costs). A Nexora that refuses the profile (400 {@code VALIDATION_ERROR}: its
+ * "media_profiles" feature is off) gets the same meeting without it, so the class still opens, and a warning is logged. The profile is
+ * fixed when the meeting is created: meetings that already exist keep theirs. No recording. Creating a meeting and the server URL (checked first on every join) require Nexora
  * CONNECTED ({@link NexoraConfigProvider#requireConnected}): without the webhook secret no notice would arrive. Nexora's limits are
  * respected: the title is cut to {@value #TITLE_MAX} and the participant's name to {@value #NAME_MAX} (UTF-16 units, as Nexora counts
  * them, never splitting a character), with "Participante" for a blank name.
@@ -36,9 +41,12 @@ class NexoraMeetingBackend implements MeetingBackend {
     private static final String DEFAULT_NAME = "Participante";
 
     private final NexoraClient client; private final NexoraConfigProvider config;
+    /** Null when no profile is configured: the field is then left out and Nexora applies its default. */
+    private final String mediaProfile;
 
-    NexoraMeetingBackend(NexoraClient client, NexoraConfigProvider config) {
+    NexoraMeetingBackend(NexoraClient client, NexoraConfigProvider config, NexoraProperties props) {
         this.client = client; this.config = config;
+        this.mediaProfile = props.mediaProfile().isEmpty() ? null : props.mediaProfile();
     }
 
     @Override
@@ -47,11 +55,42 @@ class NexoraMeetingBackend implements MeetingBackend {
     @Override
     public Created createMeeting(EventStore.Row event, UUID tenantId, Instant now) {
         var cfg = config.requireConnected();
+        String title = clamp(event.title(), TITLE_MAX), metadata = tenantId + "/" + event.id();
         try {
-            String ref = client.createMeeting(cfg, new CreateMeeting(clamp(event.title(), TITLE_MAX), tenantId + "/" + event.id()));
-            return new Created(event.id(), ref);
+            return new Created(event.id(), createWithProfile(cfg, event.id(), title, metadata));
         } catch (NexoraException ex) {
             throw rejected(event.id(), ex);
+        }
+    }
+
+    /**
+     * Function: createWithProfile
+     *
+     * Creates the meeting with the configured media profile and, only when Nexora refuses it as invalid, once more without it.
+     *
+     * Parameters:
+     *
+     *    cfg      - Current settings.
+     *    eventId  - The event, for the warning.
+     *    title    - Title already cut to Nexora's limit.
+     *    metadata - {@code tenantId/eventId}.
+     *
+     * Returns:
+     *
+     *    The Nexora meeting id.
+     *
+     * Throws:
+     *
+     *    NexoraException on any other failure, or when the try without the profile fails too.
+     */
+    private String createWithProfile(NexoraConfig cfg, UUID eventId, String title, String metadata) {
+        try {
+            return client.createMeeting(cfg, new CreateMeeting(title, metadata, mediaProfile));
+        } catch (NexoraException ex) {
+            if (mediaProfile == null || ex.status() != 400 || !"VALIDATION_ERROR".equals(ex.code())) throw ex;
+            log.warn("Nexora no aceptó el perfil de medios «{}» para el evento {} ({}): la reunión se crea sin perfil", mediaProfile,
+                    eventId, ex.getMessage());
+            return client.createMeeting(cfg, new CreateMeeting(title, metadata, null));
         }
     }
 

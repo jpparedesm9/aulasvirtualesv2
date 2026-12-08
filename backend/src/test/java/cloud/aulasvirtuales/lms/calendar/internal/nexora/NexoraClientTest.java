@@ -41,7 +41,7 @@ class NexoraClientTest {
     void tearDown() { client.close(); }
 
     private static NexoraClient clientFor(Duration timeout) {
-        return new NexoraClient(new NexoraProperties("", timeout, timeout), JsonMapper.builder().build());
+        return new NexoraClient(new NexoraProperties("", timeout, timeout, "classroom"), JsonMapper.builder().build());
     }
 
     @Test
@@ -61,6 +61,36 @@ class NexoraClientTest {
         assertThat(r.method()).isEqualTo("POST");
         assertThat(r.path()).isEqualTo("/v1/meetings");
         assertThat(r.authorization()).isEqualTo("Bearer " + KEY);
+    }
+
+    @Test
+    void createMeetingSendsTheMediaProfileWhenGiven() {
+        client.createMeeting(config, new CreateMeeting("Clase 1", "evt-42", "classroom"));
+
+        JsonNode body = fake.lastCreateMeeting();
+        assertThat(body.path("mediaProfile").asString()).isEqualTo("classroom");
+        assertThat(body.size()).isEqualTo(3);
+    }
+
+    @Test
+    void aNexoraWithoutMediaProfilesRefusesTheProfileAsAValidationError() {
+        fake.setMediaProfilesEnabled(false);
+
+        assertThatThrownBy(() -> client.createMeeting(config, new CreateMeeting("Clase 1", "evt-42", "classroom")))
+                .isInstanceOfSatisfying(NexoraException.class, e -> {
+                    assertThat(e.status()).isEqualTo(400);
+                    assertThat(e.code()).isEqualTo("VALIDATION_ERROR");
+                });
+        assertThat(fake.meetingsCreated()).isZero();
+        // the same meeting without the profile is accepted
+        assertThat(client.createMeeting(config, new CreateMeeting("Clase 1", "evt-42"))).matches(MEETING_ID);
+    }
+
+    @Test
+    void createMeetingOmitsABlankMediaProfile() {
+        client.createMeeting(config, new CreateMeeting("Clase 1", "evt-42", ""));
+
+        assertThat(fake.lastCreateMeeting().has("mediaProfile")).isFalse();
     }
 
     @Test

@@ -385,6 +385,18 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void nexoraWithoutMediaProfilesStillOpensTheClassWithoutAProfile() {
+        nexora.setMediaProfilesEnabled(false);
+        nexoraEvent();
+        assertThat(join(teacher)).hasStatusOk();
+        // refused with the profile, created without it: one meeting, and the next join reuses it
+        assertThat(nexora.meetingsCreated()).isEqualTo(1);
+        assertThat(nexora.lastCreateMeeting().has("mediaProfile")).isFalse();
+        assertThat(join(student)).hasStatusOk();
+        assertThat(nexora.meetingsCreated()).isEqualTo(1);
+    }
+
+    @Test
     void nexoraJoinCreatesMeetingOnceAndIssuesHostToken() {
         nexoraEvent();
         var host = join(teacher);
@@ -400,6 +412,8 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
         assertThat(created.path("metadata").asString("")).isEqualTo(t.tenantId() + "/" + eventId);
         assertThat(created.has("maxParticipants")).isFalse();
         assertThat(created.has("permissions")).isFalse();
+        // the media profile caps the video each person receives (app.calendar.nexora.media-profile, "classroom" by default)
+        assertThat(created.path("mediaProfile").asString("")).isEqualTo("classroom");
         assertThat(nexora.participants().getFirst().body().path("role").asString("")).isEqualTo("host");
         // our key is the event's own id; Nexora's id lives in meeting_ref
         assertThat(meetingId()).isEqualTo(UUID.fromString(eventId));

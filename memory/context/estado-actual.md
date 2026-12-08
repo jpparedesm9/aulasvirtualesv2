@@ -8,6 +8,9 @@ tags: [contexto, nexora, disenador-ia, propuesta, manual-local, intellij, estado
 
 # Estado actual
 
+> [!note] 2026-12-08: las reuniones de Nexora se crean con el perfil `classroom` ([[0152-reuniones-de-nexora-con-perfil-classroom]]), sin desplegar
+> A pedido del usuario («AulasVirtuales pide classroom»). `NexoraMeetingBackend` envía `mediaProfile` (de `CALENDAR_NEXORA_MEDIA_PROFILE`, `classroom` por defecto; vacío = no se envía) y, si Nexora lo rechaza con `400 VALIDATION_ERROR`, crea la reunión sin perfil y avisa en el registro. Solo reuniones nuevas. Pruebas de `calendar` en verde (546); la batería completa del backend no se corrió. **Commit local, sin `push`, sin desplegar; nada medido ni visto en una clase real.** Cada persona ve como mucho 2 cámaras a la vez: si hace falta más, `standard`.
+
 > [!note] 2026-12-08: Workers opcionales en `main` ([[0151-workers-opcionales]]), sin desplegar
 > El backend sirve lo público en `GET|HEAD /api/public/files/<clave>` (reglas del Worker público) y `publicUrl` cae ahí sin «URL pública»; el SCORM por el backend se enciende con `SCORM_BACKEND_DELIVERY` y solo responde en el host de contenido; el filtro de institución deja pasar las dos rutas (antes daban `TENANT_NOT_FOUND` fuera de `localhost`). Producción sigue con los Workers. Runbook `docs/deploy.md` §60; spec `docs/superpowers/specs/2026-12-08-workers-opcionales-diseno.md`. **Pendiente:** la prueba manual con un bucket real en local (`make up`, bucket de prueba de OVH en el portal, «URL pública» vacía, logo subido → su URL empieza por `http://localhost:8080/api/public/files/`): necesita que el usuario escriba las claves en el portal; no se ha hecho.
 

@@ -160,6 +160,9 @@ app:
     nexora:
       # Fallback when the meetings.nexora.base_url setting is empty (https, or http only for localhost); empty = the setting is required.
       default-base-url: ${CALENDAR_NEXORA_BASE_URL:}
+      # Nexora media profile of every new meeting (legacy, eco, standard, premium or classroom): how much video each person receives,
+      # which is what the meeting costs. Empty = send none (Nexora then applies legacy, the most expensive).
+      media-profile: ${CALENDAR_NEXORA_MEDIA_PROFILE:classroom}
       # Public base of the API for the webhook URL that "Conectar" registers at Nexora (Cloudflare topology: api.<domain>).
       webhook-base-url: ${CALENDAR_NEXORA_WEBHOOK_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
       connect-timeout: PT5S

@@ -28,6 +28,7 @@ tags: [memoria, indice]
 - [[0149-reuniones-con-nexora-como-segundo-proveedor]] — las reuniones usan Nexora (ComputeHub) como segundo proveedor por evento e institución, sin grabar primero; el tope de personas lo fija el operador en Nexora (2026-12-06; implementado en `main`, sin desplegar y sin probar contra Nexora real; runbook `docs/deploy.md` §58)
 - [[0148-documentos-con-la-clave-y-ocr]] — documentos (OCR) se conecta con solo la clave; conversión en `media` con tabla global V65, salidas privadas bajo `/prv/` y página «Probar OCR» (2026-12-04).
 - [[0150-almacenamiento-independiente-del-proveedor]] — el almacén es cualquier S3 (OVHcloud como destino): los Workers leen por la API S3 con el secreto `STORAGE_S3`, lo público sale por `media-worker` en `s3.<dominio>`, «Guardar» exige que pase el sondeo de capacidades, la bandeja de RealtimeKit es opcional y las claves `storage.r2.*` no se renombran; enmienda 0017, 0065, 0095 y 0117 (2026-12-07; en `main`, sin desplegar ni probar contra OVH).
+- [[0152-reuniones-de-nexora-con-perfil-classroom]] — cada reunión nueva de Nexora se crea con el perfil de medios `classroom` (`CALENDAR_NEXORA_MEDIA_PROFILE`); si Nexora lo rechaza, se crea sin perfil con un aviso en el registro (2026-12-08; en `main` local, sin desplegar y sin medir)
 - [[como-desplegar]] — **leer antes de fusionar o desplegar**: flujo por defecto directo a `main` y pasos de «desplegar» (agentes)
 - [[backlog]] — tareas pendientes
 - [[aprendizajes]] — conocimiento acumulado

@@ -49,8 +49,12 @@ public class NexoraClient {
      * Parameters:
      * title - Room title.
      * metadata - Opaque text (up to 512) that comes back in the webhooks; null to omit it.
+     * mediaProfile - Nexora media profile ("classroom", "standard"...); null or blank to omit it (Nexora then applies "legacy").
      */
-    public record CreateMeeting(String title, String metadata) { }
+    public record CreateMeeting(String title, String metadata, String mediaProfile) {
+        /** A meeting with no media profile. */
+        public CreateMeeting(String title, String metadata) { this(title, metadata, null); }
+    }
 
     /**
      * Parameters:
@@ -86,11 +90,12 @@ public class NexoraClient {
 
     /**
      * Function: createMeeting
-     * Creates a meeting with only the title and the metadata: the room cap and the permissions stay at Nexora's defaults.
+     * Creates a meeting with the title, the metadata and the media profile: the room cap and the permissions stay at Nexora's defaults.
+     * A Nexora environment without its "media_profiles" feature refuses any profile but "legacy" with 400 VALIDATION_ERROR.
      *
      * Parameters:
      * c - Current settings.
-     * m - Title and optional metadata.
+     * m - Title, optional metadata and optional media profile.
      *
      * Returns:
      * The meeting id ("mtg_...").
@@ -102,6 +107,7 @@ public class NexoraClient {
         ObjectNode body = mapper.createObjectNode();
         if (m.title() != null) body.put("title", m.title());
         if (m.metadata() != null && !m.metadata().isEmpty()) body.put("metadata", m.metadata());
+        if (m.mediaProfile() != null && !m.mediaProfile().isBlank()) body.put("mediaProfile", m.mediaProfile());
         String id = send(c, "POST", "/v1/meetings", body).path("id").asString("");
         if (!MEETING_ID.matcher(id).matches()) throw new NexoraException(0, "invalid-response");
         return id;

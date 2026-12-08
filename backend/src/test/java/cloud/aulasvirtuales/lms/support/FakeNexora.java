@@ -54,7 +54,8 @@ public final class FakeNexora {
     private static final Pattern END = Pattern.compile("^/v1/meetings/(mtg_[0-9A-Z]{26})/end$");
     private static final Pattern PARTICIPANTS = Pattern.compile("^/v1/meetings/(mtg_[0-9A-Z]{26})/participants$");
     private static final Pattern SESSIONS = Pattern.compile("^/v1/meetings/(mtg_[0-9A-Z]{26})/sessions$");
-    private static final Set<String> CREATE_FIELDS = Set.of("title", "pageSize", "maxParticipants", "permissions", "metadata");
+    private static final Set<String> CREATE_FIELDS = Set.of("title", "pageSize", "maxParticipants", "permissions", "metadata", "mediaProfile");
+    private static final Set<String> MEDIA_PROFILES = Set.of("legacy", "eco", "standard", "premium", "classroom");
     private static final Set<String> PARTICIPANT_FIELDS = Set.of("role", "name", "externalId", "picture", "expiresAt");
     private static final FakeNexora INSTANCE = new FakeNexora();
 
@@ -74,6 +75,7 @@ public final class FakeNexora {
     private volatile String secret = "";
     private volatile String webhookUrl;
     private volatile long createMeetingDelayMillis;
+    private volatile boolean mediaProfilesEnabled = true;
 
     private FakeNexora() {
         try {
@@ -131,6 +133,7 @@ public final class FakeNexora {
         redirectNext.set(null);
         webhookUrl = null;
         createMeetingDelayMillis = 0;
+        mediaProfilesEnabled = true;
         secretVersion.set(0);
         setSecret("whsec-fake-" + newBody(24));
     }
@@ -162,6 +165,9 @@ public final class FakeNexora {
 
     /** {@code POST /v1/meetings} waits this long before answering, so that concurrent first entries overlap with the creation. */
     public void setCreateMeetingDelayMillis(long millis) { createMeetingDelayMillis = millis; }
+
+    /** {@code false}: like a Nexora environment without its "media_profiles" feature, any profile but "legacy" is refused (400). */
+    public void setMediaProfilesEnabled(boolean enabled) { mediaProfilesEnabled = enabled; }
 
     /** Sessions that {@code GET /v1/meetings/{id}/sessions} returns for a meeting (with no attendances). */
     public void sessions(String meetingId, List<SessionInfo> list) { sessions.put(meetingId, List.copyOf(list)); }
@@ -251,6 +257,14 @@ public final class FakeNexora {
             if (req == null || req.path("title").asString("").length() > 200) {
                 error(ex, 400, "VALIDATION_ERROR");
                 return;
+            }
+            // the real service: an unknown profile is invalid, and so is any profile but "legacy" where the feature is off
+            if (req.has("mediaProfile")) {
+                String profile = req.path("mediaProfile").asString("");
+                if (!MEDIA_PROFILES.contains(profile) || (!mediaProfilesEnabled && !profile.equals("legacy"))) {
+                    error(ex, 400, "VALIDATION_ERROR");
+                    return;
+                }
             }
             sleep(createMeetingDelayMillis);
             String id = newId("mtg");

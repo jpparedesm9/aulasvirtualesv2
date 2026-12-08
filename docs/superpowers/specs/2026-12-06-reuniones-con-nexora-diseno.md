@@ -75,6 +75,7 @@ Se conserva el orden de comprobaciones, la ventana (15 min antes → fin + 2 h),
 | nombre visible (o «Participante») | `name` |
 | fin de la ventana (fin del evento + 2 h) | `expiresAt` (≤ 7 días) |
 | tamaño | **no se envía `maxParticipants`**: Nexora aplica el tope de la institución (100 por defecto; el operador lo sube en Nexora, §4.9) |
+| perfil de medios | `mediaProfile`: `classroom` por defecto (`CALENDAR_NEXORA_MEDIA_PROFILE`; añadido el 2026-12-08, ADR-0152). Si Nexora lo rechaza con `400 VALIDATION_ERROR`, la reunión se crea sin perfil |
 | permisos | **no se envía `permissions`**: el valor por defecto de Nexora ya deja `canShareScreen` apagado para participantes y el resto encendido. Se fijan al crear: no se pueden cambiar después |
 
 `MeetingJoin` gana `provider` y `serverUrl` (la dirección de Nexora); `recordingAllowed` es `false` con Nexora. Cambiar la hora o la duración de un evento con reunión Nexora la termina y la descarta, como hoy con RealtimeKit.
