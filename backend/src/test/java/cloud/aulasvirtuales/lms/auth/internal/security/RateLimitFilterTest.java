@@ -15,7 +15,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitFilterTest {
 
     private final Messages messages = mock(Messages.class);
-    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300, 10, 1, 1, 10, 60, 30, 60, 60, 60, 2000), new TrustedProxyResolver(new ProxyProperties(1, "")));
+    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300, 10, 1, 1, 10, 60, 30, 60, 60, 60, 2000, 600), new TrustedProxyResolver(new ProxyProperties(1, "")));
 
     private int post(String requestUri, String servletPath) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);
@@ -27,7 +27,7 @@ class RateLimitFilterTest {
         return res.getStatus();
     }
 
-    /** Como {@link #post}, pero la aplicación responde {@code status} (un ingreso fallido, 401; un error del servidor, 500…). */
+    /** Like {@link #post}, but the application answers {@code status} (a failed sign-in, 401; a server error, 500…). */
     private int postAnswering(int status, String requestUri, String servletPath) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);
         req.setServletPath(servletPath);
@@ -40,7 +40,7 @@ class RateLimitFilterTest {
 
     @Test
     void successfulLoginsBehindOneIpAreNotLimited() throws Exception {
-        // un aula entera entra a la vez detrás de la IP del colegio: los ingresos correctos no gastan cupo (tope 1 en esta prueba)
+        // a whole classroom signs in at once behind the school's IP: successful sign-ins do not spend budget (cap 1 in this test)
         for (int i = 0; i < 40; i++) assertThat(post("/api/auth/login", "/api/auth/login")).isEqualTo(200);
     }
 
@@ -48,7 +48,7 @@ class RateLimitFilterTest {
     void failedLoginsAreLimitedPerIp() throws Exception {
         assertThat(postAnswering(401, "/api/auth/login", "/api/auth/login")).isEqualTo(401);
         assertThat(postAnswering(401, "/api/auth/login", "/api/auth/login")).isEqualTo(429);
-        // agotado el cupo de fallos, tampoco pasa un ingreso que habría acertado (no se sabe hasta procesarlo)
+        // once the failure budget is exhausted, a sign-in that would have succeeded does not get through either (it is unknown until processed)
         assertThat(post("/api/auth/login", "/api/auth/login")).isEqualTo(429);
     }
 
@@ -69,7 +69,7 @@ class RateLimitFilterTest {
     @Test
     void percentEncodedPathCountsAgainstTheSameLimit() throws Exception {
         assertThat(postAnswering(401, "/api/auth/login", "/api/auth/login")).isEqualTo(401);
-        // /api/auth/%6Cogin se decodifica a /api/auth/login: no debe eludir el contador
+        // /api/auth/%6Cogin decodes to /api/auth/login: it must not bypass the counter
         assertThat(postAnswering(401, "/api/auth/%6Cogin", "/api/auth/login")).isEqualTo(429);
     }
 
@@ -128,7 +128,7 @@ class RateLimitFilterTest {
         return res.getStatus();
     }
 
-    /** Como {@link #request}, pero la aplicación responde {@code status} (p. ej. 401 a un webhook con firma inválida). */
+    /** Like {@link #request}, but the application answers {@code status} (e.g. 401 to a webhook with an invalid signature). */
     private int requestAnswering(int status, String method, String path, String ip) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest(method, path);
         req.setServletPath(path);
@@ -143,8 +143,8 @@ class RateLimitFilterTest {
         String path = "/api/webhooks/bunny-stream";
         for (int i = 0; i < 300; i++) assertThat(request("POST", path, "203.0.113.9")).isEqualTo(200);
         assertThat(request("POST", path, "203.0.113.9")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.10")).isEqualTo(200);          // por IP
-        assertThat(request("GET", path, "203.0.113.9")).isEqualTo(200);            // solo POST
+        assertThat(request("POST", path, "203.0.113.10")).isEqualTo(200);          // per IP
+        assertThat(request("GET", path, "203.0.113.9")).isEqualTo(200);            // only POST
         assertThat(request("POST", "/api/webhooks/otra", "203.0.113.9")).isEqualTo(200);
     }
 
@@ -153,8 +153,8 @@ class RateLimitFilterTest {
         String path = "/api/webhooks/video-service";
         for (int i = 0; i < 300; i++) assertThat(request("POST", path, "203.0.113.30")).isEqualTo(200);
         assertThat(request("POST", path, "203.0.113.30")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.31")).isEqualTo(200);          // por IP
-        assertThat(request("GET", path, "203.0.113.30")).isEqualTo(200);           // solo POST
+        assertThat(request("POST", path, "203.0.113.31")).isEqualTo(200);          // per IP
+        assertThat(request("GET", path, "203.0.113.30")).isEqualTo(200);           // only POST
     }
 
     @Test
@@ -162,8 +162,8 @@ class RateLimitFilterTest {
         String path = "/api/webhooks/realtimekit";
         for (int i = 0; i < 300; i++) assertThat(request("POST", path, "203.0.113.40")).isEqualTo(200);
         assertThat(request("POST", path, "203.0.113.40")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.41")).isEqualTo(200);          // por IP
-        assertThat(request("GET", path, "203.0.113.40")).isEqualTo(200);           // solo POST
+        assertThat(request("POST", path, "203.0.113.41")).isEqualTo(200);          // per IP
+        assertThat(request("GET", path, "203.0.113.40")).isEqualTo(200);           // only POST
     }
 
     @Test
@@ -177,7 +177,7 @@ class RateLimitFilterTest {
 
     @Test
     void paypalWebhookBurstsOfVerifiedEventsAreNotLimited() throws Exception {
-        // las renovaciones se cobran a la vez: una ráfaga legítima (200) no gasta cupo
+        // renewals are charged at the same time: a legitimate burst (200) does not spend budget
         for (int i = 0; i < 200; i++) assertThat(request("POST", "/api/webhooks/paypal", "203.0.113.20")).isEqualTo(200);
     }
 
@@ -186,14 +186,14 @@ class RateLimitFilterTest {
         String path = "/api/webhooks/paypal";
         for (int i = 0; i < 60; i++) assertThat(requestAnswering(401, "POST", path, "203.0.113.20")).isEqualTo(401);
         assertThat(requestAnswering(401, "POST", path, "203.0.113.20")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.20")).isEqualTo(429);           // agotado, tampoco pasa uno válido
-        assertThat(requestAnswering(401, "POST", path, "203.0.113.21")).isEqualTo(401);   // por IP
-        assertThat(request("GET", path, "203.0.113.20")).isEqualTo(200);            // solo POST
+        assertThat(request("POST", path, "203.0.113.20")).isEqualTo(429);           // exhausted, a valid one does not get through either
+        assertThat(requestAnswering(401, "POST", path, "203.0.113.21")).isEqualTo(401);   // per IP
+        assertThat(request("GET", path, "203.0.113.20")).isEqualTo(200);            // only POST
     }
 
     @Test
     void pagoPluxWebhookBurstsAreNotLimited() throws Exception {
-        // PagoPlux avisa cada pago al instante y varios a la vez: los avisos aceptados (200) no gastan cupo
+        // PagoPlux notifies each payment instantly and several at once: accepted notifications (200) do not spend budget
         for (int i = 0; i < 200; i++) assertThat(request("POST", "/api/webhooks/pagoplux", "203.0.113.50")).isEqualTo(200);
     }
 
@@ -202,14 +202,14 @@ class RateLimitFilterTest {
         String path = "/api/webhooks/pagoplux";
         for (int i = 0; i < 60; i++) assertThat(requestAnswering(401, "POST", path, "203.0.113.50")).isEqualTo(401);
         assertThat(requestAnswering(401, "POST", path, "203.0.113.50")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.50")).isEqualTo(429);           // agotado, tampoco pasa uno válido
-        assertThat(requestAnswering(401, "POST", path, "203.0.113.51")).isEqualTo(401);   // por IP
-        assertThat(request("GET", path, "203.0.113.50")).isEqualTo(200);            // solo POST
+        assertThat(request("POST", path, "203.0.113.50")).isEqualTo(429);           // exhausted, a valid one does not get through either
+        assertThat(requestAnswering(401, "POST", path, "203.0.113.51")).isEqualTo(401);   // per IP
+        assertThat(request("GET", path, "203.0.113.50")).isEqualTo(200);            // only POST
     }
 
     @Test
     void pagoPluxWebhookServerErrorsDoNotSpendTheBudget() throws Exception {
-        // un PAGADO ilegible responde 500 para que PagoPlux reintente (Ruling 6 de la ola 1): esos 5xx no gastan el cupo de rechazos
+        // an unreadable PAGADO answers 500 so PagoPlux retries (Ruling 6 of wave 1): those 5xx do not spend the rejection budget
         String path = "/api/webhooks/pagoplux";
         for (int i = 0; i < 70; i++) assertThat(requestAnswering(500, "POST", path, "203.0.113.52")).isEqualTo(500);
         assertThat(request("POST", path, "203.0.113.52")).isEqualTo(200);
@@ -234,9 +234,9 @@ class RateLimitFilterTest {
         for (String path : new String[] {"/api/tenant/pagoplux/intents", "/api/public/pagoplux/intents"}) {
             for (int i = 0; i < 20; i++) assertThat(request("POST", path, "203.0.113.90")).isEqualTo(200);
             assertThat(request("POST", path, "203.0.113.90")).isEqualTo(429);
-            assertThat(request("POST", path, "203.0.113.91")).isEqualTo(200);   // por IP
+            assertThat(request("POST", path, "203.0.113.91")).isEqualTo(200);   // per IP
         }
-        // la consulta del estado (GET con id del pedido) no gasta el cupo de la creación
+        // the status query (GET with the order id) does not spend the creation budget
         assertThat(request("GET", "/api/public/pagoplux/intents/" + java.util.UUID.randomUUID(), "203.0.113.90")).isEqualTo(200);
     }
 
@@ -245,8 +245,8 @@ class RateLimitFilterTest {
         String path = "/api/public/pagoplux/claim";
         for (int i = 0; i < 30; i++) assertThat(request("POST", path, "203.0.113.92")).isEqualTo(200);
         assertThat(request("POST", path, "203.0.113.92")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.93")).isEqualTo(200);      // por IP
-        assertThat(request("POST", path + "/" + java.util.UUID.randomUUID(), "203.0.113.92")).isEqualTo(200);   // solo la ruta exacta
+        assertThat(request("POST", path, "203.0.113.93")).isEqualTo(200);      // per IP
+        assertThat(request("POST", path + "/" + java.util.UUID.randomUUID(), "203.0.113.92")).isEqualTo(200);   // only the exact route
     }
 
     @Test
@@ -254,8 +254,8 @@ class RateLimitFilterTest {
         String path = "/api/tenant/membership/me/renew";
         for (int i = 0; i < 20; i++) assertThat(request("POST", path, "203.0.113.94")).isEqualTo(200);
         assertThat(request("POST", path, "203.0.113.94")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.95")).isEqualTo(200);   // por IP
-        assertThat(request("GET", "/api/tenant/membership/me", "203.0.113.94")).isEqualTo(200);   // «Mi membresía» no gasta el cupo
+        assertThat(request("POST", path, "203.0.113.95")).isEqualTo(200);   // per IP
+        assertThat(request("GET", "/api/tenant/membership/me", "203.0.113.94")).isEqualTo(200);   // "My membership" does not spend the budget
     }
 
     @Test
@@ -263,9 +263,9 @@ class RateLimitFilterTest {
         String path = "/api/tenant/billing/checkout";
         for (int i = 0; i < 10; i++) assertThat(request("POST", path, "203.0.113.50")).isEqualTo(200);
         assertThat(request("POST", path, "203.0.113.50")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.51")).isEqualTo(200);   // por IP
-        assertThat(request("GET", path, "203.0.113.50")).isEqualTo(200);    // solo POST
-        assertThat(request("POST", "/api/tenant/billing/return", "203.0.113.50")).isEqualTo(200);   // otras rutas de cobros, sin este límite
+        assertThat(request("POST", path, "203.0.113.51")).isEqualTo(200);   // per IP
+        assertThat(request("GET", path, "203.0.113.50")).isEqualTo(200);    // only POST
+        assertThat(request("POST", "/api/tenant/billing/return", "203.0.113.50")).isEqualTo(200);   // other billing routes, without this limit
     }
 
     @Test
@@ -274,12 +274,12 @@ class RateLimitFilterTest {
         for (int i = 0; i < 30; i++) {
             assertThat(request("POST", "/api/tenant/courses/" + java.util.UUID.randomUUID() + "/material/video-uploads", ip)).isEqualTo(200);
         }
-        // otro curso no reinicia el contador: la ruta con id se normaliza a una sola clave
+        // another course does not reset the counter: the route with an id is normalized to a single key
         assertThat(request("POST", "/api/tenant/courses/" + java.util.UUID.randomUUID() + "/material/video-uploads", ip)).isEqualTo(429);
-        assertThat(request("POST", "/api/tenant/courses/c1/material/video-uploads", "203.0.113.21")).isEqualTo(200);   // por IP
-        assertThat(request("GET", "/api/tenant/courses/c1/material/video-uploads", ip)).isEqualTo(200);                // solo POST
-        assertThat(request("POST", "/api/tenant/courses/c1/material/video-upload/renew", ip)).isEqualTo(200);         // otras rutas, sin límite
-        assertThat(request("POST", "/api/tenant/courses/c1/x/material/video-uploads", ip)).isEqualTo(200);            // el id es un solo segmento
+        assertThat(request("POST", "/api/tenant/courses/c1/material/video-uploads", "203.0.113.21")).isEqualTo(200);   // per IP
+        assertThat(request("GET", "/api/tenant/courses/c1/material/video-uploads", ip)).isEqualTo(200);                // only POST
+        assertThat(request("POST", "/api/tenant/courses/c1/material/video-upload/renew", ip)).isEqualTo(200);         // other routes, no limit
+        assertThat(request("POST", "/api/tenant/courses/c1/x/material/video-uploads", ip)).isEqualTo(200);            // the id is a single segment
     }
 
     @Test
@@ -288,10 +288,10 @@ class RateLimitFilterTest {
         for (int i = 0; i < 30; i++) {
             assertThat(request("POST", "/api/tenant/items/" + java.util.UUID.randomUUID() + "/knowledge/request", ip)).isEqualTo(200);
         }
-        assertThat(request("POST", "/api/tenant/items/" + java.util.UUID.randomUUID() + "/knowledge/request", ip)).isEqualTo(429);   // otro ítem, mismo contador
-        assertThat(request("POST", "/api/tenant/items/i1/knowledge/request", "203.0.113.71")).isEqualTo(200);                        // por IP
-        assertThat(request("GET", "/api/tenant/items/i1/knowledge", ip)).isEqualTo(200);                                              // lecturas, sin límite
-        assertThat(request("POST", "/api/tenant/courses/c1/material/video-uploads", ip)).isEqualTo(200);                              // contador propio
+        assertThat(request("POST", "/api/tenant/items/" + java.util.UUID.randomUUID() + "/knowledge/request", ip)).isEqualTo(429);   // another item, same counter
+        assertThat(request("POST", "/api/tenant/items/i1/knowledge/request", "203.0.113.71")).isEqualTo(200);                        // per IP
+        assertThat(request("GET", "/api/tenant/items/i1/knowledge", ip)).isEqualTo(200);                                              // reads, no limit
+        assertThat(request("POST", "/api/tenant/courses/c1/material/video-uploads", ip)).isEqualTo(200);                              // its own counter
     }
 
     @Test
@@ -300,11 +300,11 @@ class RateLimitFilterTest {
         for (int i = 0; i < 2000; i++) {
             assertThat(request("POST", "/api/tenant/courses/c" + (i % 3) + "/quizzes/" + java.util.UUID.randomUUID() + "/attempts", ip)).isEqualTo(200);
         }
-        // otro curso u otro cuestionario no reinicia el contador (techo contra inundaciones; las claves se frenan por persona en quiz)
+        // another course or another quiz does not reset the counter (flood ceiling; wrong keys are throttled per person in quiz)
         assertThat(request("POST", "/api/tenant/courses/c9/quizzes/z9/attempts", ip)).isEqualTo(429);
-        assertThat(request("POST", "/api/tenant/courses/c1/quizzes/z1/attempts", "203.0.113.81")).isEqualTo(200);        // por IP
-        assertThat(request("GET", "/api/tenant/courses/c1/quizzes/z1/attempts", ip)).isEqualTo(200);                      // lecturas, sin límite
-        assertThat(request("POST", "/api/tenant/courses/c1/quizzes/z1/attempts/a1/submit", ip)).isEqualTo(200);           // otras rutas, sin límite
+        assertThat(request("POST", "/api/tenant/courses/c1/quizzes/z1/attempts", "203.0.113.81")).isEqualTo(200);        // per IP
+        assertThat(request("GET", "/api/tenant/courses/c1/quizzes/z1/attempts", ip)).isEqualTo(200);                      // reads, no limit
+        assertThat(request("POST", "/api/tenant/courses/c1/quizzes/z1/attempts/a1/submit", ip)).isEqualTo(200);           // other routes, no limit
         assertThat(request("POST", "/api/tenant/courses/c1/quizzes/z1/preview", ip)).isEqualTo(200);
     }
 
@@ -314,12 +314,12 @@ class RateLimitFilterTest {
         for (int i = 0; i < 29; i++) {
             assertThat(request("GET", "/api/tenant/courses/" + java.util.UUID.randomUUID() + "/videos/search", ip)).isEqualTo(200);
         }
-        assertThat(request("HEAD", "/api/tenant/courses/c2/videos/search", ip)).isEqualTo(200);               // HEAD cuenta en el mismo contador
-        assertThat(request("GET", "/api/tenant/courses/c1/videos/search", ip)).isEqualTo(429);                // otro curso, mismo contador
-        assertThat(request("HEAD", "/api/tenant/courses/c1/videos/search", ip)).isEqualTo(429);               // HEAD también se limita
-        assertThat(request("GET", "/api/tenant/courses/c1/videos/search", "203.0.113.61")).isEqualTo(200);   // por IP
-        assertThat(request("GET", "/api/tenant/courses/c1/material", ip)).isEqualTo(200);                     // otras rutas, sin límite
-        assertThat(request("GET", "/api/tenant/courses/c1/x/videos/search", ip)).isEqualTo(200);              // el id es un solo segmento
+        assertThat(request("HEAD", "/api/tenant/courses/c2/videos/search", ip)).isEqualTo(200);               // HEAD counts on the same counter
+        assertThat(request("GET", "/api/tenant/courses/c1/videos/search", ip)).isEqualTo(429);                // another course, same counter
+        assertThat(request("HEAD", "/api/tenant/courses/c1/videos/search", ip)).isEqualTo(429);               // HEAD is limited too
+        assertThat(request("GET", "/api/tenant/courses/c1/videos/search", "203.0.113.61")).isEqualTo(200);   // per IP
+        assertThat(request("GET", "/api/tenant/courses/c1/material", ip)).isEqualTo(200);                     // other routes, no limit
+        assertThat(request("GET", "/api/tenant/courses/c1/x/videos/search", ip)).isEqualTo(200);              // the id is a single segment
     }
 
     @Test
@@ -329,12 +329,12 @@ class RateLimitFilterTest {
             assertThat(request("GET", "/api/public/site/home", ip)).isEqualTo(200);
             assertThat(request("GET", "/api/public/site/maintenance", ip)).isEqualTo(200);
         }
-        // el cupo es por IP y compartido entre los dos endpoints públicos de la portada
+        // the budget is per IP and shared between the two public landing page endpoints
         assertThat(request("GET", "/api/public/site/home", ip)).isEqualTo(429);
         assertThat(request("GET", "/api/public/site/maintenance", ip)).isEqualTo(429);
-        assertThat(request("GET", "/api/public/site/home", "203.0.113.31")).isEqualTo(200);   // otra IP
-        assertThat(request("GET", "/api/public/tenant", ip)).isEqualTo(200);                  // otras rutas públicas, sin este límite
-        assertThat(request("GET", "/api/public/siteX/home", ip)).isEqualTo(200);              // el prefijo termina en barra
+        assertThat(request("GET", "/api/public/site/home", "203.0.113.31")).isEqualTo(200);   // another IP
+        assertThat(request("GET", "/api/public/tenant", ip)).isEqualTo(200);                  // other public routes, without this limit
+        assertThat(request("GET", "/api/public/siteX/home", ip)).isEqualTo(200);              // the prefix ends in a slash
     }
 
     @Test
@@ -342,13 +342,13 @@ class RateLimitFilterTest {
         String ip = "203.0.113.60";
         for (int i = 0; i < 300; i++) assertThat(request("GET", "/api/public/membership", ip)).isEqualTo(200);
         assertThat(request("GET", "/api/public/membership", ip)).isEqualTo(429);
-        assertThat(request("GET", "/api/public/membership", "203.0.113.61")).isEqualTo(200);   // por IP
-        assertThat(request("GET", "/api/public/site/home", ip)).isEqualTo(200);               // contador propio, no el de la portada
+        assertThat(request("GET", "/api/public/membership", "203.0.113.61")).isEqualTo(200);   // per IP
+        assertThat(request("GET", "/api/public/site/home", ip)).isEqualTo(200);               // its own counter, not the landing page's
     }
 
     @Test
     void publicSiteLimitAnswers429WithRetryAfter() throws Exception {
-        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2, 10, 5, 30, 10, 60, 30, 60, 60, 60, 2000),
+        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2, 10, 5, 30, 10, 60, 30, 60, 60, 60, 2000, 600),
                 new TrustedProxyResolver(new ProxyProperties(1, "")));
         MockHttpServletResponse last = null;
         for (int i = 0; i < 3; i++) {
@@ -367,9 +367,9 @@ class RateLimitFilterTest {
         String path = "/api/tenant/withdrawals";
         for (int i = 0; i < 10; i++) assertThat(request("POST", path, "203.0.113.70")).isEqualTo(200);
         assertThat(request("POST", path, "203.0.113.70")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.71")).isEqualTo(200);                         // por IP
-        assertThat(request("GET", path, "203.0.113.70")).isEqualTo(200);                          // el historial no cuenta
-        assertThat(request("POST", path + "/summary", "203.0.113.70")).isEqualTo(200);            // otras rutas, sin este límite
+        assertThat(request("POST", path, "203.0.113.71")).isEqualTo(200);                         // per IP
+        assertThat(request("GET", path, "203.0.113.70")).isEqualTo(200);                          // the history does not count
+        assertThat(request("POST", path + "/summary", "203.0.113.70")).isEqualTo(200);            // other routes, without this limit
         assertThat(request("POST", path + "/" + java.util.UUID.randomUUID() + "/cancel", "203.0.113.70")).isEqualTo(200);
     }
 
@@ -381,7 +381,7 @@ class RateLimitFilterTest {
         assertThat(post("/api/public/membership/confirm", "/api/public/membership/confirm")).isEqualTo(429);
         assertThat(post("/api/public/membership/return", "/api/public/membership/return")).isEqualTo(200);
         assertThat(post("/api/public/membership/return", "/api/public/membership/return")).isEqualTo(429);
-        assertThat(post("/api/tenant/membership/join", "/api/tenant/membership/join")).isEqualTo(200);   // usa el cupo del checkout (10)
+        assertThat(post("/api/tenant/membership/join", "/api/tenant/membership/join")).isEqualTo(200);   // uses the checkout budget (10)
         assertThat(post("/api/tenant/membership/join", "/api/tenant/membership/join")).isEqualTo(200);
     }
 
@@ -394,12 +394,12 @@ class RateLimitFilterTest {
             assertThat(request("GET", a, ip)).isEqualTo(200);
             assertThat(request("GET", b, ip)).isEqualTo(200);
         }
-        // 60 entre dos tokens distintos: el 61 es 429, sea cual sea el token o el método
+        // 60 across two different tokens: the 61st is 429, whatever the token or the method
         assertThat(request("GET", a, ip)).isEqualTo(429);
         assertThat(request("GET", b, ip)).isEqualTo(429);
         assertThat(request("HEAD", a, ip)).isEqualTo(429);
-        assertThat(request("GET", a, "203.0.113.81")).isEqualTo(200);   // por IP
-        assertThat(request("POST", a, ip)).isEqualTo(200);              // solo GET y HEAD
+        assertThat(request("GET", a, "203.0.113.81")).isEqualTo(200);   // per IP
+        assertThat(request("POST", a, ip)).isEqualTo(200);              // only GET and HEAD
     }
 
     @Test
@@ -421,11 +421,26 @@ class RateLimitFilterTest {
             assertThat(request("GET", "/api/public/certificates/AAAA-BBBB-CCC" + i + "/pdf", ip)).isEqualTo(200);
             assertThat(request("HEAD", "/api/public/certificates/ZZZZ-ZZZZ-ZZZ" + i, ip)).isEqualTo(200);
         }
-        // 30 entre códigos, PDF y HEAD: el 31 es 429, sea cual sea el código
+        // 30 across codes, PDFs and HEAD: the 31st is 429, whatever the code
         assertThat(request("GET", "/api/public/certificates/K7P3-9QX2-M4TD", ip)).isEqualTo(429);
         assertThat(request("HEAD", "/api/public/certificates/K7P3-9QX2-M4TD/pdf", ip)).isEqualTo(429);
-        assertThat(request("GET", "/api/public/certificates/K7P3-9QX2-M4TD", "203.0.113.91")).isEqualTo(200);   // por IP
-        assertThat(request("POST", "/api/public/certificates/K7P3-9QX2-M4TD", ip)).isEqualTo(200);              // solo GET y HEAD
-        assertThat(request("GET", "/api/public/calendar/feed/" + "D".repeat(43) + ".ics", ip)).isEqualTo(200);   // contador propio
+        assertThat(request("GET", "/api/public/certificates/K7P3-9QX2-M4TD", "203.0.113.91")).isEqualTo(200);   // per IP
+        assertThat(request("POST", "/api/public/certificates/K7P3-9QX2-M4TD", ip)).isEqualTo(200);              // only GET and HEAD
+        assertThat(request("GET", "/api/public/calendar/feed/" + "D".repeat(43) + ".ics", ip)).isEqualTo(200);   // its own counter
+    }
+
+    @Test
+    void publicFilesFromTheSameIpShareOneCounterOfSixHundredPerMinute() throws Exception {
+        String ip = "203.0.113.100";
+        String key = "t/00000000-0000-0000-0000-000000000001/pub/2026/00000000-0000-0000-0000-0000000000";
+        for (int i = 0; i < 300; i++) {
+            String n = String.format("%02d", i % 100);
+            assertThat(request("GET", "/api/public/files/" + key + n, ip)).isEqualTo(200);
+            assertThat(request("HEAD", "/api/public/files/" + key + n, ip)).isEqualTo(200);
+        }
+        // 600 between files, GET and HEAD: request 601 is 429, whatever the file
+        assertThat(request("GET", "/api/public/files/" + key + "99", ip)).isEqualTo(429);
+        assertThat(request("GET", "/api/public/files/" + key + "99", "203.0.113.101")).isEqualTo(200);   // per IP
+        assertThat(request("GET", "/api/public/certificates/K7P3-9QX2-M4TD", ip)).isEqualTo(200);         // its own counter
     }
 }

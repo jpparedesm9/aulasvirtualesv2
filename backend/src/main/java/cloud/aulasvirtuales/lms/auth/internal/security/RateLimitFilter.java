@@ -43,6 +43,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final int calendarFeedPerMinute;
     private final int certificateVerifyPerMinute;
     private final int quizAttemptStartPerMinute;
+    private final int publicFilesPerMinute;
     /**
      * Routes with an identifier: the counter key is the template (not the path), so that switching course does not reset
      * the limit. Each call to video-uploads creates an object in Bunny (by default 30 per minute and IP).
@@ -82,6 +83,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final String CERTIFICATE_VERIFY_PREFIX = "/api/public/certificates/";
     private static final String CERTIFICATE_VERIFY_KEY = "GET " + CERTIFICATE_VERIFY_PREFIX + "*";
     /**
+     * Public files served by the backend (GET and HEAD, logos and covers when there is no public Worker): one generous counter per
+     * IP for the whole prefix; the key is the template, never the path.
+     */
+    private static final String PUBLIC_FILES_PREFIX = "/api/public/files/";
+    private static final String PUBLIC_FILES_KEY = "GET " + PUBLIC_FILES_PREFIX + "*";
+    /**
      * Routes whose cap counts only rejected requests (see {@link #withFailureBudget}): password sign-in
      * ({@code login-per-minute}) and the PayPal and PagoPlux webhooks (60 per IP and minute each).
      */
@@ -102,6 +109,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         this.calendarFeedPerMinute = props.calendarFeedPerMinute() > 0 ? props.calendarFeedPerMinute() : 60;
         this.certificateVerifyPerMinute = props.certificateVerifyPerMinute() > 0 ? props.certificateVerifyPerMinute() : 30;
         this.quizAttemptStartPerMinute = props.quizAttemptStartPerMinute() > 0 ? props.quizAttemptStartPerMinute() : 2000;
+        this.publicFilesPerMinute = props.publicFilesPerMinute() > 0 ? props.publicFilesPerMinute() : 600;
         this.limits = Map.ofEntries(
                 Map.entry("/api/auth/login", props.loginPerMinute()),
                 Map.entry("/api/auth/refresh", props.refreshPerMinute()),
@@ -165,6 +173,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private String routeKey(String method, String path) {
         if (("GET".equals(method) || "HEAD".equals(method)) && path.startsWith(CALENDAR_FEED_PREFIX)) return CALENDAR_FEED_KEY;
         if (("GET".equals(method) || "HEAD".equals(method)) && path.startsWith(CERTIFICATE_VERIFY_PREFIX)) return CERTIFICATE_VERIFY_KEY;
+        if (("GET".equals(method) || "HEAD".equals(method)) && path.startsWith(PUBLIC_FILES_PREFIX)) return PUBLIC_FILES_KEY;
         // HEAD enters through the same @GetMapping (full search and embed): it counts on the same counter
         if (("GET".equals(method) || "HEAD".equals(method)) && VIDEO_SEARCH.matcher(path).matches()) return VIDEO_SEARCH_KEY;
         if ("GET".equals(method)) {
@@ -182,6 +191,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (PUBLIC_SITE_KEY.equals(key) || PUBLIC_MEMBERSHIP_KEY.equals(key)) return publicSitePerMinute;
         if (CALENDAR_FEED_KEY.equals(key)) return calendarFeedPerMinute;
         if (CERTIFICATE_VERIFY_KEY.equals(key)) return certificateVerifyPerMinute;
+        if (PUBLIC_FILES_KEY.equals(key)) return publicFilesPerMinute;
         if (VIDEO_SEARCH_KEY.equals(key)) return VIDEO_SEARCH_PER_MINUTE;
         if (KNOWLEDGE_REQUEST_KEY.equals(key)) return videoUploadsPerMinute;
         if (QUIZ_ATTEMPT_START_KEY.equals(key)) return quizAttemptStartPerMinute;

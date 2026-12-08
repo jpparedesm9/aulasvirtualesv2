@@ -287,6 +287,8 @@ app:
     calendar-feed-per-minute: 60
     # GET /api/public/certificates/* (public certificate verification and its PDF) per IP and minute: so that nobody walks through codes
     certificate-verify-per-minute: 30
+    # GET/HEAD /api/public/files/* (public files served by the backend when there is no public Worker) per IP and minute
+    public-files-per-minute: 600
     # POST /api/auth/sso/start, /api/public/sso/callback and /api/auth/sso/exchange (sign-in with Google and Microsoft) per IP and minute
     sso-start-per-minute: 60
     sso-callback-per-minute: 60
