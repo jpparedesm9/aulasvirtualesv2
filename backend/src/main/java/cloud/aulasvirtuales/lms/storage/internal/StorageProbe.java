@@ -57,6 +57,8 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
  *
  * Rules:
  *
+ *    - A configuration without endpoint, bucket, access key or secret key fails at {@code roundtrip} without building a client
+ *      (the SDK would otherwise fall back to AWS's default endpoint or credential chain).
  *    - A failed required step stops the probe (later steps are not reported); an optional step never stops it.
  *    - Test objects live under {@link #PREFIX}{@code <uuid>/} and are deleted at the end, best effort.
  *    - Step messages are only {@code "HTTP <status> <code>"}, the exception's simple class name or a fixed text, with both
@@ -155,9 +157,10 @@ public class StorageProbe {
      */
     public ProbeResult probe(StorageProperties p) {
         long t0 = System.nanoTime();
-        if (!p.isConfigured()) {
+        if (blank(p.endpoint()) || blank(p.bucket()) || blank(p.accessKey()) || blank(p.secretKey())) {
+            // never fall back to the SDK's default (AWS) endpoint or credential chain: no client, no network
             return new ProbeResult(false, false,
-                    List.of(new StepResult("roundtrip", true, Outcome.FAILED, "Falta el endpoint o las credenciales", 0)), 0);
+                    List.of(new StepResult("roundtrip", true, Outcome.FAILED, "Falta el endpoint, el bucket o las credenciales", 0)), 0);
         }
         Run run;
         try {
@@ -236,6 +239,10 @@ public class StorageProbe {
 
     private static String redact(String text, String secret) {
         return secret == null || secret.isBlank() ? text : text.replace(secret, "****");
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
     }
 
     private static long ms(long t0) {

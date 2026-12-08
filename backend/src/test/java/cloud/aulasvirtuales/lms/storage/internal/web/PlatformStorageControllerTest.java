@@ -220,6 +220,45 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void blankingTheEndpointOfAStoredConnectionWithKeysSavesWithoutProbing() {
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+                SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001", SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123",
+                SettingKeys.STORAGE_CONDITIONAL_PUT, "off"));
+        long updates = auditCount("setting.update");
+
+        assertThat(mvc.put().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"endpoint\":\"\"}")).hasStatusOk();
+
+        verify(probe, never()).probe(any());
+        assertThat(auditCount("setting.update")).isEqualTo(updates + 1);
+        assertThat(settings.recentAudit(10)).filteredOn(a -> "setting.update".equals(a.action())).first()
+                .satisfies(a -> assertThat(a.detail()).contains(SettingKeys.STORAGE_ENDPOINT).contains(SettingKeys.STORAGE_CONDITIONAL_PUT));
+        assertThat(settings.fresh().values()).doesNotContainKeys(SettingKeys.STORAGE_ENDPOINT, SettingKeys.STORAGE_CONDITIONAL_PUT)
+                .containsKeys(SettingKeys.STORAGE_ACCESS_KEY, SettingKeys.STORAGE_SECRET_KEY);   // secrets cannot be blanked by a save
+        assertThat(config.current().endpoint()).isEmpty();
+        assertThat(config.current().conditionalPut()).isTrue();   // environment default again
+    }
+
+    @Test
+    void testEndpointWithABlankedEndpointProbesAnEndpointlessProposal() {
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+                SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001", SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123"));
+        when(probe.probe(any())).thenReturn(new ProbeResult(false, false,
+                List.of(new StepResult("roundtrip", true, Outcome.FAILED, "Falta el endpoint, el bucket o las credenciales", 0)), 0));
+
+        assertThat(mvc.post().uri(BASE + "/test").header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"endpoint\":\"\"}")).hasStatusOk().bodyJson().satisfies(json -> {
+                    assertThat(json).extractingPath("$.ok").isEqualTo(false);
+                    assertThat(json).extractingPath("$.steps[0].step").isEqualTo("roundtrip");
+                    assertThat(json).extractingPath("$.steps[0].outcome").isEqualTo("FAILED");
+                });
+        ArgumentCaptor<StorageProperties> c = ArgumentCaptor.forClass(StorageProperties.class);
+        verify(probe).probe(c.capture());
+        assertThat(c.getValue().endpoint()).isEmpty();   // the real probe refuses it without a network call (StorageProbeMinioTest)
+        assertThat(c.getValue().accessKey()).isEqualTo("AKIASTORED0001");
+    }
+
+    @Test
     void blankingTheBucketProbesTheEnvironmentBucketNotTheStoredOne() {
         String envBucket = config.current().bucket();
         settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",

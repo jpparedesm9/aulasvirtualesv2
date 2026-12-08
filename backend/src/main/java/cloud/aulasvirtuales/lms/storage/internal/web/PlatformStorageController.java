@@ -59,9 +59,9 @@ public class PlatformStorageController {
     /**
      * Function: update
      *
-     * Saves the storage connection. A configuration that points somewhere (endpoint or access key) is saved only if it passes
-     * the capability probe's required steps, and the conditional PUT the probe detected is saved with it; a configuration that
-     * points nowhere (blanking it) is saved without probing.
+     * Saves the storage connection. A configuration whose resulting endpoint is set is saved only if it passes the capability
+     * probe's required steps, and the conditional PUT the probe detected is saved with it. A save that leaves the endpoint blank
+     * (blanking the connection) is saved without probing and also clears the stored conditional PUT.
      *
      * Parameters:
      *
@@ -81,7 +81,10 @@ public class PlatformStorageController {
         Map<String, String> values = new LinkedHashMap<>(body.toValues());
         values.forEach(settings::validate);   // before probing: never point the probe at an unsafe endpoint
         StorageProperties proposed = config.preview(values);   // exactly what the save below would leave in force
-        if (proposed.isConfigured()) {
+        if (proposed.endpoint() == null || proposed.endpoint().isBlank()) {
+            // blanking: no endpoint to probe; the detected conditional PUT goes too, so the environment default applies again
+            values.put(SettingKeys.STORAGE_CONDITIONAL_PUT, "");
+        } else {
             StorageProbe.ProbeResult r = probe.probe(proposed);
             if (!r.ok()) {
                 StorageProbe.StepResult failed = firstFailed(r);

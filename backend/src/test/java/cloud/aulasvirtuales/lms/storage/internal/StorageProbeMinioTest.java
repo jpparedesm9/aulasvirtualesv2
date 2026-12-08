@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import software.amazon.awssdk.services.s3.model.CORSConfiguration;
 import software.amazon.awssdk.services.s3.model.CORSRule;
 import software.amazon.awssdk.services.s3.model.DeleteBucketCorsRequest;
@@ -89,6 +91,31 @@ class StorageProbeMinioTest {
         assertThat(r.steps().get(0)).extracting(StepResult::step, StepResult::required, StepResult::outcome)
                 .containsExactly("roundtrip", true, Outcome.FAILED);
         assertThat(r.elapsedMs()).isLessThan(1_000);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"endpoint", "bucket", "accessKey", "secretKey"})
+    void aBlankRequiredFieldFailsAtRoundtripWithoutNetwork(String blank) throws Exception {
+        StorageProperties m = MinioSupport.start();
+        int closedPort;
+        try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closedPort = s.getLocalPort();   // closed again before the probe: any connection attempt would fail, not succeed
+        }
+        String endpoint = "http://127.0.0.1:" + closedPort;
+        StorageProperties p = new StorageProperties(blank.equals("endpoint") ? "" : endpoint, m.region(), blank.equals("bucket") ? "" : m.bucket(),
+                blank.equals("accessKey") ? "" : m.accessKey(), blank.equals("secretKey") ? "" : m.secretKey(), true, "", 1, true);
+
+        long t0 = System.nanoTime();
+        ProbeResult r = probe.probe(p);
+        long wallMs = Duration.ofNanos(System.nanoTime() - t0).toMillis();
+
+        assertThat(r.ok()).isFalse();
+        assertThat(r.conditionalPut()).isFalse();
+        assertThat(r.steps()).extracting(StepResult::step, StepResult::required, StepResult::outcome)
+                .containsExactly(tuple("roundtrip", true, Outcome.FAILED));
+        assertThat(r.steps().get(0).message()).doesNotStartWith("HTTP").doesNotContain("Exception");   // the guard, not a network error
+        assertThat(r.elapsedMs()).isZero();
+        assertThat(wallMs).isLessThan(500);
     }
 
     @Test
