@@ -5009,7 +5009,7 @@ Spec `docs/superpowers/specs/2026-12-08-workers-opcionales-diseno.md` · plan `d
 
 - **`GET|HEAD /api/public/files/<clave>`**: sirve los archivos públicos (logos, portadas, avatares) con las mismas reglas que `aulasvirtuales-media` en `s3.aulasvirtuales.cloud`: solo claves `t/<uuid>/pub/<año>/<uuid>` (minúsculas, leídas sin decodificar, comprobadas **antes** de tocar el almacén; todo lo demás es `404`), tope de 32 MiB (`404` por encima), cabeceras `Cache-Control: public, max-age=3600`, `nosniff`, `Access-Control-Allow-Origin: *` y `Content-Security-Policy: default-src 'none'; sandbox`; almacén caído `502` y sin almacén `503`, ambos `no-store`. Límite de 600 peticiones por IP y minuto (`app.rate-limit.public-files-per-minute`).
 - **`publicUrl` cae a esa ruta** cuando el portal no tiene «URL pública» (`/console/settings/storage`): la URL es `app.storage.public-files-base-url` + `/` + clave. Variable `PUBLIC_FILES_BASE_URL`; por defecto `<PUBLIC_API_BASE_URL>/api/public/files`, así que casi nunca hace falta ponerla. Antes caía a la dirección propia del bucket, que nunca funciona con un bucket privado.
-- **El SCORM por el backend se enciende con una propiedad**, no con el perfil: `app.scorm.backend-delivery` (`SCORM_BACKEND_DELIVERY`, `false` por defecto; `true` en `dev` y `test`). La ruta sigue siendo `/api/dev/scorm` (cambiarla movería el `SCORM_CONTENT_BASE_URL` de quien ya lo tenga). Solo responde en el **host** de `app.scorm.content-base-url` (cabecera `Host`; `X-Forwarded-Host` no cuenta): cualquier otro host es `404`. Fuera de `dev` y `test`, el backend **no arranca** si ese host falta o es el de `app.billing.public-api-base-url`: el paquete ejecuta su HTML en ese origen y nunca debe ser el de la API.
+- **El SCORM por el backend se enciende con una propiedad**, no con el perfil: `app.scorm.backend-delivery` (`SCORM_BACKEND_DELIVERY`, `false` por defecto; `true` en `dev` y `test`). La ruta sigue siendo `/api/dev/scorm` (cambiarla movería el `SCORM_CONTENT_BASE_URL` de quien ya lo tenga). Solo responde en el **host** de `app.scorm.content-base-url` (cabecera `Host`; `X-Forwarded-Host` no cuenta): cualquier otro host es `404`. Fuera de `dev` y `test`, el backend **no arranca** si ese host falta, es el de `app.billing.public-api-base-url`, es `app.tenancy.base-domain` o cuelga de él, o es uno de `app.tenancy.platform-hosts`: el paquete ejecuta su HTML en ese origen y, como pide la spec del SCORM (§6, 2026-11-14), debe estar en **otro dominio registrable** (las cookies de sesión no llevan `__Host-`; desde `contenido.<dominio>` un paquete podría plantarlas para todas las instituciones).
 - **El filtro de institución deja pasar** `/api/public/files/` y `/api/dev/scorm/` (salvo rutas trucadas): el navegador las pide en el host de la API y en el de contenido, que no son de ninguna institución; la clave o el token firmado ya dicen cuál es.
 
 ### 60.1 Los dos modos
@@ -5018,8 +5018,8 @@ Spec `docs/superpowers/specs/2026-12-08-workers-opcionales-diseno.md` · plan `d
 |---|---|---|
 | «URL pública» del portal | `https://s3.aulasvirtuales.cloud` (`aulasvirtuales-media`) | vacía (o `https://api.<dominio>/api/public/files`) |
 | `STORAGE_ORIGINS` del frontend | origen del Worker público | origen de la API (`https://api.<dominio>`; en local `http://localhost:8080`, ya por defecto en `infra/compose.dev.yml`) |
-| `SCORM_BACKEND_DELIVERY` | `false` | `true` |
-| `SCORM_CONTENT_BASE_URL` | `https://aulas-contenido.kiwikoders.com` (`aulasvirtuales-scorm`) | `https://contenido.<dominio>/api/dev/scorm` (un host propio) |
+| `SCORM_BACKEND_DELIVERY` | `false` | `true` (ya lo pasa `infra/compose.prod.yml`) |
+| `SCORM_CONTENT_BASE_URL` | `https://aulas-contenido.kiwikoders.com` (`aulasvirtuales-scorm`) | `https://contenido.<otro-dominio>/api/dev/scorm` (host propio en **otro dominio registrable**) |
 | Vídeo | por el borde si hay `MEDIA_EDGE_*`; si no, GET prefirmado | GET prefirmado (ya funcionaba sin Worker) |
 
 En local (`make up`) no hay que poner nada: con un bucket de desarrollo en el portal y la «URL pública» vacía, los logos salen de `http://localhost:8080/api/public/files/...` y el SCORM de `http://localhost:8080/api/dev/scorm`.
@@ -5028,10 +5028,10 @@ En local (`make up`) no hay que poner nada: con un bucket de desarrollo en el po
 
 ### 60.2 Host de contenido para el SCORM (solo instalación propia; **no** se añade al `Caddyfile.api` de producción)
 
-El host de contenido necesita su propio registro DNS hacia el servidor y un bloque de Caddy que solo deje pasar `/api/dev/scorm/*`:
+El host de contenido va en un dominio registrable **distinto** del de la plataforma (por ejemplo `contenido.<otro-dominio>`; nunca `contenido.<APP_BASE_DOMAIN>`, que el backend rechaza al arrancar). Necesita su propio registro DNS hacia el servidor y un bloque de Caddy que solo deje pasar `/api/dev/scorm/*` (aquí `SCORM_CONTENT_HOST` es ese host):
 
 ```caddy
-contenido.{$APP_BASE_DOMAIN} {
+{$SCORM_CONTENT_HOST} {
 	@scorm path /api/dev/scorm/*
 	handle @scorm {
 		reverse_proxy {
@@ -5045,7 +5045,7 @@ contenido.{$APP_BASE_DOMAIN} {
 }
 ```
 
-Caddy conserva la cabecera `Host`, que es lo que comprueba el backend. Elige un nombre que **no sea el subdominio de ninguna institución** y añádelo a `app.tenancy.reserved-slugs` para que nadie lo registre.
+Caddy conserva la cabecera `Host`, que es lo que comprueba el backend. Lo que queda, como con el Worker: un paquete puede **fijar** cookies para el dominio registrable del host de contenido, así que ninguna otra aplicación de ese dominio debe fiarse de cookies de dominio.
 
 ### 60.3 Si lo público sale del backend detrás de Cloudflare
 

@@ -109,6 +109,10 @@ services:
       # Contenido SCORM por el Worker aulasvirtuales-scorm (docs/deploy.md §47): vacías = «Agregar → Paquete SCORM» no aparece.
       SCORM_CONTENT_BASE_URL: ${SCORM_CONTENT_BASE_URL:-}
       SCORM_SIGNING_KEY: ${SCORM_SIGNING_KEY:-}
+      # Without Workers (docs/deploy.md §60): the backend delivers SCORM itself on a content host of another registrable domain,
+      # and public files come from <PUBLIC_API_BASE_URL>/api/public/files when the portal has no «URL pública».
+      SCORM_BACKEND_DELIVERY: ${SCORM_BACKEND_DELIVERY:-false}
+      PUBLIC_FILES_BASE_URL: ${PUBLIC_FILES_BASE_URL:-${PUBLIC_API_BASE_URL:-https://api.${APP_BASE_DOMAIN}}/api/public/files}
       SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
       MAIL_LOG_BODY: ${MAIL_LOG_BODY:-false}
     healthcheck:
