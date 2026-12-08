@@ -17,6 +17,11 @@ function discard(response: Response): void {
   response.body?.cancel().catch(() => undefined);
 }
 
+/** Parses a non-negative integer header value; null when it is missing or not a plain number. */
+function toSize(value: string | null): number | null {
+  return value !== null && /^\d+$/.test(value.trim()) ? Number(value) : null;
+}
+
 /**
  * Function: s3Bucket
  *
@@ -33,9 +38,9 @@ function discard(response: Response): void {
  *
  * Throws:
  *
- *    Error - From `head` and `getRange` on any other failure: a non-success status, a ranged read
- *    answered with 200 (Range ignored) or with a body of the wrong length. The message names the
- *    step and the status only.
+ *    Error - From `head` and `getRange` on any other failure: a non-success status, a `HEAD` without
+ *    a numeric `Content-Length`, a ranged read answered with 200 (Range ignored) or with a body of
+ *    the wrong length. The message names the step and the status only.
  */
 export function s3Bucket(config: S3Config, fetcher: typeof fetch = fetch): BucketLike {
   const client = new AwsClient({ accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey, service: 's3', region: config.region });
@@ -51,8 +56,11 @@ export function s3Bucket(config: S3Config, fetcher: typeof fetch = fetch): Bucke
       discard(response);
       if (response.status === 404) return null;
       if (!response.ok) throw new Error(`S3 head failed: HTTP ${response.status}`);
+      // never size 0 for a missing header: an empty object is served and cached as such
+      const size = toSize(response.headers.get('content-length'));
+      if (size === null) throw new Error(`S3 head failed: HTTP ${response.status} without a numeric content-length`);
       return {
-        size: Number(response.headers.get('content-length') ?? 0),
+        size,
         etag: response.headers.get('etag') ?? '',
         contentType: response.headers.get('content-type') ?? DEFAULT_CONTENT_TYPE,
       };

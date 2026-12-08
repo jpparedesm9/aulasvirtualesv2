@@ -37,6 +37,13 @@ describe('s3Bucket.head', () => {
     expect(await s3Bucket(OK, stripped).head('k')).toEqual({ size: 3, etag: '"e2"', contentType: 'application/octet-stream' });
     expect(await s3Bucket(OK, fakeFetch(new Response(null, { status: 404 })).fetch).head('k')).toBeNull();
   });
+  it('head: un 200 sin content-length numérico lanza (nunca tamaño 0)', async () => {
+    // A bodiless Response gets no content-length from the runtime: this models a store that omits the header.
+    const missing = fakeFetch(new Response(null, { status: 200, headers: { etag: '"e3"' } }));
+    await expect(s3Bucket(OK, missing.fetch).head('k')).rejects.toThrow(/head failed: HTTP 200 without a numeric content-length/);
+    const garbled = fakeFetch(new Response(null, { status: 200, headers: { 'content-length': 'abc', etag: '"e4"' } }));
+    await expect(s3Bucket(OK, garbled.fetch).head('k')).rejects.toThrow(/content-length/);
+  });
 });
 
 describe('s3Bucket.getRange', () => {

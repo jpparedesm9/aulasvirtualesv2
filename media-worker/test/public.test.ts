@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handle } from '../src/handler';
+import { s3Bucket } from '../src/s3-bucket';
 import { KEY, ORIGIN, body, env, pattern, sameBytes, url } from './fakes';
 
 const PUB = 't/00000000-0000-0000-0000-000000000001/pub/2026/00000000-0000-0000-0000-000000000002';
@@ -85,6 +86,19 @@ describe('handlePublic', () => {
     const r = await handle(get(`${PH}/${PUB}`), e);
     expect(r.status).toBe(502);
     expect(r.headers.get('cache-control')).toBe('no-store');
+    await Promise.all(e.pending);
+    expect(e.cache.keys()).toEqual([]);
+  });
+
+  it('502 no-store y nada en caché si el S3 responde al HEAD sin content-length', async () => {
+    const noLength = (async () => new Response(null, { status: 200, headers: { etag: '"e"', 'content-type': 'image/png' } })) as unknown as typeof fetch;
+    const store = s3Bucket({ endpoint: 'https://store.storage.invalid', region: 'us-east-1', bucket: 'b', accessKeyId: 'AK', secretAccessKey: 'SK', pathStyle: true }, noLength);
+    const e = env({ bucket: store });
+    const r = await handle(get(`${PH}/${PUB}`), e);
+    expect(r.status).toBe(502);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    await Promise.all(e.pending);
+    expect(e.cache.keys()).toEqual([]);
   });
 
   it('el host público no acepta /v/<clave> con token, y el host de media no sirve claves públicas sin token', async () => {
