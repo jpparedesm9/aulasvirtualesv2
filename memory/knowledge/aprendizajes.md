@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-12-07
+actualizado: 2026-12-08
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -1308,3 +1308,5 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - Despliegue de `v2.23.0` (2026-12-08): una **ruta sin Worker** con el mismo patrón que declara un `wrangler.jsonc` hace fallar `wrangler deploy` **después de subir el código** (`Can't deploy routes that are assigned to another worker. "null" is already assigned to routes`). El Worker queda con el código nuevo y sin sus rutas nuevas, y los pasos siguientes del trabajo `workers` (aquí, el Worker de SCORM) no corren. Se borra la ruta en la zona (Workers Routes → menú de la fila → «Editar» → «Quitar») y se relanza solo el trabajo fallido.
 - Quitar un dominio personalizado de R2 no deja el host «apagado»: con el registro DNS comodín de la zona, `s3.aulasvirtuales.cloud` sigue resolviendo y las peticiones agotan el tiempo en vez de dar un error rápido. Un tiempo agotado en ese host significa «sin origen», no un fallo del Worker.
 - La API de GitHub devuelve durante un rato los pasos de un trabajo relanzado mezclados con los del intento anterior; el `conclusion` del trabajo y el `status` de la ejecución son lo fiable. La página de la ejecución tampoco se refresca sola tras «Re-run failed jobs».
+- **Contrato de almacenamiento contra OVH BHS (2026-12-08): pasa entero.** `make storage-contract` contra un bucket de prueba de OVHcloud Object Storage (`https://s3.bhs.io.cloud.ovh.net`, región `bhs`, estilo de ruta): Workers 3/3 y 4/4, backend 19/19. OVH soporta la escritura condicional (`If-None-Match: *`), `CopyObject`, `Range` con `206`, multiparte de longitud desconocida y `response-content-disposition` en GET prefirmado. Tabla completa al final de `docs/superpowers/specs/2026-12-07-almacenamiento-independiente-del-proveedor-diseno.md` (sección 10); ver [[0150-almacenamiento-independiente-del-proveedor]].
+- En OVH un usuario S3 con política limitada a buckets concretos recibe `403 AccessDenied` en `ListBuckets` (`rclone lsd remoto:` falla aunque la clave sea buena; hay que probar con `rclone lsf remoto:bucket`) y también en la configuración de CORS del bucket si la política no la incluye: el paso opcional `cors` del sondeo falla con `403` y «Preparar bucket (CORS)» fallará igual hasta que la política lo permita. Sin CORS en el bucket no funcionan las subidas directas del navegador.

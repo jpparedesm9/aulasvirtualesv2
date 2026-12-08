@@ -227,3 +227,18 @@ Lo resuelve `make storage-contract` y el sondeo; ninguno bloquea la fase 1.
 ## 9. Decisión de operación abierta (no cambia el código)
 
 OVH Standard en BHS vive en un solo centro de datos, y hoy los objetos no tienen copia en otro sitio. Antes del primer cliente de pago hay que decidir entre replicar a una segunda región (duplica el coste de almacenamiento), activar solo versionado (protege de borrados, no de perder el centro) o aceptar el riesgo. La aplicación funciona igual con cualquiera de las tres.
+
+## 10. Resultados contra OVH (2026-12-08)
+
+`make storage-contract` contra un bucket de prueba vacío de OVHcloud Object Storage (BHS, `https://s3.bhs.io.cloud.ovh.net`, región `bhs`, estilo de ruta) con la clave de lectura y escritura. Todo en verde: Worker de vídeo 3/3, Worker de SCORM 4/4, backend 19/19 (18 del contrato y el sondeo). El bucket quedó vacío al terminar.
+
+| Punto de la sección 6 | Resultado en OVH |
+|---|---|
+| 1. Escritura condicional (`If-None-Match: *`) | Soportada: el sondeo da `conditional-put OK` y el segundo PUT prefirmado se rechaza. |
+| 2. `CopyObject` dentro del bucket | Soportado (`copy OK`). |
+| 3. `PutBucketCors` con origen comodín | **Sin verificar.** El paso `cors` del sondeo dio `403 AccessDenied`: la política del usuario S3 de OVH no incluía los permisos de CORS del bucket. Falta repetirlo con una clave que los tenga. |
+| 4. `GetBucketPolicy` / `PutBucketPolicy` | Sin verificar: ni el contrato ni el sondeo lo llaman. |
+| 5. `Range` → `206`, `HEAD` con `Content-Type`, `response-content-disposition` en GET prefirmado | Los tres correctos, en el backend y en los dos Workers (rango y `HEAD` leídos con `aws4fetch`). |
+
+Otros datos: multiparte de longitud desconocida correcto (2,5 s); claves con espacios, `+` y Unicode correctas; el sondeo completo tardó 7,5 s. `ListBuckets` da `403` con una política limitada a buckets concretos, y no hace falta: la aplicación nunca lista buckets.
+
