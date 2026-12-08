@@ -1,27 +1,28 @@
 import playerHtml from '../generated/player.html';
 import { handle } from './handler';
-import type { BucketLike, CacheLike } from './types';
+import { s3Bucket } from './s3-bucket';
+import { parseStorageConfig } from './storage-config';
+import type { CacheLike } from './types';
 
-/** El secreto no aparece en `wrangler types` (no es una `var`): se declara aquí. */
+/** Secrets are not `vars`, so `wrangler types` does not emit them: they are declared here. */
 declare global {
-  interface Env { SCORM_SIGNING_KEY?: string }
+  interface Env { SCORM_SIGNING_KEY?: string; STORAGE_S3?: string }
 }
 
-/** Binding R2 → interfaz mínima del manejador. */
-export function r2Bucket(bucket: R2Bucket): BucketLike {
-  return {
-    async head(key) {
-      const o = await bucket.head(key);
-      return o ? { size: o.size, etag: o.httpEtag } : null;
-    },
-    async get(key, range) {
-      const o = await bucket.get(key, range ? { range } : undefined);
-      return o ? { size: o.size, etag: o.httpEtag, body: o.body } : null;
-    },
-  };
-}
-
-/** `caches.default` solo acepta `Request`/URL http(s): las claves son URL del propio origen (`/_s/…`). */
+/**
+ * Function: edgeCache
+ *
+ * Adapts `caches.default` to `CacheLike`. The Cache API only accepts `Request`/http(s) URLs, so cache
+ * keys are URLs on our own origin (`/_s/…`).
+ *
+ * Parameters:
+ *
+ *    cache - The Workers Cache API instance.
+ *
+ * Returns:
+ *
+ *    The minimal cache interface used by the handler.
+ */
 export function edgeCache(cache: Cache): CacheLike {
   return {
     match: (url) => cache.match(new Request(url)),
@@ -31,10 +32,12 @@ export function edgeCache(cache: Cache): CacheLike {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    // Deployed without a secret (or with an unusable STORAGE_S3): nothing to verify or read, so answer 503 before any network call.
+    const storage = parseStorageConfig(env.STORAGE_S3);
+    if (!env.SCORM_SIGNING_KEY || !storage) return new Response(null, { status: 503, headers: { 'cache-control': 'no-store' } });
     return handle(request, {
-      // Sin el secreto (o en blanco) el manejador responde 503: nada que verificar.
-      signingKey: env.SCORM_SIGNING_KEY ?? '',
-      bucket: r2Bucket(env.BUCKET),
+      signingKey: env.SCORM_SIGNING_KEY,
+      bucket: s3Bucket(storage),
       cache: edgeCache(caches.default),
       playerHtml,
       waitUntil: (p) => ctx.waitUntil(p),

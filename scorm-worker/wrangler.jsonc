@@ -1,22 +1,23 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // Worker del contenido SCORM (spec docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-diseno.md §6, ADR-0117).
-  // Sirve los paquetes descomprimidos en R2 (t/<tenant>/scorm/<packageId>/…) y la contenedora con scorm-again, en un dominio
-  // registrable distinto del de la aplicación. El token (en la ruta) lo firma el backend con SCORM_SIGNING_KEY.
+  // SCORM content Worker (spec docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-diseno.md section 6, ADR-0117).
+  // Serves the unzipped packages (t/<tenant>/scorm/<packageId>/…) read through the S3 API, plus the player page with scorm-again,
+  // on a registrable domain different from the application's. The token (in the path) is signed by the backend with SCORM_SIGNING_KEY.
   "name": "aulasvirtuales-scorm",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-01",
-  // Solo el dominio propio: una URL *.workers.dev serviría el contenido fuera del frame-ancestors firmado y del dominio aislado.
+  // Custom domain only: a *.workers.dev URL would serve the content outside the signed frame-ancestors and the isolated domain.
   "workers_dev": false,
   "preview_urls": false,
-  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "aulasvirtualescloud" }],
-  // La contenedora (generated/player.html, de `pnpm build:player`) entra en el Worker como texto. Wrangler compara el glob con el
-  // especificador del import (`../generated/player.html` en src/index.ts), anclado: por eso `**/` delante.
+  // No storage binding: the bucket is read over the S3 API with the STORAGE_S3 secret, so any S3-compatible provider works.
+  // The player page (generated/player.html, from `pnpm build:player`) enters the Worker as text. Wrangler matches the glob against the
+  // import specifier (`../generated/player.html` in src/index.ts), anchored: hence the leading `**/`.
   "rules": [{ "type": "Text", "globs": ["**/generated/*.html"], "fallthrough": false }],
-  // Secreto (nunca en vars): `pnpm wrangler secret put SCORM_SIGNING_KEY`, el mismo valor que SCORM_SIGNING_KEY del backend.
+  // Secrets (never in vars): `pnpm wrangler secret put SCORM_SIGNING_KEY` (same value as SCORM_SIGNING_KEY in the backend) and
+  // `pnpm wrangler secret put STORAGE_S3` (JSON with endpoint, region, bucket, accessKeyId, secretAccessKey, pathStyle).
   "routes": [
     { "pattern": "aulas-contenido.kiwikoders.com", "custom_domain": true },
-    // Como en media-worker: una ruta comodín de la zona ganaría al dominio personalizado; esta, más específica, lo evita.
+    // As in media-worker: a zone wildcard route would beat the custom domain; this more specific one avoids that.
     { "pattern": "aulas-contenido.kiwikoders.com/*", "zone_name": "kiwikoders.com" }
   ]
 }

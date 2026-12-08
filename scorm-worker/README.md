@@ -1,7 +1,7 @@
 # aulasvirtuales-scorm — contenido SCORM en un dominio aparte
 
 Worker de Cloudflare en `aulas-contenido.kiwikoders.com` (un dominio registrable distinto de `aulasvirtuales.cloud`, ADR-0117) que
-sirve los paquetes SCORM descomprimidos en R2 y la **contenedora**: la página que expone la API SCORM con
+sirve los paquetes SCORM descomprimidos (los lee por la API S3 del almacén) y la **contenedora**: la página que expone la API SCORM con
 [`scorm-again`](https://github.com/jcputney/scorm-again) (MIT, versión fijada en `package.json`) y habla con el aula solo por `postMessage`.
 Diseño: `docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-diseno.md` §6. Mismo patrón que `media-worker/`.
 
@@ -44,9 +44,15 @@ de la API y envía en el acto (sin esperar las promesas de scorm-again), así qu
 
 ## Configuración
 
-- `wrangler.jsonc`: binding `BUCKET` → `aulasvirtualescloud`; dominio personalizado `aulas-contenido.kiwikoders.com` **y** ruta
-  `aulas-contenido.kiwikoders.com/*` en la zona `kiwikoders.com` (que tiene que estar en la misma cuenta de Cloudflare).
+- `wrangler.jsonc`: dominio personalizado `aulas-contenido.kiwikoders.com` **y** ruta
+  `aulas-contenido.kiwikoders.com/*` en la zona `kiwikoders.com` (que tiene que estar en la misma cuenta de Cloudflare). No declara `r2_buckets`.
 - Secreto `SCORM_SIGNING_KEY` (`openssl rand -hex 32`), el mismo valor que `SCORM_SIGNING_KEY` del backend; nunca en `vars`.
+- Secreto `STORAGE_S3`: JSON con los seis campos. La clave debe ser **de solo lectura** (el Worker solo hace `HEAD` y `GET`).
+  Sin él, o si no es un JSON válido, el Worker responde 503 sin llamar al almacén. `src/storage-config.ts` es idéntico al de `media-worker/` (lo comprueba una prueba).
+
+  ```json
+  {"endpoint":"https://s3.<region>.<proveedor>","region":"<region>","bucket":"<bucket>","accessKeyId":"…","secretAccessKey":"…","pathStyle":true}
+  ```
 
 ## Comandos
 
@@ -57,5 +63,17 @@ pnpm typecheck       # tsc sobre src/ y test/ (workerd) y sobre player/ (DOM)
 pnpm build:player    # regenera generated/player.html y la copia del backend
 pnpm dry-run         # empaqueta en dist/ sin desplegar
 pnpm wrangler secret put SCORM_SIGNING_KEY
+pnpm wrangler secret put STORAGE_S3
 pnpm run deploy      # o `make deploy-workers WORKERS=scorm`
+```
+
+## Prueba de integración contra un S3 real
+
+`test/s3-bucket.integration.test.ts` se omite salvo que exista `STORAGE_CONTRACT_ENDPOINT`. Contra un MinIO local:
+
+```bash
+docker run -d --rm -p 127.0.0.1:9000:9000 -e MINIO_ROOT_USER=minio -e MINIO_ROOT_PASSWORD=minio12345 <imagen minio> server /data
+STORAGE_CONTRACT_ENDPOINT=http://127.0.0.1:9000 STORAGE_CONTRACT_REGION=us-east-1 STORAGE_CONTRACT_BUCKET=contract \
+STORAGE_CONTRACT_ACCESS_KEY=minio STORAGE_CONTRACT_SECRET_KEY=minio12345 STORAGE_CONTRACT_PATH_STYLE=true \
+pnpm vitest run test/s3-bucket.integration.test.ts
 ```
