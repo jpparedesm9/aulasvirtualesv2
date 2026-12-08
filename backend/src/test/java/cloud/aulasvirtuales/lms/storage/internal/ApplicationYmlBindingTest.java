@@ -38,6 +38,7 @@ class ApplicationYmlBindingTest {
                     assertThat(ctx.getBean(cloud.aulasvirtuales.lms.tenancy.TenancyProperties.class).reservedSlugs()).contains("media", "s3");
                     assertThat(ctx.getEnvironment().containsProperty("app.media.material.max-upload-bytes")).isFalse();
                     assertThat(ctx.getEnvironment().containsProperty("app.media.conditional-put")).isFalse();
+                    assertThat(ctx.getEnvironment().getProperty("app.storage.bucket-init.retry", Boolean.class)).isTrue();
                 });
     }
 }

@@ -348,6 +348,10 @@ app:
       # Cap of an assignment submission file; the effective one never exceeds the technical cap of a PUT (material.max-upload-bytes).
       max-upload-bytes: ${S3_ASSIGNMENT_MAX_UPLOAD_BYTES:26214400}
     conditional-put: ${S3_CONDITIONAL_PUT:true}
+    bucket-init:
+      # Background retry of the bucket preparation (BucketInitializer) after a failed startup attempt. Its own executor
+      # ignores app.scheduling.enabled; the test profile turns it off.
+      retry: true
   media:
     documents:
       # Document conversions (app.media.documents): how often the collection task looks for due jobs and the total deadline of the

@@ -800,8 +800,9 @@ Notas:
 - R2 no implementa `GetBucketPolicy`/`PutBucketPolicy` (501) y OVHcloud tampoco en las regiones normales: `BucketInitializer` trata cualquier rechazo del proveedor (salvo 429, 500, 502, 503 y 504, que se reintentan) como «sin políticas», lo registra en una línea y deja de reintentar; las lecturas públicas van por `aulasvirtuales-media` en `s3.<dominio>` (§59).
 - Para cambiar de proveedor sigue el runbook de §59: además del portal hay un secreto `STORAGE_S3` en cada Worker.
 - **Limitación:** `STORAGE_ORIGINS` (CSP de los Workers) sigue siendo estático. Si el portal cambia el endpoint o el dominio público, hay que copiar el valor de «Configuración del Worker público», actualizar `wrangler.jsonc` / `wrangler.admin.jsonc` y redesplegar ambos Workers. Lo dinámico está en el backlog.
-- `S3_ENDPOINT` y `S3_ACCESS_KEY` vacíos en el entorno significan «almacenamiento sin configurar» (los ajustes del portal mandan; sin ellos `STORAGE_NOT_CONFIGURED`). Para S3 de AWS con IAM hay que fijar `S3_ENDPOINT=https://s3.<región>.amazonaws.com`.
+- Sin endpoint no hay almacenamiento: con `S3_ENDPOINT` vacío en el entorno y sin endpoint en el portal, la app responde `STORAGE_NOT_CONFIGURED` aunque haya claves guardadas (vaciar el endpoint en el portal desconecta el almacenamiento; nunca se cae al endpoint por defecto de AWS). Para S3 de AWS, también con IAM, hay que fijar `S3_ENDPOINT=https://s3.<región>.amazonaws.com`.
 - `BucketInitializer` no se reinicia al cambiar de bucket desde el portal: tras cambiar de bucket, reiniciar `app` (o prepararlo desde el portal).
+- `app.storage.bucket-init.retry` (por defecto `true`): reintento en segundo plano de `BucketInitializer` tras un primer intento fallido o mientras el almacenamiento está sin configurar. Va en su propio hilo, así que `app.scheduling.enabled=false` no lo apaga; el perfil de pruebas lo pone a `false`. En producción no se toca.
 
 ### 6.9 Orden de corte y rollback
 

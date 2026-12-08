@@ -60,7 +60,7 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
 
     static final String BASE = "/api/platform/settings/storage";
     static final String HOST = "aulasvirtuales.cloud";
-    static final String CONFIGURED = "{\"endpoint\":\"https://acct.r2.cloudflarestorage.com\",\"bucket\":\"aulas-test\","
+    static final String CONFIGURED = "{\"endpoint\":\"https://acct.storage.invalid\",\"bucket\":\"aulas-test\","
             + "\"accessKey\":\"AKIA1234567890\",\"secretKey\":\"topsecret-abc-123\"}";
 
     @Autowired MockMvcTester mvc;
@@ -189,26 +189,26 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
 
     @Test
     void saveProbesTheProposedConfigurationNotTheStoredOne() {
-        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.storage.invalid",
                 SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001", SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123",
                 SettingKeys.STORAGE_PATH_STYLE, "on"));
 
         assertThat(mvc.put().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"endpoint\":\"https://proposed.r2.cloudflarestorage.com\",\"pathStyle\":\"off\",\"secretKey\":\"\"}")).hasStatusOk();
+                .content("{\"endpoint\":\"https://proposed.storage.invalid\",\"pathStyle\":\"off\",\"secretKey\":\"\"}")).hasStatusOk();
 
         ArgumentCaptor<StorageProperties> c = ArgumentCaptor.forClass(StorageProperties.class);
         verify(probe).probe(c.capture());
-        assertThat(c.getValue().endpoint()).isEqualTo("https://proposed.r2.cloudflarestorage.com");
+        assertThat(c.getValue().endpoint()).isEqualTo("https://proposed.storage.invalid");
         assertThat(c.getValue().pathStyle()).isFalse();
         assertThat(c.getValue().accessKey()).isEqualTo("AKIASTORED0001");
         assertThat(c.getValue().secretKey()).isEqualTo("stored-secret-123");   // blank secret = keep the stored one
         assertThat(config.current().pathStyle()).isFalse();
-        assertThat(config.current().endpoint()).isEqualTo("https://proposed.r2.cloudflarestorage.com");
+        assertThat(config.current().endpoint()).isEqualTo("https://proposed.storage.invalid");
     }
 
     @Test
     void blankingTheStoredEndpointSavesWithoutProbingWhenNothingElsePointsAnywhere() {
-        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.storage.invalid",
                 SettingKeys.STORAGE_BUCKET, "stored-bucket"));
         assertThat(config.current().isConfigured()).isTrue();   // env has no endpoint and no access key
 
@@ -221,7 +221,7 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
 
     @Test
     void blankingTheEndpointOfAStoredConnectionWithKeysSavesWithoutProbing() {
-        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.storage.invalid",
                 SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001", SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123",
                 SettingKeys.STORAGE_CONDITIONAL_PUT, "off"));
         long updates = auditCount("setting.update");
@@ -244,7 +244,7 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
 
     @Test
     void testEndpointWithABlankedEndpointProbesAnEndpointlessProposal() {
-        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.storage.invalid",
                 SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001", SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123"));
         when(probe.probe(any())).thenReturn(new ProbeResult(false, false,
                 List.of(new StepResult("roundtrip", true, Outcome.FAILED, "Falta el endpoint, el bucket o las credenciales", 0)), 0));
@@ -264,7 +264,7 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
     @Test
     void blankingTheBucketProbesTheEnvironmentBucketNotTheStoredOne() {
         String envBucket = config.current().bucket();
-        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.storage.invalid",
                 SettingKeys.STORAGE_BUCKET, "stored-bucket", SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001",
                 SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123"));
 
@@ -278,7 +278,7 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
 
     @Test
     void aBlankSecretInTheBodyProbesTheStoredSecret() {
-        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.storage.invalid",
                 SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001", SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123"));
 
         assertThat(mvc.put().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON)
@@ -292,7 +292,7 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
     @Test
     void testEndpointProbesTheSameConfigurationTheSaveWouldLeave() {
         String envBucket = config.current().bucket();
-        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.r2.cloudflarestorage.com",
+        settings.update(rootId, Map.of(SettingKeys.STORAGE_ENDPOINT, "https://stored.storage.invalid",
                 SettingKeys.STORAGE_BUCKET, "stored-bucket", SettingKeys.STORAGE_ACCESS_KEY, "AKIASTORED0001",
                 SettingKeys.STORAGE_SECRET_KEY, "stored-secret-123"));
 
@@ -302,7 +302,7 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
         verify(probe).probe(c.capture());
         assertThat(c.getValue().bucket()).isEqualTo(envBucket);
         assertThat(c.getValue().secretKey()).isEqualTo("stored-secret-123");
-        assertThat(c.getValue().endpoint()).isEqualTo("https://stored.r2.cloudflarestorage.com");
+        assertThat(c.getValue().endpoint()).isEqualTo("https://stored.storage.invalid");
         assertThat(c.getValue().pathStyle()).isFalse();
         assertThat(config.current().bucket()).isEqualTo("stored-bucket");   // nothing saved
     }

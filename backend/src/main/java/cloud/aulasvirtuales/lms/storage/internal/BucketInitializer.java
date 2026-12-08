@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -27,7 +28,12 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
  *
  * If the first attempt fails (for example on the first deployment Caddy is still obtaining certificates and
  * {@code https://s3.<domain>} does not answer), it retries in the background with growing waits (10 s, 30 s, 60 s and
- * then every 5 min, at most {@value #MAX_RETRIES} retries) until the bucket exists and the policy step has run.
+ * then every 5 min, at most {@value #MAX_RETRIES} retries) until the bucket exists and the policy step has run. While storage
+ * is not configured it waits for the portal, checking every minute.
+ *
+ * The background retry runs on its own executor, so {@code app.scheduling.enabled} does not stop it;
+ * {@code app.storage.bucket-init.retry=false} does (the test profile sets it, so no test context keeps a thread that could
+ * sign a request with whatever settings another test committed). The startup attempt always runs.
  */
 @Component
 public class BucketInitializer implements ApplicationRunner {
@@ -39,26 +45,33 @@ public class BucketInitializer implements ApplicationRunner {
     private final S3Clients clients;
     private final StorageConfigProvider config;
     private final ScheduledExecutorService retries;
+    private final boolean retry;
     private final AtomicBoolean done = new AtomicBoolean();
 
     @Autowired
-    public BucketInitializer(S3Clients clients, StorageConfigProvider config) {
+    public BucketInitializer(S3Clients clients, StorageConfigProvider config,
+                             @Value("${app.storage.bucket-init.retry:true}") boolean retry) {
         this(clients, config, Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "bucket-initializer");
             t.setDaemon(true);
             return t;
-        }));
+        }), retry);
     }
 
     BucketInitializer(S3Clients clients, StorageConfigProvider config, ScheduledExecutorService retries) {
+        this(clients, config, retries, true);
+    }
+
+    BucketInitializer(S3Clients clients, StorageConfigProvider config, ScheduledExecutorService retries, boolean retry) {
         this.clients = clients;
         this.config = config;
         this.retries = retries;
+        this.retry = retry;
     }
 
     @Override
     public void run(ApplicationArguments args) {
-        if (!attempt()) scheduleRetry(1);
+        if (!attempt() && retry) scheduleRetry(1);
     }
 
     @PreDestroy

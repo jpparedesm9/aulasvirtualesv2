@@ -11,7 +11,7 @@ app:
     master-key: dGVzdC1tYXN0ZXIta2V5LTAxMjM0NTY3ODlhYmNkZWY=
     cache-ttl: PT0S
   billing:
-    # Las pruebas de integración crean >5 usuarios por institución y usan IA sin plan de pago; las de cobros fuerzan true.
+    # Integration tests create more than 5 users per institution and use AI without a paid plan; the billing tests force true.
     enforce-plan: false
     public-api-base-url: https://api.aulasvirtuales.cloud
   pagoplux:
@@ -30,6 +30,10 @@ app:
     quiz-attempt-start-per-minute: 100000
   scheduling:
     enabled: false
+  storage:
+    bucket-init:
+      # No background thread re-reads the shared test database and signs a request to whatever endpoint a test committed.
+      retry: false
   scorm:
     content-base-url: http://localhost:8080/api/dev/scorm
     signing-key: dev-scorm-signing-key-0123456789abcdef

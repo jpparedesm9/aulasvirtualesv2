@@ -209,21 +209,21 @@ class BucketInitializerTest {
     @Test
     void failureSchedulesRetryWithBackoffUntilItSucceeds() {
         when(s3.headBucket(any(HeadBucketRequest.class)))
-                .thenThrow(new IllegalStateException("caddy aun sin certificado"))   // arranque
-                .thenThrow(new IllegalStateException("caddy aun sin certificado"))   // reintento 1
-                .thenReturn(null);                                                     // reintento 2 (head OK)
+                .thenThrow(new IllegalStateException("caddy aun sin certificado"))   // startup
+                .thenThrow(new IllegalStateException("caddy aun sin certificado"))   // retry 1
+                .thenReturn(null);                                                     // retry 2 (head OK)
         when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(noPolicy());
 
         init.run(null);
         ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
         verify(scheduler).schedule(task.capture(), eq(10L), eq(TimeUnit.SECONDS));
 
-        task.getValue().run();   // reintento 1: falla, programa el 2 a 30 s
+        task.getValue().run();   // retry 1: fails, schedules retry 2 in 30 s
         verify(scheduler).schedule(task.capture(), eq(30L), eq(TimeUnit.SECONDS));
 
-        task.getValue().run();   // reintento 2: head OK, política aplicada
+        task.getValue().run();   // retry 2: head OK, policy applied
         verify(s3).putBucketPolicy(any(PutBucketPolicyRequest.class));
-        verify(scheduler, times(2)).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));   // no más reintentos
+        verify(scheduler, times(2)).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));   // no more retries
     }
 
     @Test
@@ -270,5 +270,23 @@ class BucketInitializerTest {
         verify(s3, never()).headBucket(any(HeadBucketRequest.class));
         verify(s3, never()).createBucket(any(CreateBucketRequest.class));
         verify(scheduler).schedule(any(Runnable.class), eq(60L), eq(TimeUnit.SECONDS));
+    }
+
+    @Test
+    void withTheBackgroundRetryOffAFailedAttemptSchedulesNothing() {
+        StorageConfigProvider none = mock(StorageConfigProvider.class);
+        when(none.current()).thenReturn(new StorageProperties("", "us-east-1", "b", "", "", true, "", 1L, true));
+        new BucketInitializer(mock(S3Clients.class), none, scheduler, false).run(null);
+
+        when(s3.headBucket(any(HeadBucketRequest.class))).thenThrow(new IllegalStateException("down"));
+        StorageProperties props = new StorageProperties("http://x", "us-east-1", "b", "k", "s", true, "", 1L, true);
+        StorageConfigProvider configured = mock(StorageConfigProvider.class);
+        when(configured.current()).thenReturn(props);
+        S3Clients clients = mock(S3Clients.class);
+        when(clients.holder()).thenReturn(new S3Clients.Holder(props, s3, mock(software.amazon.awssdk.services.s3.presigner.S3Presigner.class)));
+        new BucketInitializer(clients, configured, scheduler, false).run(null);
+
+        verify(s3).headBucket(any(HeadBucketRequest.class));   // the startup attempt still runs once
+        verify(scheduler, never()).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
     }
 }
