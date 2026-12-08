@@ -1,7 +1,8 @@
 # aulasvirtuales-media — entrega de vídeo S3 por el borde
 
-Worker de Cloudflare en `media.<dominio>` que sirve los vídeos subidos a R2 (ADR-0028) desde la caché del borde en lugar del
-endpoint S3 de R2. Lee el bucket por **binding** (sin API S3 ni credenciales), valida un token HMAC que firma el backend y
+Worker de Cloudflare en `media.<dominio>` que sirve los vídeos privados desde la caché del borde en lugar del endpoint S3 del
+proveedor. Ya **no usa ningún binding**: lee el bucket por la **API S3** (peticiones firmadas con SigV4, `HEAD` y `GET` con `Range`),
+así que funciona con cualquier almacén compatible con S3. Valida un token HMAC que firma el backend y
 cachea el objeto **por trozos de 8 MiB** con claves sin token, así que todos los alumnos de un mismo centro de datos comparten la caché.
 Diseño: `docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md`. Despliegue: `docs/deploy.md` §22.
 
@@ -13,18 +14,28 @@ Respuestas: 200/206 (`Range` de un solo rango), 400 (forma), 403 (firma o caduci
 
 ## Configuración
 
-- `wrangler.jsonc`: binding `BUCKET` → bucket `aulasvirtualescloud`; var `ALLOWED_ORIGIN_SUFFIX` (CORS para `<track>`); dominio
-  personalizado `media.<dominio>` **y** ruta `media.<dominio>/*` (la ruta comodín del Worker público ganaría al dominio).
+- `wrangler.jsonc`: var `ALLOWED_ORIGIN_SUFFIX` (CORS para `<track>`); dominio
+  personalizado `media.<dominio>` **y** ruta `media.<dominio>/*` (la ruta comodín del Worker público ganaría al dominio). No declara `r2_buckets`.
 - Secreto `MEDIA_SIGNING_KEY` (`openssl rand -hex 32`), el mismo valor que `MEDIA_EDGE_SIGNING_KEY` en el backend.
+- Secreto `STORAGE_S3`: JSON con los seis campos. La clave debe ser **de solo lectura** (el Worker solo hace `HEAD` y `GET`).
+  Sin él, o si no es un JSON válido, el Worker responde 503 sin llamar al bucket.
+
+  ```json
+  {"endpoint":"https://s3.<region>.<proveedor>","region":"<region>","bucket":"<bucket>","accessKeyId":"…","secretAccessKey":"…","pathStyle":true}
+  ```
+
+  `endpoint` es solo el origen (`https://host[:puerto]`, sin ruta; `http://` únicamente para `localhost`/`127.0.0.1`). `pathStyle`
+  `true` usa `https://host/<bucket>/<clave>`; `false`, `https://<bucket>.host/<clave>`.
 
 ## Comandos
 
 ```bash
 pnpm install
-pnpm test            # Vitest con dobles en memoria (sin Miniflare)
+pnpm test            # Vitest con dobles en memoria (sin Miniflare); la prueba de integración se omite sin STORAGE_CONTRACT_ENDPOINT
 pnpm typecheck       # tsc sobre src/ y test/ (tipos generados en worker-configuration.d.ts: `pnpm types` tras cambiar wrangler.jsonc)
 pnpm dry-run         # empaqueta en dist/ sin desplegar
 pnpm wrangler secret put MEDIA_SIGNING_KEY
+pnpm wrangler secret put STORAGE_S3
 pnpm run deploy      # crea el dominio personalizado y la ruta en el primer despliegue
 ```
 
@@ -41,3 +52,14 @@ curl -sI "${URL%??}zz" | head -1                                                
 
 `cf-cache-status` solo aparece en respuestas que pasan por la caché HTTP de la zona; la caché por trozos vive en la Cache API del
 Worker, así que la prueba de «segundo alumno» es el tiempo de respuesta y, en el panel, las lecturas de clase B del bucket.
+
+## Prueba de integración contra un S3 real
+
+`test/s3-bucket.integration.test.ts` se omite salvo que exista `STORAGE_CONTRACT_ENDPOINT`. Contra un MinIO local:
+
+```bash
+docker run -d --rm -p 127.0.0.1:9000:9000 -e MINIO_ROOT_USER=minio -e MINIO_ROOT_PASSWORD=minio12345 <imagen minio> server /data
+STORAGE_CONTRACT_ENDPOINT=http://127.0.0.1:9000 STORAGE_CONTRACT_REGION=us-east-1 STORAGE_CONTRACT_BUCKET=contract \
+STORAGE_CONTRACT_ACCESS_KEY=minio STORAGE_CONTRACT_SECRET_KEY=minio12345 STORAGE_CONTRACT_PATH_STYLE=true \
+pnpm vitest run test/s3-bucket.integration.test.ts
+```

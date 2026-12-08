@@ -1,19 +1,20 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // Worker de entrega de vídeo S3 por el borde (spec docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md).
-  // Lee el bucket por binding (sin API S3 ni credenciales) y cachea por trozos; el token lo firma el backend con MEDIA_SIGNING_KEY.
+  // Edge video delivery Worker (spec docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md).
+  // Reads the bucket through the S3 API (no provider binding) and caches by chunks; the backend signs the token with MEDIA_SIGNING_KEY.
   "name": "aulasvirtuales-media",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-01",
-  // Solo el dominio personalizado: una URL *.workers.dev serviría vídeos fuera de la CSP de la plataforma.
+  // Custom domain only: a *.workers.dev URL would serve videos outside the platform CSP.
   "workers_dev": false,
   "preview_urls": false,
-  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "aulasvirtualescloud" }],
   "vars": { "ALLOWED_ORIGIN_SUFFIX": ".aulasvirtuales.cloud" },
-  // Secreto (nunca en vars): `pnpm wrangler secret put MEDIA_SIGNING_KEY`, el mismo valor que MEDIA_EDGE_SIGNING_KEY del backend.
+  // Secrets (never in vars), set with `pnpm wrangler secret put <NAME>`:
+  //   MEDIA_SIGNING_KEY - same value as MEDIA_EDGE_SIGNING_KEY in the backend.
+  //   STORAGE_S3        - JSON with endpoint, region, bucket, accessKeyId, secretAccessKey and pathStyle (read-only key).
   "routes": [
     { "pattern": "media.aulasvirtuales.cloud", "custom_domain": true },
-    // La ruta comodín del Worker público (*.aulasvirtuales.cloud/*) gana a un dominio personalizado: esta ruta, más específica, evita que el público sirva media.
+    // The public Worker's wildcard route (*.aulasvirtuales.cloud/*) beats a custom domain: this more specific route keeps the public Worker from serving media.
     { "pattern": "media.aulasvirtuales.cloud/*", "zone_name": "aulasvirtuales.cloud" }
   ]
 }

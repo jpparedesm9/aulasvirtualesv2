@@ -1,26 +1,27 @@
 import { handle } from './handler';
-import type { BucketLike, CacheLike } from './types';
+import { s3Bucket } from './s3-bucket';
+import { parseStorageConfig } from './storage-config';
+import type { CacheLike } from './types';
 
-/** El secreto no aparece en `wrangler types` (no es una `var`): se declara aquí. */
+/** Secrets are not `vars`, so `wrangler types` does not emit them: they are declared here. */
 declare global {
-  interface Env { MEDIA_SIGNING_KEY?: string }
+  interface Env { MEDIA_SIGNING_KEY?: string; STORAGE_S3?: string }
 }
 
-/** Binding R2 → interfaz mínima del manejador: `head` da tamaño, ETag y tipo guardado; `getRange` lee solo el tramo pedido. */
-export function r2Bucket(bucket: R2Bucket): BucketLike {
-  return {
-    async head(key) {
-      const o = await bucket.head(key);
-      return o ? { size: o.size, etag: o.httpEtag, contentType: o.httpMetadata?.contentType ?? 'application/octet-stream' } : null;
-    },
-    async getRange(key, offset, length) {
-      const o = await bucket.get(key, { range: { offset, length } });
-      return o ? o.arrayBuffer() : null;
-    },
-  };
-}
-
-/** `caches.default` solo acepta `Request`/URL http(s): las claves de caché son URL del propio origen (`/_c/…`, `/_m/…`). */
+/**
+ * Function: edgeCache
+ *
+ * Adapts `caches.default` to `CacheLike`. The Cache API only accepts `Request`/http(s) URLs, so cache
+ * keys are URLs on our own origin (`/_c/…`, `/_m/…`).
+ *
+ * Parameters:
+ *
+ *    cache - The Workers Cache API instance.
+ *
+ * Returns:
+ *
+ *    The minimal cache interface used by the handler.
+ */
 export function edgeCache(cache: Cache): CacheLike {
   return {
     match: (url) => cache.match(new Request(url)),
@@ -30,12 +31,14 @@ export function edgeCache(cache: Cache): CacheLike {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    // Desplegado sin el secreto: nada que firmar ni verificar; el backend sigue emitiendo GET prefirmados hasta que se cargue.
-    if (!env.MEDIA_SIGNING_KEY) return new Response(null, { status: 503, headers: { 'cache-control': 'no-store' } });
+    // Deployed without a secret (or with an unusable STORAGE_S3): nothing to sign, verify or read, so answer 503 before any network call.
+    // The backend keeps issuing presigned GETs until both secrets are loaded.
+    const storage = parseStorageConfig(env.STORAGE_S3);
+    if (!env.MEDIA_SIGNING_KEY || !storage) return new Response(null, { status: 503, headers: { 'cache-control': 'no-store' } });
     return handle(request, {
       signingKey: env.MEDIA_SIGNING_KEY,
       allowedOriginSuffix: env.ALLOWED_ORIGIN_SUFFIX,
-      bucket: r2Bucket(env.BUCKET),
+      bucket: s3Bucket(storage),
       cache: edgeCache(caches.default),
       waitUntil: (p) => ctx.waitUntil(p),
       now: () => Math.floor(Date.now() / 1000),
