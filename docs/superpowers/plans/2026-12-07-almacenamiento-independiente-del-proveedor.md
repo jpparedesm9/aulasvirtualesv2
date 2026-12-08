@@ -37,7 +37,7 @@
 **Files:**
 - Create: `media-worker/src/storage-config.ts`, `media-worker/src/s3-bucket.ts`
 - Modify: `media-worker/src/index.ts`, `media-worker/wrangler.jsonc` (quitar `r2_buckets`), `media-worker/package.json` (dependencia `aws4fetch`), `media-worker/worker-configuration.d.ts` (regenerar con `pnpm types`), `media-worker/README.md`
-- Test: `media-worker/test/storage-config.test.ts`, `media-worker/test/s3-bucket.test.ts`, `media-worker/test/s3-bucket.integration.test.ts`
+- Test: `media-worker/test/storage-config.test.ts`, `media-worker/test/s3-bucket.test.ts`, `media-worker/test/s3-bucket.integration.test.ts`, `media-worker/test/index.test.ts`
 
 **Interfaces:**
 - Consumes: `BucketLike`, `ObjectMeta` de `media-worker/src/types.ts` (sin cambios).
@@ -103,7 +103,7 @@ it('la Authorization nunca contiene la clave secreta', ...);
 
 - [ ] **Step 7: Prueba de integración contra un S3 real** (`test/s3-bucket.integration.test.ts`), con `describe.skipIf(!process.env.STORAGE_CONTRACT_ENDPOINT)`. Lee `STORAGE_CONTRACT_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`, `_PATH_STYLE` (`true`/`false`). En `beforeAll` crea el bucket con un `PUT /<bucket>` firmado (ignora `409`) y sube bajo `_contract/<uuid>/` un objeto de 20 bytes con `content-type: video/mp4` en la clave `…/a b/c+d/(é).mp4`; en `afterAll` lo borra. Afirma: `head` devuelve tamaño 20 y `video/mp4`; `getRange(key, 5, 10)` devuelve exactamente los bytes 5..14; `head` de una clave inexistente es `null`.
 
-- [ ] **Step 8: Cablear `index.ts` y `wrangler.jsonc`.** Borrar `r2Bucket`. Declarar `STORAGE_S3?: string` junto a `MEDIA_SIGNING_KEY`. `const storage = parseStorageConfig(env.STORAGE_S3)`; si `!env.MEDIA_SIGNING_KEY || !storage` → `503` con `cache-control: no-store`; si no, `bucket: s3Bucket(storage)`. Quitar `r2_buckets` del `wrangler.jsonc` y cambiar su comentario (secretos: `MEDIA_SIGNING_KEY` y `STORAGE_S3`). `pnpm types`.
+- [ ] **Step 8: Cablear `index.ts` y `wrangler.jsonc`.** Borrar `r2Bucket`. Declarar `STORAGE_S3?: string` junto a `MEDIA_SIGNING_KEY`. `const storage = parseStorageConfig(env.STORAGE_S3)`; si `!env.MEDIA_SIGNING_KEY || !storage` → `503` con `cache-control: no-store`; si no, `bucket: s3Bucket(storage)`. Quitar `r2_buckets` del `wrangler.jsonc` y cambiar su comentario (secretos: `MEDIA_SIGNING_KEY` y `STORAGE_S3`). `pnpm types`. Antes, la prueba `test/index.test.ts` (falla primero): con `globalThis.fetch` sustituido por un espía, `worker.fetch(request, env, ctx)` devuelve `503` con `cache-control: no-store` y **cero** llamadas al espía en cada caso de `it.each`: sin `STORAGE_S3`, con `'{'`, con un JSON sin `bucket`, y con `STORAGE_S3` válido pero sin `MEDIA_SIGNING_KEY`.
 
 - [ ] **Step 9: Verificar.** Run: `pnpm test && pnpm typecheck && pnpm dry-run` · Expected: todo PASS; el `dry-run` no lista ningún binding R2. Con MinIO local: `docker run -d --rm -p 9000:9000 -e MINIO_ROOT_USER=minio -e MINIO_ROOT_PASSWORD=minio12345 minio/minio:<etiqueta fija> server /data` y `STORAGE_CONTRACT_ENDPOINT=http://127.0.0.1:9000 STORAGE_CONTRACT_REGION=us-east-1 STORAGE_CONTRACT_BUCKET=contract STORAGE_CONTRACT_ACCESS_KEY=minio STORAGE_CONTRACT_SECRET_KEY=minio12345 STORAGE_CONTRACT_PATH_STYLE=true pnpm vitest run test/s3-bucket.integration.test.ts` · Expected: PASS.
 
@@ -176,7 +176,7 @@ git add media-worker && git commit -m "feat(media-worker): serve public assets o
 **Files:**
 - Create: `scorm-worker/src/storage-config.ts` (copia exacta del de T1), `scorm-worker/src/s3-bucket.ts`
 - Modify: `scorm-worker/src/index.ts`, `scorm-worker/wrangler.jsonc`, `scorm-worker/package.json`, `scorm-worker/worker-configuration.d.ts`, `scorm-worker/README.md`
-- Test: `scorm-worker/test/storage-config.test.ts` (copia del de T1), `scorm-worker/test/s3-bucket.test.ts`, `scorm-worker/test/s3-bucket.integration.test.ts`
+- Test: `scorm-worker/test/storage-config.test.ts` (copia del de T1), `scorm-worker/test/s3-bucket.test.ts`, `scorm-worker/test/s3-bucket.integration.test.ts`, `scorm-worker/test/index.test.ts`
 
 **Interfaces:**
 - Consumes: `BucketLike`, `ObjectHead`, `StoredObject`, `ByteRange` de `scorm-worker/src/types.ts` (sin cambios); el contrato de `storage-config.ts` de T1.
@@ -204,7 +204,7 @@ it('claves con espacios, +, paréntesis y Unicode se codifican por segmento', as
 
 - [ ] **Step 4: Prueba de integración** (`test/s3-bucket.integration.test.ts`), mismas variables y mismo `skipIf` que T1: sube `…/Módulo 1/intro (v2)+a.html` (30 bytes) bajo `_contract/<uuid>/`; afirma `head` (tamaño 30), `get` entero (30 bytes iguales) y `get` con `{ offset: 10, length: 5 }` (5 bytes, `size` 30).
 
-- [ ] **Step 5: Cablear.** En `index.ts`: borrar `r2Bucket`; `STORAGE_S3?: string`; sin configuración válida, pasar al manejador `signingKey: ''` (ya responde `503` `no-store`) y un `bucket` que lanza. Quitar `r2_buckets` del `wrangler.jsonc`, actualizar comentarios, `pnpm types`.
+- [ ] **Step 5: Cablear.** En `index.ts`: borrar `r2Bucket`; `STORAGE_S3?: string`; sin configuración válida, pasar al manejador `signingKey: ''` (ya responde `503` `no-store`) y un `bucket` que lanza. Antes, la prueba `test/index.test.ts` (falla primero), igual que la de T1: sin `STORAGE_S3`, con JSON roto o incompleto, o sin `SCORM_SIGNING_KEY` → `503` `no-store` y cero llamadas a `fetch`. Quitar `r2_buckets` del `wrangler.jsonc`, actualizar comentarios, `pnpm types`.
 
 - [ ] **Step 6: Verificar, README y commit.** Run: `pnpm build:player && pnpm test && pnpm typecheck && pnpm dry-run` · Expected: PASS, sin binding R2. Integración contra MinIO como en T1 · Expected: PASS.
 
@@ -267,7 +267,7 @@ git add .github/workflows/ci.yml Makefile && git commit -m "ci: test both edge w
 
 - [ ] **Step 3: Ejecutar.** Run: `cd backend && ./mvnw -B test -Dtest='MinioObjectStorageContractTest'` · Expected: PASS (todas). Si alguna falla, el fallo es de `S3ObjectStorage` o de la prueba: arreglar el que corresponda y anotarlo en el commit; no relajar la afirmación.
 
-- [ ] **Step 4: `make storage-contract`.** Falla con un mensaje claro si falta alguna variable `STORAGE_CONTRACT_*`; ejecuta `./mvnw -B test -Dtest='ExternalObjectStorageContractTest,StorageProbeExternalTest'` en `backend/` y `pnpm vitest run test/s3-bucket.integration.test.ts` en cada Worker. Línea `##` de ayuda en español.
+- [ ] **Step 4: `make storage-contract`.** Falla con un mensaje claro si falta alguna variable `STORAGE_CONTRACT_*`; ejecuta `./mvnw -B test -Dtest='External*Test'` en `backend/` (hoy solo `ExternalObjectStorageContractTest`; T6 añade `ExternalStorageProbeTest` con el mismo prefijo) y `pnpm vitest run test/s3-bucket.integration.test.ts` en cada Worker. Línea `##` de ayuda en español.
 
 - [ ] **Step 5: Commit.**
 
@@ -281,7 +281,7 @@ git add backend/pom.xml backend/src/test Makefile && git commit -m "test(storage
 - Create: `backend/src/main/java/cloud/aulasvirtuales/lms/storage/internal/StorageProbe.java`
 - Delete: `backend/src/main/java/cloud/aulasvirtuales/lms/storage/internal/StorageConnectionTester.java`
 - Modify: `settings/SettingKeys.java`, `settings/internal/SettingRegistry.java`, `storage/internal/StorageConfigProvider.java`, `storage/internal/web/StorageSettingsDtos.java`, `storage/internal/web/PlatformStorageController.java`
-- Test: `storage/internal/StorageProbeMinioTest.java`, `StorageProbeExternalTest.java`, `StorageConfigProviderTest.java`, `storage/internal/web/PlatformStorageControllerTest.java`, `settings/internal/SettingRegistryTest.java`
+- Test: `storage/internal/StorageProbeMinioTest.java`, `ExternalStorageProbeTest.java`, `StorageConfigProviderTest.java`, `storage/internal/web/PlatformStorageControllerTest.java`, `settings/internal/SettingRegistryTest.java`
 
 **Interfaces:**
 - Consumes: `MinioSupport.start()` (T5), `S3Clients.build(StorageProperties)`, `PlatformSettings.update/validate/recordAudit`.
@@ -332,7 +332,7 @@ Reglas del sondeo: objetos bajo `_platform_healthcheck/<uuid>/`, borrados en `fi
 @Test void theLiveCorsRuleIsNotRewritten() { ... }              // skipped with Assumptions if the store has no CORS API
 ```
 
-`StorageProbeExternalTest`: la misma primera prueba contra el bucket de `STORAGE_CONTRACT_*` (misma anotación que en T5), sin exigir `conditionalPut`; imprime el resultado paso a paso en el registro de la prueba.
+`ExternalStorageProbeTest`: la misma primera prueba contra el bucket de `STORAGE_CONTRACT_*` (misma anotación que en T5), sin exigir `conditionalPut`; imprime el resultado paso a paso en el registro de la prueba.
 
 - [ ] **Step 4: Ejecutar y ver que fallan; implementar `StorageProbe`; borrar `StorageConnectionTester`** y actualizar sus usos. Run: `./mvnw -B test -Dtest='StorageProbeMinioTest'` · Expected: PASS.
 
