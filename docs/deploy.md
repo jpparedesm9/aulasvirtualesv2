@@ -4906,8 +4906,10 @@ secret_access_key = otra-clave-ficticia-no-usar
 endpoint = https://s3.bhs.io.cloud.ovh.net
 region = bhs
 force_path_style = true
-acl = private
+no_check_bucket = true
 ```
+
+El remoto de destino **no lleva `acl`** y sí `no_check_bucket = true` (visto en el corte del 2026-12-08): con `acl = private`, `rclone` manda la cabecera `x-amz-acl` en cada `PutObject` y una política de OVH limitada a leer y escribir objetos responde `403 AccessDenied` a los 76 objetos; sin `no_check_bucket`, `rclone copyto` intenta `CreateBucket` antes de subir y también da `403`. El bucket ya es privado: la ACL no aporta nada. Con esa misma política `rclone lsd ovhnuevo:` (`ListBuckets`) da `403` aunque la clave sea buena: se comprueba con `rclone lsf ovhnuevo:<bucket>`.
 
 1. **Antes del paso 59.4** (con la plataforma sirviendo desde el almacén viejo), `rclone sync` **a un bucket nuevo y vacío** (`sync` borra en el destino lo que no esté en el origen: aquí no hay nada que borrar). Primero en seco y, si la lista es la esperada, de verdad:
 
