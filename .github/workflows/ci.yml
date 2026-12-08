@@ -240,7 +240,10 @@ jobs:
           STORAGE_CONTRACT_ACCESS_KEY: minio
           STORAGE_CONTRACT_SECRET_KEY: minio12345
           STORAGE_CONTRACT_PATH_STYLE: 'true'
-        run: pnpm test
+        # Without the endpoint the S3 integration suite skips itself; fail instead of passing green without it.
+        run: |
+          test -n "$STORAGE_CONTRACT_ENDPOINT" || { echo "STORAGE_CONTRACT_ENDPOINT está vacío: la prueba contra MinIO no correría." >&2; exit 1; }
+          pnpm test
 
   media:
     name: Worker de vídeo (tipos, pruebas)
@@ -305,7 +308,10 @@ jobs:
           STORAGE_CONTRACT_ACCESS_KEY: minio
           STORAGE_CONTRACT_SECRET_KEY: minio12345
           STORAGE_CONTRACT_PATH_STYLE: 'true'
-        run: pnpm test
+        # Without the endpoint the S3 integration suite skips itself; fail instead of passing green without it.
+        run: |
+          test -n "$STORAGE_CONTRACT_ENDPOINT" || { echo "STORAGE_CONTRACT_ENDPOINT está vacío: la prueba contra MinIO no correría." >&2; exit 1; }
+          pnpm test
 
   infra:
     name: Infra (actionlint, scripts de shell)

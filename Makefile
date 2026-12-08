@@ -68,7 +68,7 @@ check: test ## Todo lo que debe pasar antes de integrar: test + lint + typecheck
 	$(NODE24) && cd scorm-worker && pnpm install --frozen-lockfile && pnpm test && pnpm typecheck
 	$(NODE24) && cd media-worker && pnpm install --frozen-lockfile && pnpm test && pnpm typecheck
 
-storage-contract: ## Contrato de almacenamiento contra un bucket real: exige STORAGE_CONTRACT_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY,PATH_STYLE}; el bucket debe existir (las pruebas de los Workers lo crean si falta)
+storage-contract: ## Contrato de almacenamiento contra un bucket real: exige STORAGE_CONTRACT_{ENDPOINT,REGION,BUCKET,ACCESS_KEY,SECRET_KEY,PATH_STYLE}; el bucket debe existir: nada lo crea en un proveedor real (solo contra un MinIO local en localhost/127.0.0.1)
 	@missing=; for v in ENDPOINT REGION BUCKET ACCESS_KEY SECRET_KEY PATH_STYLE; do eval "[ -n \"\$$STORAGE_CONTRACT_$$v\" ]" || missing="$$missing STORAGE_CONTRACT_$$v"; done; \
 	[ -z "$$missing" ] || { echo "Faltan variables:$$missing" >&2; echo 'Defínelas (STORAGE_CONTRACT_CONDITIONAL_PUT=false es opcional) y vuelve a ejecutar; el bucket debe existir.' >&2; exit 1; }
 	$(NODE24) && cd media-worker && pnpm install --frozen-lockfile && pnpm vitest run test/s3-bucket.integration.test.ts

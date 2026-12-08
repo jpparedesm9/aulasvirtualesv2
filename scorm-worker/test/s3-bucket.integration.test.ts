@@ -2,10 +2,12 @@ import { AwsClient } from 'aws4fetch';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { objectUrl, type S3Config } from '../src/storage-config';
 import { s3Bucket } from '../src/s3-bucket';
+import { bucketSetup } from './contract-bucket';
 
 /**
- * Contract test against a real S3-compatible store (MinIO locally, any provider in CI).
- * Skipped unless STORAGE_CONTRACT_ENDPOINT is set; uses a throwaway prefix and cleans up after itself.
+ * Contract test against a real S3-compatible store (a local MinIO in CI, a real provider on demand
+ * with `make storage-contract`). Skipped unless STORAGE_CONTRACT_ENDPOINT is set; uses a throwaway
+ * prefix and cleans up after itself. The bucket is created only on a local MinIO (see contract-bucket.ts).
  */
 // The project has no Node typings (Workers types only); Vitest runs in Node, so declare just what is read.
 declare const process: { env: Record<string, string | undefined> };
@@ -27,9 +29,18 @@ describe.skipIf(!env.STORAGE_CONTRACT_ENDPOINT)('s3Bucket contra un S3 real', ()
   const bucket = s3Bucket(config);
 
   beforeAll(async () => {
-    const created = await client.fetch(objectUrl(config, '').replace(/\/$/, ''), { method: 'PUT' });
-    expect([200, 409]).toContain(created.status);
-    await created.body?.cancel();
+    // HEAD first: the bucket is created only on a local MinIO; a real provider's bucket must already exist
+    const bucketUrl = objectUrl(config, '').replace(/\/$/, '');
+    const head = await client.fetch(bucketUrl, { method: 'HEAD' });
+    await head.body?.cancel();
+    const setup = bucketSetup(new URL(config.endpoint).hostname, head.status);
+    if (setup === 'missing') throw new Error(`The bucket "${config.bucket}" must exist: this test never creates a bucket on a real provider`);
+    if (setup === 'error') throw new Error(`HEAD of the bucket "${config.bucket}" answered HTTP ${head.status}`);
+    if (setup === 'create') {
+      const created = await client.fetch(bucketUrl, { method: 'PUT' });
+      expect([200, 409]).toContain(created.status);
+      await created.body?.cancel();
+    }
     const put = await client.fetch(objectUrl(config, key), { method: 'PUT', body: content, headers: { 'content-type': 'text/html' } });
     expect(put.status).toBe(200);
     await put.body?.cancel();
