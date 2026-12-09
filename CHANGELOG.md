@@ -5,6 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+## v2.24.0 (2026-12-09)
+
 - backend: las reuniones de Nexora se crean con el perfil de medios `classroom` (menos video por persona, menor costo); se cambia o se quita con `CALENDAR_NEXORA_MEDIA_PROFILE`. Si Nexora rechaza el perfil, la reunión se crea sin él y queda un aviso en el registro. Solo afecta a reuniones nuevas. ADR-0152.
 - backend: lo público (logos, portadas) puede salir del propio backend en `GET|HEAD /api/public/files/<clave>`, con las reglas del Worker público; sin «URL pública» en el portal, las URL públicas apuntan ahí (`PUBLIC_FILES_BASE_URL`, por defecto `<PUBLIC_API_BASE_URL>/api/public/files`). ADR-0151, runbook `docs/deploy.md` §60.
 - backend: el SCORM por el backend (`/api/dev/scorm`) se enciende con `SCORM_BACKEND_DELIVERY` (antes, solo con los perfiles `dev` y `test`), responde solo en el host de `SCORM_CONTENT_BASE_URL` y el backend no arranca si ese host es el de la API, el dominio base o uno bajo él, o un host de plataforma (tiene que estar en otro dominio registrable).
