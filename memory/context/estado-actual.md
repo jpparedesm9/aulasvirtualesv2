@@ -2,16 +2,19 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-12-08
+actualizado: 2026-12-09
 tags: [contexto, nexora, disenador-ia, propuesta, manual-local, intellij, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc, cursos, administracion, tabla]
 ---
 
 # Estado actual
 
+> [!note] 2026-12-09: `v2.24.0` desplegada a producción (Workers opcionales, perfil `classroom` de Nexora, detalle del error de CORS)
+> Etiqueta `v2.24.0` sobre `af32ebd0` (CI nº 56 en verde), con `approve v2.24.0 120` del usuario en el host. `Release` nº 10 en verde. Comprobado desde fuera: readiness `200`, portada `200`, admin `302`; `GET /api/public/files/<clave prv/>` da `404` y `/api/dev/scorm/*` no existe (`401`, `SCORM_BACKEND_DELIVERY` apagado). Producción sigue con los Workers; las reuniones nuevas de Nexora usan el perfil `classroom`.
+
 > [!note] 2026-12-08: las reuniones de Nexora se crean con el perfil `classroom` ([[0152-reuniones-de-nexora-con-perfil-classroom]]), sin desplegar
 > A pedido del usuario («AulasVirtuales pide classroom»). `NexoraMeetingBackend` envía `mediaProfile` (de `CALENDAR_NEXORA_MEDIA_PROFILE`, `classroom` por defecto; vacío = no se envía) y, si Nexora lo rechaza con `400 VALIDATION_ERROR`, crea la reunión sin perfil y avisa en el registro. Solo reuniones nuevas. Pruebas de `calendar` en verde (546); la batería completa del backend no se corrió. **Commit local, sin `push`, sin desplegar; nada medido ni visto en una clase real.** Cada persona ve como mucho 2 cámaras a la vez: si hace falta más, `standard`.
 
-> [!note] 2026-12-08: Workers opcionales en `main` ([[0151-workers-opcionales]]), sin desplegar
+> [!note] 2026-12-08: Workers opcionales en `main` ([[0151-workers-opcionales]]), desplegados en `v2.24.0`
 > El backend sirve lo público en `GET|HEAD /api/public/files/<clave>` (reglas del Worker público) y `publicUrl` cae ahí sin «URL pública»; el SCORM por el backend se enciende con `SCORM_BACKEND_DELIVERY` y solo responde en el host de contenido; el filtro de institución deja pasar las dos rutas (antes daban `TENANT_NOT_FOUND` fuera de `localhost`). Producción sigue con los Workers. Runbook `docs/deploy.md` §60; spec `docs/superpowers/specs/2026-12-08-workers-opcionales-diseno.md`. **Pendiente:** la prueba manual con un bucket real en local (`make up`, bucket de prueba de OVH en el portal, «URL pública» vacía, logo subido → su URL empieza por `http://localhost:8080/api/public/files/`): necesita que el usuario escriba las claves en el portal; no se ha hecho.
 
 > [!note] 2026-12-08: almacén de producción cambiado a OVHcloud (fase 2 de [[0150-almacenamiento-independiente-del-proveedor]])
