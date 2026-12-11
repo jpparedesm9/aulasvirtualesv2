@@ -1,0 +1,77 @@
+{
+  "@@locale": "es",
+  "appName": "AulasVirtuales",
+  "connectTitle": "Conectar",
+  "addressLabel": "Dirección de tu institución",
+  "addressHint": "micolegio.aulasvirtuales.cloud",
+  "continueButton": "Continuar",
+  "scanQr": "Escanear código QR",
+  "needHelp": "¿Necesitas ayuda?",
+  "helpBody": "Es la dirección que usas en el navegador para entrar a tu aula virtual. Si no la sabes, pídela a tu institución.",
+  "userLabel": "Correo o usuario",
+  "passwordLabel": "Contraseña",
+  "signIn": "Ingresar",
+  "forgotPassword": "¿Olvidaste tu contraseña?",
+  "change": "Cambiar",
+  "signingIn": "Ingresando…",
+  "continueWithGoogle": "Continuar con Google",
+  "continueWithMicrosoft": "Continuar con Microsoft",
+  "institutionsTitle": "Tus instituciones",
+  "addInstitution": "Agregar institución",
+  "sessionExpired": "Sesión vencida",
+  "signedOut": "Sin sesión",
+  "removeInstitution": "Quitar institución",
+  "removeConfirm": "¿Quitar {name} de este teléfono?",
+  "@removeConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "cancel": "Cancelar",
+  "remove": "Quitar",
+  "homeTitle": "Inicio",
+  "greeting": "Hola, {name}",
+  "@greeting": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "comingSoon": "Aquí irán tus cursos, el calendario y los avisos.",
+  "switchInstitution": "Cambiar de institución",
+  "signOut": "Cerrar sesión",
+  "settingsTitle": "Configuración",
+  "language": "Idioma",
+  "appearance": "Apariencia",
+  "about": "Acerca de",
+  "system": "Sistema",
+  "light": "Claro",
+  "dark": "Oscuro",
+  "errorAddressInvalid": "Escribe la dirección de tu institución, por ejemplo micolegio.aulasvirtuales.cloud",
+  "errorInstitutionNotFound": "No encontramos esa institución. Revisa la dirección.",
+  "errorOffline": "Sin conexión. Revisa tu internet e inténtalo de nuevo.",
+  "errorServiceUnavailable": "El servicio no está disponible. Inténtalo de nuevo en unos minutos.",
+  "errorMaintenance": "La institución está en mantenimiento.",
+  "errorRateLimited": "Demasiados intentos. Espera {seconds} segundos.",
+  "@errorRateLimited": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "errorInvalidCredentials": "Usuario o contraseña incorrectos.",
+  "errorAccountLocked": "Cuenta bloqueada por varios intentos fallidos. Inténtalo más tarde.",
+  "errorAccountSuspended": "Tu cuenta está suspendida. Habla con tu institución.",
+  "errorUnknown": "Algo salió mal. Inténtalo de nuevo.",
+  "ssoNotRegistered": "No tienes una cuenta en esta institución.",
+  "ssoPending": "Tu cuenta todavía no está activa.",
+  "ssoNoSeats": "La institución no tiene cupos disponibles.",
+  "ssoLinkedElsewhere": "Esa cuenta ya está vinculada a otro usuario.",
+  "ssoDomainNotAllowed": "Tu correo no pertenece a un dominio permitido por la institución.",
+  "ssoNotEnabled": "Este ingreso no está disponible en tu institución.",
+  "ssoFailed": "No se pudo ingresar. Inténtalo de nuevo."
+}

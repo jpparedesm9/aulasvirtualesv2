@@ -7,13 +7,14 @@
 #   frontend   pnpm lint, typecheck and test in frontend/ (Node 24, pnpm 9.15.0)
 #   scorm      pnpm typecheck and test in scorm-worker/ (its S3 integration test runs against MinIO)
 #   media      pnpm typecheck and test in media-worker/ (its S3 integration test runs against MinIO)
+#   mobile     format check, flutter analyze and flutter test in mobile/ (Flutter 3.50.2)
 #   infra      actionlint over .github/workflows plus the shell scenarios of infra/
 #   ci-ok      aggregate result: fails if any job failed; a skipped job counts as passed.
 #              This is the one check to require on `main` (a path-filtered job that is skipped
 #              never reports a status of its own).
 #
-# Left out on purpose (run them before a release): end-to-end tests and the mobile suite
-# (`make e2e-mobile`, Playwright). See docs/deploy.md section 6.5.7 and CONTRIBUTING.md.
+# Left out on purpose (run them before a release): end-to-end tests and the mobile-viewport
+# suite of the web (`make e2e-mobile`, Playwright). See docs/deploy.md section 6.5.7 and CONTRIBUTING.md.
 #
 # Manual run: Actions > CI > Run workflow runs every suite regardless of the changed paths.
 #
@@ -52,6 +53,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       scorm: ${{ steps.filter.outputs.scorm }}
       media: ${{ steps.filter.outputs.media }}
+      mobile: ${{ steps.filter.outputs.mobile }}
       infra: ${{ steps.filter.outputs.infra }}
     steps:
       - name: Descargar el historial
@@ -77,7 +79,7 @@ jobs:
           # No usable base (manual run, first push, force push that dropped the old commit): run everything.
           if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
             echo "Sin base de comparación: se ejecutan todas las suites."
-            for key in backend frontend scorm media infra; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            for key in backend frontend scorm media mobile infra; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             exit 0
           fi
 
@@ -96,6 +98,7 @@ jobs:
             echo "frontend=$(touches "$self|^frontend/|^scorm-worker/player/protocol\.ts$")"
             echo "scorm=$(touches "$self|^scorm-worker/|^frontend/src/lib/scorm/protocol\.ts$|^media-worker/src/storage-config\.ts$")"
             echo "media=$(touches "$self|^media-worker/")"
+            echo "mobile=$(touches "$self|^mobile/")"
             echo "infra=$(touches "$self|^infra/|^\.github/")"
           } >> "$GITHUB_OUTPUT"
 
@@ -313,6 +316,36 @@ jobs:
           test -n "$STORAGE_CONTRACT_ENDPOINT" || { echo "STORAGE_CONTRACT_ENDPOINT está vacío: la prueba contra MinIO no correría." >&2; exit 1; }
           pnpm test
 
+  mobile:
+    name: App móvil (análisis, pruebas)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Flutter straight from its repository at a fixed release tag, without a third-party action.
+      - name: Preparar Flutter 3.50.2
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Analizar y probar
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze
+          flutter test
+
   infra:
     name: Infra (actionlint, scripts de shell)
     needs: changes
@@ -350,7 +383,7 @@ jobs:
 
   ci-ok:
     name: CI en verde
-    needs: [changes, backend, frontend, scorm, media, infra]
+    needs: [changes, backend, frontend, scorm, media, mobile, infra]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

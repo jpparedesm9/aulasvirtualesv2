@@ -1,0 +1,7 @@
+# Texts of the app: the Spanish file is the template, English the second language.
+# The generated class is committed under lib/core/l10n/gen and refreshed by `flutter pub get`.
+arb-dir: lib/core/l10n
+template-arb-file: app_es.arb
+output-dir: lib/core/l10n/gen
+nullable-getter: false
+format: true
