@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.designer.internal.web;
 
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
@@ -21,4 +22,11 @@ public final class DesignRequests {
      */
     public record SaveDesign(@NotNull String objective, int durationWeeks, @NotNull String level, @NotNull String language,
                              @NotNull String tone, @NotNull @Size(max = 5) List<@NotNull String> blocks) { }
+
+    /**
+     * Class: AddSource
+     *
+     * A pasted-text source: its title and its text.
+     */
+    public record AddSource(@NotBlank @Size(max = 120) String title, @NotBlank @Size(max = 20000) String body) { }
 }

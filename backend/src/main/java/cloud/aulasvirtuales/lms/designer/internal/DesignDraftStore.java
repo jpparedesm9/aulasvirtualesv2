@@ -2,6 +2,8 @@ package cloud.aulasvirtuales.lms.designer.internal;
 
 import cloud.aulasvirtuales.lms.designer.internal.DesignViews.Brief;
 import cloud.aulasvirtuales.lms.designer.internal.DesignViews.SourceView;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.sql.Array;
 import java.sql.ResultSet;
@@ -20,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Class: DesignDraftStore
  *
- * Persistence of the unit design drafts ({@code unit_design}) and the reads of their sources ({@code unit_design_source}). Both tables
+ * Persistence of the unit design drafts ({@code unit_design}) and of their sources ({@code unit_design_source}). Both tables
  * are RLS-scoped: every query only sees the institution in the {@link TenantContext}. It checks no permission: {@link DesignAccess}
  * does that before.
  */
@@ -39,6 +41,8 @@ public class DesignDraftStore {
 
     /** Most level suggestions returned for a course. */
     static final int MAX_LEVEL_SUGGESTIONS = 8;
+    /** Most sources a unit's draft can have (spec §5.4). */
+    static final int MAX_SOURCES = 5;
 
     private final JdbcClient jdbc;
 
@@ -127,10 +131,74 @@ public class DesignDraftStore {
     }
 
     /**
+     * Function: addSource
+     *
+     * Adds a pasted-text source to the unit's draft, all in one transaction: creates the draft row if the unit has none (with
+     * {@code rowIfNew} and {@code brief_saved_at} null, so it does not count as saved), locks that row so concurrent adds of the same
+     * unit run one after the other, and rejects the source when the unit already has {@link #MAX_SOURCES}.
+     *
+     * Parameters:
+     *
+     *    sectionId - The unit.
+     *    courseId  - The unit's course.
+     *    rowIfNew  - The six fields of the row to create when the unit has no draft: what the read would have returned.
+     *    title     - The title, already validated and trimmed.
+     *    body      - The text, already validated and trimmed.
+     *    actor     - Who adds it.
+     *
+     * Throws:
+     *
+     *    DomainException - {@code VALIDATION} (422) with {@code field = sources} when the unit already has five sources.
+     */
+    public void addSource(UUID sectionId, UUID courseId, Brief rowIfNew, String title, String body, UUID actor) {
+        UUID tenant = TenantContext.require();
+        jdbc.sql("""
+                INSERT INTO unit_design (section_id, tenant_id, course_id, objective, duration_weeks, level, language, tone, blocks, updated_by)
+                VALUES (:section, :tenant, :course, :objective, :weeks, :level, :language, :tone, CAST(:blocks AS text[]), :actor)
+                ON CONFLICT (section_id) DO NOTHING""")
+                .param("section", sectionId).param("tenant", tenant).param("course", courseId)
+                .param("objective", rowIfNew.objective()).param("weeks", rowIfNew.durationWeeks()).param("level", rowIfNew.level())
+                .param("language", rowIfNew.language()).param("tone", rowIfNew.tone())
+                .param("blocks", rowIfNew.blocks().toArray(String[]::new)).param("actor", actor).update();
+        // Serializes the adds of the same unit: the count below cannot be raced past the limit.
+        jdbc.sql("SELECT section_id FROM unit_design WHERE section_id = :section FOR UPDATE").param("section", sectionId)
+                .query(UUID.class).single();
+        int count = jdbc.sql("SELECT count(*) FROM unit_design_source WHERE section_id = :section").param("section", sectionId)
+                .query(Integer.class).single();
+        if (count >= MAX_SOURCES) throw new DomainException(ErrorCode.VALIDATION).withProperty("field", "sources");
+        jdbc.sql("""
+                INSERT INTO unit_design_source (id, tenant_id, section_id, kind, title, body, created_by)
+                VALUES (:id, :tenant, :section, 'TEXT', :title, :body, :actor)""")
+                .param("id", UUID.randomUUID()).param("tenant", tenant).param("section", sectionId).param("title", title)
+                .param("body", body).param("actor", actor).update();
+    }
+
+    /**
+     * Function: removeSource
+     *
+     * Deletes a source of the unit's draft.
+     *
+     * Parameters:
+     *
+     *    sectionId - The unit.
+     *    sourceId  - The source.
+     *
+     * Returns:
+     *
+     *    Whether the source existed and belonged to that unit.
+     */
+    public boolean removeSource(UUID sectionId, UUID sourceId) {
+        return jdbc.sql("DELETE FROM unit_design_source WHERE id = :id AND section_id = :section")
+                .param("id", sourceId).param("section", sectionId).update() == 1;
+    }
+
+    /**
      * Function: sources
      *
      * The sources of the unit's draft in the order they were added, with their word count computed in SQL (the text never leaves the
-     * database here).
+     * database here). A word is any run of non-whitespace characters ({@code \S+}): runs of spaces, newlines and tabs separate words,
+     * and an emoji or any other symbol counts as a word of its own when surrounded by whitespace. This is the only place words are
+     * counted, so every read agrees.
      *
      * Parameters:
      *

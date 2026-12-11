@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.designer.internal.DesignDraftStore.Row;
 import cloud.aulasvirtuales.lms.designer.internal.DesignViews.Brief;
 import cloud.aulasvirtuales.lms.designer.internal.DesignViews.DesignView;
+import cloud.aulasvirtuales.lms.designer.internal.web.DesignRequests.AddSource;
 import cloud.aulasvirtuales.lms.designer.internal.web.DesignRequests.SaveDesign;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -17,7 +18,7 @@ import org.springframework.stereotype.Service;
 /**
  * Class: DesignService
  *
- * Reading and saving the design draft of a unit (spec §5.3, §5.5 and §5.7). A unit without a draft reads as the defaults, with the
+ * Reading and saving the design draft of a unit and its pasted-text sources (spec §5.3, §5.4, §5.5 and §5.7). A unit without a draft reads as the defaults, with the
  * duration, level, language and tone inherited from the latest saved draft of the same course; the objective, the blocks and the
  * sources are never inherited. It has no transaction of its own: each store call runs in its own.
  */
@@ -32,6 +33,8 @@ public class DesignService {
     static final List<String> BLOCKS = List.of("RESOURCES", "ACTIVITIES", "ASSESSMENT", "PROJECT", "LIVE");
     static final int OBJECTIVE_MAX = 2000;
     static final int LEVEL_MAX = 60;
+    static final int SOURCE_TITLE_MAX = 120;
+    static final int SOURCE_BODY_MAX = 20_000;
 
     /** The table defaults of §5.3, used when the course has no saved draft to inherit from. */
     static final Brief DEFAULTS = new Brief("", 2, "", "es", "WARM", BLOCKS);
@@ -92,6 +95,61 @@ public class DesignService {
         CourseView course = access.require(sectionId, true);
         Brief brief = validated(body);
         store.upsertBrief(sectionId, course.id(), brief, AuthenticatedPrincipal.current().userId());
+        return view(sectionId, course.id());
+    }
+
+    /**
+     * Function: addSource
+     *
+     * Adds a pasted-text source to the unit's draft. Without a draft row it creates one with the values the read would have returned
+     * ({@link #initialBrief}), not marked as saved. The title and the text are trimmed and must keep at least one character.
+     *
+     * Parameters:
+     *
+     *    sectionId - The unit.
+     *    body      - The title and the text.
+     *
+     * Returns:
+     *
+     *    The draft with the new source.
+     *
+     * Throws:
+     *
+     *    DomainException - {@code VALIDATION} (422) with the offending {@code field} for a title or text out of bounds or for a sixth
+     *    source, and the errors of {@link DesignAccess#require} (with {@code write}).
+     */
+    public DesignView addSource(UUID sectionId, AddSource body) {
+        CourseView course = access.require(sectionId, true);
+        String title = body.title().strip();
+        String text = body.body().strip();
+        if (title.isEmpty() || title.length() > SOURCE_TITLE_MAX) throw invalid("title");
+        if (text.isEmpty() || text.length() > SOURCE_BODY_MAX) throw invalid("body");
+        store.addSource(sectionId, course.id(), initialBrief(course.id()), title, text, AuthenticatedPrincipal.current().userId());
+        return view(sectionId, course.id());
+    }
+
+    /**
+     * Function: removeSource
+     *
+     * Removes a source of the unit's draft.
+     *
+     * Parameters:
+     *
+     *    sectionId - The unit.
+     *    sourceId  - The source.
+     *
+     * Returns:
+     *
+     *    The draft without that source.
+     *
+     * Throws:
+     *
+     *    DomainException - {@code NOT_FOUND} (404) when the source does not belong to that unit, and the errors of
+     *    {@link DesignAccess#require} (with {@code write}).
+     */
+    public DesignView removeSource(UUID sectionId, UUID sourceId) {
+        CourseView course = access.require(sectionId, true);
+        if (!store.removeSource(sectionId, sourceId)) throw new DomainException(ErrorCode.NOT_FOUND);
         return view(sectionId, course.id());
     }
 
