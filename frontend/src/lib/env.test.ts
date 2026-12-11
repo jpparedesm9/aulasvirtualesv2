@@ -1,6 +1,6 @@
 import { __resetEnvForTests, env } from './env';
 
-const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE', 'SSO_APP_RETURN_SCHEME', 'STORAGE_ORIGINS','MEDIA_CDN_ORIGINS', 'VIDEO_SERVICE_ORIGINS', 'SCORM_CONTENT_ORIGIN', 'PAGOPLUX_ORIGINS', 'APP_MODE', 'ADMIN_URL', 'CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET'] as const;
+const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE', 'SSO_APP_RETURN_SCHEME', 'STORAGE_ORIGINS', 'MEDIA_CDN_ORIGINS', 'VIDEO_SERVICE_ORIGINS', 'SCORM_CONTENT_ORIGIN', 'PAGOPLUX_ORIGINS', 'APP_MODE', 'ADMIN_URL', 'CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET'] as const;
 
 beforeEach(() => {
   for (const k of KEYS) vi.stubEnv(k, undefined as unknown as string);
@@ -72,6 +72,15 @@ describe('env', () => {
   });
   it('rejects an invalid CLIENT_IP_HEADER', () => {
     vi.stubEnv('CLIENT_IP_HEADER', 'x-evil');
+    expect(() => env()).toThrow();
+  });
+  it('accepts a custom URL scheme for the mobile app', () => {
+    vi.stubEnv('SSO_APP_RETURN_SCHEME', 'cloud.aulas-virtuales+app2');
+    expect(env().SSO_APP_RETURN_SCHEME).toBe('cloud.aulas-virtuales+app2');
+  });
+  // With `http` or `https` every web SSO return would be taken for the app's.
+  it.each(['http', 'https', 'HTTPS', 'aulasvirtuales://', 'aulas virtuales', '1aulas'])('rejects %j as the scheme of the mobile app', (value) => {
+    vi.stubEnv('SSO_APP_RETURN_SCHEME', value);
     expect(() => env()).toThrow();
   });
   it('caches until reset', () => {
