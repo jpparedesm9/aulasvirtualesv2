@@ -1,12 +1,18 @@
 ---
 tipo: conocimiento
-actualizado: 2026-12-08
+actualizado: 2026-12-11
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## App móvil: lo que solo apareció al ejecutarla de verdad (2026-12-11) — ver [[0153-app-movil-flutter-una-app-muchas-instituciones]]
+- **iOS nombra la app en el aviso de «Ingresar» con `CFBundleName`, no con `CFBundleDisplayName`.** Flutter deja ahí el nombre del paquete (`app`) y el aviso decía «“app” quiere usar … para ingresar». Todas las pruebas estaban en verde; ahora `mobile/test/platform_config_test.dart` exige los dos.
+- **Android no resuelve `*.localhost`** (macOS sí). Para probar en el emulador hace falta un DNS temporal que conteste `127.0.0.1` y arrancarlo con `-dns-server`, más `adb reverse`. Un dominio como `nip.io` no sirve: la app exige `https` fuera de `localhost`.
+- **Un emulador recién arrancado no completa el SSO solo:** Chrome muestra antes su pantalla de bienvenida y pide aceptar condiciones.
+- **`docker compose … --profile full up --build` no levanta el frontend:** su imagen falla al compilar porque `frontend/src/lib/theme/contrast.test.ts` importa `backend/src/test/resources/theming/contrast-cases.json`, fuera del contexto. Ocurre desde el 2026-11-10; mientras tanto, backend en Docker y frontend con `pnpm dev`.
 
 ## Almacenamiento independiente del proveedor: lo que enseñó (2026-12-07) — ver [[0150-almacenamiento-independiente-del-proveedor]]
 - **`SettingsCipher` ata cada secreto al nombre de su clave de ajuste:** renombrar `storage.r2.access_key` y `storage.r2.secret_key` los deja ilegibles y el backend cae en silencio a las variables de entorno. Por eso las claves `storage.r2.*` conservan su nombre aunque ya no signifiquen «R2»; solo cambian los textos de la pantalla.

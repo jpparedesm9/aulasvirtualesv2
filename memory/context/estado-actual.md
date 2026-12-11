@@ -2,14 +2,24 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-12-09
-tags: [contexto, nexora, disenador-ia, propuesta, manual-local, intellij, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc, cursos, administracion, tabla]
+actualizado: 2026-12-11
+tags: [contexto, app-movil, flutter, nexora, disenador-ia, propuesta, manual-local, intellij, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc, cursos, administracion, tabla]
 ---
 
 # Estado actual
 
-> [!note] 2026-12-11: app móvil en Flutter, etapa 1 diseñada y aprobada ([[0153-app-movil-flutter-una-app-muchas-instituciones]]); sin código
-> Conectar institución (dirección o QR), ingreso con contraseña y Google/Microsoft, varias instituciones, inicio mínimo y configuración. Diseño: `docs/superpowers/specs/2026-12-11-app-movil-conexion-e-ingreso-diseno.md`; plan: `docs/superpowers/plans/2026-12-11-app-movil-conexion-e-ingreso.md`. **Todavía no existe `mobile/`** ni se tocó backend o frontend.
+> [!note] 2026-12-11: app móvil en Flutter, etapa 1 construida y probada en simulador y emulador ([[0153-app-movil-flutter-una-app-muchas-instituciones]]); en `main` local, sin `push` ni despliegue
+> Conectar institución (dirección o QR), ingreso con contraseña y Google/Microsoft, varias instituciones, inicio mínimo y configuración. En `mobile/`; backend (migración V67) y frontend (`/bff/app`, regreso del SSO a la app) incluidos. Cómo ejecutarla: `mobile/README.md`. Diseño: `docs/superpowers/specs/2026-12-11-app-movil-conexion-e-ingreso-diseno.md`; plan: `docs/superpowers/plans/2026-12-11-app-movil-conexion-e-ingreso.md`.
+>
+> **Verificado de verdad** contra una pila local desechable, con un usuario de ejemplo:
+> - Simulador de iOS (iPhone 17 Pro, iOS 26.5): conectar `demo`, nombre y logo, contraseña mala y buena, reabrir directo en el inicio, cerrar sesión (el token queda revocado en el servidor), «Sin sesión», quitar la institución, claro y oscuro, letra del sistema al máximo, idioma y apariencia, «¿Olvidaste tu contraseña?» y permiso de cámara negado.
+> - Google y Microsoft en iOS, **con el proveedor falso de las pruebas**: ida y vuelta completa, cancelación y error del proveedor.
+> - Emulador de Android (API 35): el mismo recorrido, con letra al 200 % y permiso de cámara negado.
+> - Corregido por el camino: el aviso de iOS al ingresar con Google nombraba la app como «app» (`fe069420`).
+>
+> **Sin verificar:** Google y Microsoft con cuentas reales; en Android la ida y vuelta del SSO por el navegador (Chrome recién instalado pide aceptar sus condiciones; solo se probó que el regreso `aulasvirtuales://sso?error=…` llega a la app); leer un QR con una cámara; teléfonos físicos; compilaciones de publicación.
+>
+> **Pendiente:** un SVG con `<pattern>` enorme todavía no se rechaza al guardar el logo; el aviso de la cámara en iOS solo está en español; con la letra al máximo en iOS la etiqueta «Correo o usuario» se corta; Android firma la versión de publicación con las claves de depuración. La imagen Docker del frontend no compila (`contrast.test.ts` importa un archivo de `backend/`; es anterior a esta función).
 
 > [!note] 2026-12-09: `v2.24.0` desplegada a producción (Workers opcionales, perfil `classroom` de Nexora, detalle del error de CORS)
 > Etiqueta `v2.24.0` sobre `af32ebd0` (CI nº 56 en verde), con `approve v2.24.0 120` del usuario en el host. `Release` nº 10 en verde. Comprobado desde fuera: readiness `200`, portada `200`, admin `302`; `GET /api/public/files/<clave prv/>` da `404` y `/api/dev/scorm/*` no existe (`401`, `SCORM_BACKEND_DELIVERY` apagado). Producción sigue con los Workers; las reuniones nuevas de Nexora usan el perfil `classroom`.

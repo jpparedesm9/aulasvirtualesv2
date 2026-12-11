@@ -29,3 +29,7 @@ Diseño completo: `docs/superpowers/specs/2026-12-11-app-movil-conexion-e-ingres
 - El despliegue de la app depende de que el frontend y el backend publiquen antes la ruta móvil y el regreso a la app.
 - Límite aceptado por el dueño (2026-12-11): si la respuesta de un refresco de token se pierde, la persona vuelve a ingresar. Queda en [[backlog]].
 - Riesgo aceptado: una dirección falsa puede imitar la API (como en Moodle); una comprobación central rompería las instalaciones propias.
+
+## Riesgos que quedan
+- **El esquema `aulasvirtuales://` no es exclusivo.** Quien inicie un ingreso con Google/Microsoft desde la app, envíe a la víctima la dirección del proveedor y además tenga en el teléfono de la víctima una app maliciosa que reclame ese esquema, recibe el pase y tiene el vínculo. Es el riesgo residual que describe la RFC 8252; lo cerrarían los App Links (Android) y Universal Links (iOS).
+- **La lista de regresos permitidos de la web comprueba el esquema y la ruta, no el host,** porque los dominios propios de las instituciones solo los conoce el backend.
