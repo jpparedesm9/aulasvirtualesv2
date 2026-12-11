@@ -121,7 +121,7 @@
     "title": "Proveedor de vídeo",
     "body": "Elige dónde se guardan los vídeos nuevos de esta institución. Por defecto de la plataforma usa el servicio de vídeo si está configurado y, si no, el almacenamiento (S3). Los vídeos ya subidos no se mueven.",
     "selectLabel": "Proveedor de los vídeos nuevos",
-    "selectHelp": "Almacenamiento (S3): se reproducen tal cual, sin codificar. Servicio de vídeo: codifica, permite reanudar la subida y puede analizar el contenido.",
+    "selectHelp": "Almacenamiento (S3): se reproducen tal cual, sin codificar. Servicio de vídeo: codifica y puede analizar el contenido.",
     "optionDefault": "Por defecto de la plataforma ({effective})",
     "optionS3": "Almacenamiento (S3)",
     "optionVIDEO_SERVICE": "Servicio de vídeo",

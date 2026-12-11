@@ -188,7 +188,7 @@ export function proxy(request: NextRequest) {
   // only). It is entered with a full navigation: the CSP is the document's, so no other page ever inherits it (spec §7).
   const inPayment = kind === 'tenant' && isPaymentPath(url.pathname);
   const paymentOrigins = inPayment ? [...DEFAULT_PAGOPLUX_ORIGINS, ...parseOrigins(process.env.PAGOPLUX_ORIGINS).filter(strictHttps)] : [];
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService, ...videoUpload], frameOrigins: origins, mediaImgOrigins: videoServiceImg,frameOnlyOrigins: [...videoService, ...scormContent], ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}), ...(paymentOrigins.length > 0 ? { paymentOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames, blobMedia });
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService, ...videoUpload], frameOrigins: origins, mediaImgOrigins: videoServiceImg, frameOnlyOrigins: [...videoService, ...scormContent], ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}), ...(paymentOrigins.length > 0 ? { paymentOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames, blobMedia });
   // Next reads the nonce from the *request's* CSP to sign its inline scripts.
   requestHeaders.set('Content-Security-Policy', csp);
 

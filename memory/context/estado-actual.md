@@ -2,11 +2,14 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-12-09
+actualizado: 2026-12-11
 tags: [contexto, nexora, disenador-ia, propuesta, manual-local, intellij, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc, cursos, administracion, tabla]
 ---
 
 # Estado actual
+
+> [!warning] 2026-12-11: Bunny Stream retirado ([[0154-retirar-bunny-stream]]), sin desplegar
+> `V68` es *breaking* e irreversible: borra los videos de Bunny y sus ítems. Se despliega a mano (`docs/deploy.md` §6.5 y `make deploy-workers`). La biblioteca en la cuenta de Bunny hay que borrarla allí. Diseño: `docs/superpowers/specs/2026-12-11-retirar-bunny-diseno.md`
 
 > [!note] 2026-12-11: app móvil en Flutter, etapa 1 diseñada y aprobada ([[0153-app-movil-flutter-una-app-muchas-instituciones]]); sin código
 > Conectar institución (dirección o QR), ingreso con contraseña y Google/Microsoft, varias instituciones, inicio mínimo y configuración. Diseño: `docs/superpowers/specs/2026-12-11-app-movil-conexion-e-ingreso-diseno.md`; plan: `docs/superpowers/plans/2026-12-11-app-movil-conexion-e-ingreso.md`. **Todavía no existe `mobile/`** ni se tocó backend o frontend.

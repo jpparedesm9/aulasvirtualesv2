@@ -990,6 +990,8 @@ Decisión: `memory/decisions/0026-modelo-material-curso.md` (ADR-0026).
 
 ## 9. Vídeo con Bunny Stream (V12)
 
+> **Retirado en V68 (2026-12-11).** Bunny Stream ya no existe en la aplicación: no sigas los pasos de esta sección ni los de Bunny en la §10. Ni `/console/settings/bunny`, ni las variables `MEDIA_CDN_ORIGINS` y `MEDIA_BUNNY_*`, ni `infra/smoke-media.sh` siguen vigentes. Se conserva como historial.
+
 Decisión: `memory/decisions/0027-video-bunny-subida-directa-reproduccion-firmada.md` (ADR-0027). Los bytes del vídeo van del navegador a Bunny
 (TUS con firma de 24 h); el backend solo crea el vídeo, firma, recibe el aviso (webhook) y firma la reproducción (token de 15 min).
 

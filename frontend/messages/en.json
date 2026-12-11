@@ -121,7 +121,7 @@
     "title": "Video provider",
     "body": "Choose where this institution's new videos are stored. Platform default uses the video service if configured and, otherwise, storage (S3). Videos already uploaded are not moved.",
     "selectLabel": "Provider for new videos",
-    "selectHelp": "Storage (S3): played as they are, without encoding. Video service: encoded, resumable uploads and optional content analysis.",
+    "selectHelp": "Storage (S3): played as they are, without encoding. Video service: encoded, with optional content analysis.",
     "optionDefault": "Platform default ({effective})",
     "optionS3": "Storage (S3)",
     "optionVIDEO_SERVICE": "Video service",
