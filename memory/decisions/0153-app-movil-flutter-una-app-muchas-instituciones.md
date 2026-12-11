@@ -32,4 +32,4 @@ Diseño completo: `docs/superpowers/specs/2026-12-11-app-movil-conexion-e-ingres
 
 ## Riesgos que quedan
 - **El esquema `aulasvirtuales://` no es exclusivo.** Quien inicie un ingreso con Google/Microsoft desde la app, envíe a la víctima la dirección del proveedor y además tenga en el teléfono de la víctima una app maliciosa que reclame ese esquema, recibe el pase y tiene el vínculo. Es el riesgo residual que describe la RFC 8252; lo cerrarían los App Links (Android) y Universal Links (iOS).
-- **La lista de regresos permitidos de la web comprueba el esquema y la ruta, no el host,** porque los dominios propios de las instituciones solo los conoce el backend.
+- **La lista de regresos permitidos de la web comprueba el esquema y la ruta, no el host,** porque los dominios propios de las instituciones solo los conoce el backend. Qué podría salir mal: si el backend respondiera con una dirección equivocada (por un error o porque alguien logra engañarlo), la web enviaría el pase al `/login` o al `/bff/sso/finish` de otro host.
