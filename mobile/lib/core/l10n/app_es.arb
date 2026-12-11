@@ -62,6 +62,16 @@
   "system": "Sistema",
   "light": "Claro",
   "dark": "Oscuro",
+  "languageSpanish": "Español",
+  "languageEnglish": "English",
+  "version": "Versión {version}",
+  "@version": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "errorAddressInvalid": "Escribe la dirección de tu institución, por ejemplo micolegio.aulasvirtuales.cloud",
   "errorInstitutionNotFound": "No encontramos esa institución. Revisa la dirección.",
   "errorOffline": "Sin conexión. Revisa tu internet e inténtalo de nuevo.",

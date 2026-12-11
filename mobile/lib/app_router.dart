@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'core/l10n/gen/app_localizations.dart';
 import 'core/router/guard.dart';
 import 'core/router/routes.dart';
 import 'core/session/accounts_controller.dart';
@@ -18,6 +17,7 @@ import 'features/home/presentation/home_screen.dart';
 import 'features/institutions/presentation/connect_screen.dart';
 import 'features/institutions/presentation/institutions_screen.dart';
 import 'features/institutions/presentation/scan_screen.dart';
+import 'features/settings/presentation/settings_screen.dart';
 
 /// Function: buildRouter
 ///
@@ -65,8 +65,7 @@ GoRouter buildRouter(Ref ref, {String? initialLocation}) {
       ),
       GoRoute(
         path: Routes.settings,
-        builder: (context, state) =>
-            _Placeholder(AppLocalizations.of(context).settingsTitle),
+        builder: (context, state) => const SettingsScreen(),
       ),
     ],
   );
@@ -89,17 +88,3 @@ final routerProvider = Provider<GoRouter>(
   (ref) =>
       buildRouter(ref, initialLocation: ref.watch(initialLocationProvider)),
 );
-
-/// Stands in until the real screen exists.
-class _Placeholder extends StatelessWidget {
-  const _Placeholder(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    // Gives a way back from a screen that was pushed.
-    appBar: AppBar(),
-    body: Center(child: Text(title)),
-  );
-}

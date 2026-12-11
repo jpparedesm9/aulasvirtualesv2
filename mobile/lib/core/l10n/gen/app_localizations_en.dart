@@ -143,6 +143,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dark => 'Dark';
 
   @override
+  String get languageSpanish => 'Español';
+
+  @override
+  String get languageEnglish => 'English';
+
+  @override
+  String version(String version) {
+    return 'Version $version';
+  }
+
+  @override
   String get errorAddressInvalid =>
       'Type your institution\'s address, for example myschool.aulasvirtuales.cloud';
 

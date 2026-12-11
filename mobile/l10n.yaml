@@ -4,4 +4,6 @@ arb-dir: lib/core/l10n
 template-arb-file: app_es.arb
 output-dir: lib/core/l10n/gen
 nullable-getter: false
+# The first supported locale is what a phone in any other language gets.
+preferred-supported-locales: [es]
 format: true
