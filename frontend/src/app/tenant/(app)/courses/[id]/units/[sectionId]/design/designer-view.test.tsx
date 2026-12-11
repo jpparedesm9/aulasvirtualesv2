@@ -35,6 +35,25 @@ describe('DesignerView', () => {
     expect(screen.getByRole('list', { name: 'Pasos del diseñador' }).querySelector('[aria-current="step"]')).toHaveTextContent('Describir');
   });
 
+  it('breadcrumbsLeaveDirectlyWithoutChanges', async () => {
+    view('describe');
+    const crumbs = screen.getByRole('navigation', { name: 'Ruta de navegación' });
+    await userEvent.click(within(crumbs).getByRole('link', { name: 'MAT' }));
+    expect(nav.push).toHaveBeenCalledWith('/courses/c1');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('breadcrumbsAskBeforeLeavingWithUnsavedChanges', async () => {
+    view('describe');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Describe el objetivo de aprendizaje' }), ' y las grafiquen');
+    const crumbs = screen.getByRole('navigation', { name: 'Ruta de navegación' });
+    await userEvent.click(within(crumbs).getByRole('link', { name: 'Unidad 2' }));
+    expect(screen.getByRole('alertdialog', { name: '¿Salir sin guardar?' })).toBeInTheDocument();
+    expect(nav.push).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Salir' }));
+    expect(nav.push).toHaveBeenCalledWith('/courses/c1/units/s2');
+  });
+
   it('showsPlanStubAndBackButtonOnPlanStep', async () => {
     view('plan');
     expect(screen.getByText('Tu descripción quedó guardada. El plan de la unidad llega en la próxima etapa.')).toBeInTheDocument();

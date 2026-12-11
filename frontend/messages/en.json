@@ -6526,6 +6526,45 @@
     "plan": {
       "saved": "Your description is saved. The unit plan arrives in the next stage.",
       "back": "Back to describe"
+    },
+    "describe": {
+      "objective": "Describe the learning objective",
+      "objectivePlaceholder": "For example: solve systems of two equations and apply them to everyday problems.",
+      "objectiveCount": "{count}/{max}",
+      "duration": "Duration",
+      "weeks": "{n, plural, one {# week} other {# weeks}}",
+      "level": "Level",
+      "levelPlaceholder": "For example: 10th grade",
+      "language": "Language",
+      "languages": {
+        "es": "Spanish",
+        "en": "English"
+      },
+      "tone": "Tone",
+      "tones": {
+        "WARM": "Warm",
+        "FORMAL": "Formal",
+        "MOTIVATING": "Motivating"
+      },
+      "blocks": "Which sections should I prepare?",
+      "saveDraft": "Save draft",
+      "proposePlan": "Propose plan",
+      "savedToast": "Draft saved",
+      "objectiveRequired": "Describe the objective so we can propose a plan.",
+      "objectiveTooShort": "Tell us a bit more: at least 20 characters.",
+      "blocksRequired": "Choose at least one section.",
+      "ai": {
+        "NOT_IN_PLAN": "Your institution's plan does not include AI.",
+        "QUOTA_EXHAUSTED": "Your institution has used up this month's AI quota.",
+        "NOT_CONFIGURED": "AI is not configured on the platform yet.",
+        "saveHint": "You can save the description."
+      },
+      "leave": {
+        "title": "Leave without saving?",
+        "body": "You have unsaved changes in the description.",
+        "confirm": "Leave",
+        "cancel": "Keep editing"
+      }
     }
   }
 }

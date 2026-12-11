@@ -6526,6 +6526,45 @@
     "plan": {
       "saved": "Tu descripción quedó guardada. El plan de la unidad llega en la próxima etapa.",
       "back": "Volver a describir"
+    },
+    "describe": {
+      "objective": "Describe el objetivo de aprendizaje",
+      "objectivePlaceholder": "Por ejemplo: que resuelvan sistemas de dos ecuaciones y los apliquen a problemas cotidianos.",
+      "objectiveCount": "{count}/{max}",
+      "duration": "Duración",
+      "weeks": "{n, plural, one {# semana} other {# semanas}}",
+      "level": "Nivel",
+      "levelPlaceholder": "Por ejemplo: 10.º EGB",
+      "language": "Idioma",
+      "languages": {
+        "es": "Español",
+        "en": "Inglés"
+      },
+      "tone": "Tono",
+      "tones": {
+        "WARM": "Cercano",
+        "FORMAL": "Formal",
+        "MOTIVATING": "Motivador"
+      },
+      "blocks": "¿Qué apartados preparo?",
+      "saveDraft": "Guardar borrador",
+      "proposePlan": "Proponer plan",
+      "savedToast": "Borrador guardado",
+      "objectiveRequired": "Describe el objetivo para que podamos proponer un plan.",
+      "objectiveTooShort": "Cuéntanos un poco más: al menos 20 caracteres.",
+      "blocksRequired": "Elige al menos un apartado.",
+      "ai": {
+        "NOT_IN_PLAN": "El plan de tu institución no incluye IA.",
+        "QUOTA_EXHAUSTED": "Tu institución agotó el cupo de IA de este mes.",
+        "NOT_CONFIGURED": "La IA todavía no está configurada en la plataforma.",
+        "saveHint": "Puedes guardar la descripción."
+      },
+      "leave": {
+        "title": "¿Salir sin guardar?",
+        "body": "Tienes cambios sin guardar en la descripción.",
+        "confirm": "Salir",
+        "cancel": "Seguir editando"
+      }
     }
   }
 }
