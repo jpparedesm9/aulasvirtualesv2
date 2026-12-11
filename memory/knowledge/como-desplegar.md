@@ -9,6 +9,12 @@ tags: [conocimiento, despliegue, flujo-de-trabajo, ci, main, agentes, runbook]
 
 Decisión: [[0143-flujo-por-defecto-directo-a-main-y-despliegue-por-etiqueta]]. Mecanismo: [[0141-despliegue-con-github-actions]]. CI y compuerta: [[0142-ci-de-pruebas-en-github-actions]]. Runbook largo: `docs/deploy.md` §6.5.6 y §6.5.7.
 
+## Servidor de producción (desde 2026-12-09)
+- **OVH `pve-bhs`, `ssh root@51.222.109.228`** (skill `proxmox-ovh`). El Hetzner `94.130.223.29` ya **no** es producción de AulasVirtuales: no despliegues ni consultes datos allí.
+- Mismos contenedores: **CT 103** backend (`pct enter 103`; clon en `/opt/aulasvirtuales`, `.env` en `/opt/aulasvirtuales-env`), **CT 117** Postgres 17 (`pct exec 117 -- su - postgres -c "psql -d aulas"`).
+- El `approve` se ejecuta en ese host. Los secretos `DEPLOY_SSH_*` de GitHub ya apuntan a OVH. El host está en UTC.
+- Con una migración `breaking` el job `backend` de `Release` aborta: se despliega a mano en el CT 103 y luego `make deploy-workers` (`docs/deploy.md` §6.5).
+
 ## Reglas cortas
 - **Por defecto se trabaja directo a `main`, sin *pull request*,** salvo que el usuario pida otra cosa. Cuando el trabajo está terminado y pasó en local lo que tocaste, **fusionas y empujas a `main` sin preguntar**.
 - **Empujar `main` NO despliega.** Solo despliega una **etiqueta `vX.Y.Z`** empujada. Nunca empujes una etiqueta si el usuario no te ordenó desplegar.

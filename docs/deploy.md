@@ -266,6 +266,8 @@ Con respuesta 200, activar la nube naranja (después de crear la app Bypass de A
 
 ### 6.5 Desplegar o actualizar el backend (`deploy.sh <etiqueta>`)
 
+> **Servidor desde 2026-12-09: OVH `pve-bhs`, `root@51.222.109.228`** (mismos CT: 103 backend, 117 base de datos). Donde este documento diga `94.130.223.29` (el Hetzner anterior), usa la IP de OVH. El host está en UTC.
+
 El backend se despliega **por etiqueta** con `infra/bin/deploy.sh vX.Y.Z`. El servidor es un «puller»: `/opt/aulasvirtuales` es un **clon de solo lectura** del
 repositorio (deploy key de GitHub sin permiso de escritura) y el `.env` vive **fuera** del clon, en `/opt/aulasvirtuales-env/.env` (modo 600, root). Un
 `git checkout -f <etiqueta>` deja `compose.prod.yml`, `Caddyfile.api`, `infra/postgres/init-prod`, `infra/bin/*` y los `smoke-*.sh` exactamente como en esa etiqueta
@@ -5113,3 +5115,30 @@ El regreso completo a la app (cuentas reales de Google y Microsoft, en un teléf
 - **V67 es aditiva:** la imagen anterior del backend arranca con ella; no hay nada que deshacer.
 - Volver atrás los Workers quita `/bff/app`: la app deja de funcionar y la web sigue igual.
 - Volver atrás solo el backend: la web y el ingreso con contraseña de la app siguen; el ingreso con Google o Microsoft desde la app deja de volver a ella.
+
+## 62. Retirada de Bunny Stream (**V68 `breaking`**, `v3.0.0`)
+
+`V68__remove_bunny.sql` borra los videos de Bunny con sus lecciones, la tabla `media_collection` y los ajustes `media.bunny.*`. Las instituciones asignadas a Bunny pasan al destino por defecto. Los archivos de la cuenta de Bunny no se tocan.
+
+### 62.1 Antes
+
+En el CT 117, contar lo que se va a borrar (solo lectura; como superusuario, que no filtra por institución):
+
+```bash
+ssh root@51.222.109.228 'pct exec 117 -- su - postgres -c "psql -d aulas -Atc \"select count(*) from media_video where provider = '\''BUNNY'\''\""'
+```
+
+### 62.2 Despliegue
+
+Por ser `breaking`, el despliegue por GitHub Actions no sirve (el job `backend` aborta en la confirmación). Etiquetar y empujar para que `Release` publique la imagen; después, en el CT 103, dentro de `tmux`:
+
+```bash
+/opt/aulasvirtuales/infra/bin/deploy.sh v3.0.0 --dry-run
+/opt/aulasvirtuales/infra/bin/deploy.sh v3.0.0
+```
+
+Responder `si` a la confirmación de V68. Luego, desde la máquina local, `make deploy-workers` (§6.6).
+
+### 62.3 Vuelta atrás
+
+No hay vuelta atrás de imagen: `rollback.sh` se niega. Solo `restore.sh` con el respaldo `pre-deploy-v3.0.0`, que descarta todo lo escrito después.
