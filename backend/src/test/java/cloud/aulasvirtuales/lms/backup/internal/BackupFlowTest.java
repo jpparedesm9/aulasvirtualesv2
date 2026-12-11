@@ -783,6 +783,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "backup_job", "backup_policy",             // the backup history itself
                 "platform_audit",                          // platform audit, out of the institution's reach
                 "tenant_quota",                            // quota set by the platform: restoring a backup must not change it
+                "designer_access",                         // switch set by the platform: restoring a backup must not change it
                 "site_home_revision",                      // publication history: not backed up
                 "forum_space", "forum_topic", "forum_post", "forum_reaction", "forum_read", "forum_report", "forum_attachment", "forum_activity", "forum_video", "forum_post_embedding", // the community is left out of the backup in this phase
                 "badge_award", "activity_mark",            // gamification: derives from the community, which is not backed up either
