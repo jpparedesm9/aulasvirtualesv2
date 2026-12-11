@@ -273,8 +273,42 @@ void main() {
     test('may not exceed the budget with several', () async {
       expect(await load(_svg([_png(4096, 2049), _png(4096, 2050)])), isNull);
     });
+
+    // The drawing library renders the tile of a pattern at its declared size:
+    // these few bytes ask for 256 MB.
+    test('may not use a pattern', () async {
+      expect(await load(_patterned()), isNull);
+      expect(copies(), isEmpty);
+    });
+
+    test('may mention patterns without using any', () async {
+      const svg =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+          '<!-- no pattern here --><rect width="1" height="1"/></svg>';
+      expect(await load(svg), isNotNull);
+    });
+
+    test('already on disk is not handed out if it uses a pattern', () async {
+      server.serve(
+        _url,
+        '<svg/>'.codeUnits,
+        headers: {'content-type': 'image/svg+xml'},
+      );
+      await store().load(_url);
+      // As a version without the check would have left it.
+      copies().single.writeAsStringSync(_patterned());
+      expect(await store().load(_url), isNull);
+      expect(server.requests, hasLength(1));
+    });
   });
 }
+
+/// A small SVG filling a square with a pattern of 8192×8192.
+String _patterned() =>
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+    '<defs><pattern id="p" width="8192" height="8192" '
+    'patternUnits="userSpaceOnUse"><rect width="1" height="1"/></pattern></defs>'
+    '<rect width="10" height="10" fill="url(#p)"/></svg>';
 
 /// An SVG drawing the given PNG files.
 String _svg(List<List<int>> pictures, {String scheme = 'data'}) => [
