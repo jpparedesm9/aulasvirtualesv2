@@ -1,6 +1,6 @@
 # App móvil (Flutter), etapa 1: conectar institución e ingresar
 
-Fecha: 2026-12-11 · Estado: propuesta, pendiente de aprobación · Relacionado: [[0014-resolucion-host-dominios]], [[0015-auth-jwt-stateless]], [[0018-frontend-bff-cloudflare]], [[0114-inicio-de-sesion-con-google-y-microsoft-abierto-por-defecto]], [[moodle-profundo-app-movil-arquitectura-login]]
+Fecha: 2026-12-11 · Estado: aprobada por el dueño (2026-12-11) · Relacionado: [[0153-app-movil-flutter-una-app-muchas-instituciones]], [[0014-resolucion-host-dominios]], [[0015-auth-jwt-stateless]], [[0018-frontend-bff-cloudflare]], [[0114-inicio-de-sesion-con-google-y-microsoft-abierto-por-defecto]], [[moodle-profundo-app-movil-arquitectura-login]]
 
 ## 1. Intención
 
@@ -152,7 +152,7 @@ Cada funcionalidad tiene `data/` (llamadas y DTO), `domain/` (modelos y reglas, 
 - *Tokens*: el de refresco en el almacén seguro (Keychain en iOS, Keystore en Android), bajo el `id` de la cuenta. El de acceso solo en memoria.
 - *Cuenta activa*: un proveedor de Riverpod. El cliente HTTP, y todo lo que dependa de él, se deriva de la cuenta activa; cambiar de institución lo invalida y lo recrea. Ninguna funcionalidad recibe un host ni un token a mano.
 - *Refresco*: ante un `401 UNAUTHORIZED` o un token de acceso ausente, **un solo refresco a la vez** por cuenta; las demás peticiones esperan su resultado y se repiten una vez con el token nuevo. El par nuevo se guarda antes de usarse (el refresco rota). Si el refresco responde `TOKEN_INVALID`, la cuenta pasa a «Sesión vencida» y se lleva a la persona al ingreso de esa institución, sin borrar la institución. Un fallo de red durante el refresco no cambia el estado de la cuenta: se reintenta en la siguiente petición.
-- *Límite conocido (pendiente de confirmar por el dueño):* si el servidor rota el token y la respuesta se pierde (sin cobertura, app cerrada a mitad), el teléfono se queda con un token ya rotado y la persona tiene que volver a ingresar. Esta etapa lo acepta y lo deja en el [[backlog]]; la alternativa (que el backend vuelva a entregar el mismo par dentro de la gracia) cambia las reglas de detección de robo de `TokenService` y merece su propio diseño.
+- *Límite conocido (aceptado por el dueño el 2026-12-11):* si el servidor rota el token y la respuesta se pierde (sin cobertura, app cerrada a mitad), el teléfono se queda con un token ya rotado y la persona tiene que volver a ingresar. Esta etapa lo acepta y lo deja en el [[backlog]]; la alternativa (que el backend vuelva a entregar el mismo par dentro de la gracia) cambia las reglas de detección de robo de `TokenService` y merece su propio diseño.
 
 **Rutas.** go_router con una guarda única que decide según el estado de la sesión (apartado 5, «Al abrir la app»). Las pantallas no navegan según tokens.
 

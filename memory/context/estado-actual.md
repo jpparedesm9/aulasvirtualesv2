@@ -8,6 +8,9 @@ tags: [contexto, nexora, disenador-ia, propuesta, manual-local, intellij, estado
 
 # Estado actual
 
+> [!note] 2026-12-11: app móvil en Flutter, etapa 1 diseñada y aprobada ([[0153-app-movil-flutter-una-app-muchas-instituciones]]); sin código
+> Conectar institución (dirección o QR), ingreso con contraseña y Google/Microsoft, varias instituciones, inicio mínimo y configuración. Diseño: `docs/superpowers/specs/2026-12-11-app-movil-conexion-e-ingreso-diseno.md`; plan: `docs/superpowers/plans/2026-12-11-app-movil-conexion-e-ingreso.md`. **Todavía no existe `mobile/`** ni se tocó backend o frontend.
+
 > [!note] 2026-12-09: `v2.24.0` desplegada a producción (Workers opcionales, perfil `classroom` de Nexora, detalle del error de CORS)
 > Etiqueta `v2.24.0` sobre `af32ebd0` (CI nº 56 en verde), con `approve v2.24.0 120` del usuario en el host. `Release` nº 10 en verde. Comprobado desde fuera: readiness `200`, portada `200`, admin `302`; `GET /api/public/files/<clave prv/>` da `404` y `/api/dev/scorm/*` no existe (`401`, `SCORM_BACKEND_DELIVERY` apagado). Producción sigue con los Workers; las reuniones nuevas de Nexora usan el perfil `classroom`.
 

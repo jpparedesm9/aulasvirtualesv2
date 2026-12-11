@@ -8,6 +8,10 @@ tags: [tarea, backlog, pagoplux, cobros, frente-e, calificador, cuestionarios, s
 
 Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `estado`, `fecha`, `tags`. Ver la vista en [[dashboard.base|Dashboard]].
 
+## App móvil (2026-12-11) — ver [[0153-app-movil-flutter-una-app-muchas-instituciones]]
+- [ ] **Sesión perdida si no llega la respuesta de un refresco:** el backend rota el token y nunca vuelve a entregar el par; la persona tiene que ingresar de nuevo. Arreglarlo (re-entregar el par dentro de la gracia) cambia la detección de robo de `TokenService` y necesita diseño propio. Aceptado para la etapa 1.
+- [ ] **Siguientes etapas:** cursos, aula, calendario, avisos, *push*, modo sin conexión; publicar en App Store y Google Play.
+
 ## Tras la tabla de cursos (2026-11-23) — ver [[0145-gestion-de-cursos-en-tabla]]
 - [x] **Navegador contra una pila real de `/admin/courses`** (hecho el 2026-11-23, ver [[estado-actual]]; quedan sin probar con datos reales los filtros «Visibles», categoría y período) (tabla, búsqueda, cada filtro de estado, editar, eliminar, curso `readOnly`, móvil, y `/courses` en tarjetas): pendiente de la comprobación del controlador; ver [[estado-actual]].
 - [ ] **Accesibilidad:** al cancelar el diálogo de borrado el foco cae en `<body>` (WCAG 2.4.3); devolverlo al botón que lo abrió. Primer seguimiento de accesibilidad de la tabla.
