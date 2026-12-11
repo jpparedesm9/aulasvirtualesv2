@@ -7,7 +7,7 @@ vi.mock('server-only', () => ({}));
 
 const mocks = vi.hoisted(() => ({
   requireSession: vi.fn(),
-  state: { canUpdate: false, viewAsEditor: null as boolean | null, roles: ['student'] as string[], paths: [] as string[], material: null as CourseMaterialDto | null },
+  state: { designer: { enabled: false } as { enabled: boolean } | 'fail', canUpdate: false, viewAsEditor: null as boolean | null, roles: ['student'] as string[], paths: [] as string[], material: null as CourseMaterialDto | null },
 }));
 vi.mock('next/navigation', () => ({
   notFound: () => { throw new Error('NEXT_NOT_FOUND'); },
@@ -26,6 +26,10 @@ vi.mock('@/lib/auth/server', () => ({
     mocks.state.paths.push(path);
     // Sin periodo cerrado ver como editor coincide con editar; `viewAsEditor` lo separa (curso de solo lectura).
     if (path.endsWith('/access')) return { canUpdate: mocks.state.canUpdate, canViewAsEditor: mocks.state.viewAsEditor ?? mocks.state.canUpdate };
+    if (path === '/api/tenant/designer/availability') {
+      if (mocks.state.designer === 'fail') throw new Error('availability down');
+      return mocks.state.designer;
+    }
     if (path === '/api/tenant/me/courses') return [{ course: { id: 'c1' }, roles: mocks.state.roles }];
     if (path.includes('/material')) return mocks.state.material;
     return [];
@@ -45,7 +49,7 @@ const props = async (sectionId?: string, sp?: Record<string, string>) => ((await
 
 describe('/courses/[id]/units/[sectionId]', () => {
   beforeEach(() => {
-    Object.assign(mocks.state, { canUpdate: false, viewAsEditor: null, roles: ['student'], paths: [], material: units });
+    Object.assign(mocks.state, { designer: { enabled: false }, canUpdate: false, viewAsEditor: null, roles: ['student'], paths: [], material: units });
     mocks.requireSession.mockReset();
     // Como el helper real: `load` corre con el token y su resultado llega en `data`.
     mocks.requireSession.mockImplementation(async (_path: string, load: (t: string) => Promise<unknown>) => ({ me: { id: 'u1' }, access: 'tok', data: await load('tok') }));
@@ -56,6 +60,19 @@ describe('/courses/[id]/units/[sectionId]', () => {
     expect(mocks.requireSession).toHaveBeenCalledTimes(1);
     expect(mocks.requireSession.mock.calls[0]?.[0]).toBe('/courses/c1/units/s2');
     expect(result).toMatchObject({ courseId: 'c1', sectionId: 's2', view: 'student', canEdit: false, timezone: 'America/Guayaquil', initialMaterial: units, course: { shortName: 'MAT' } });
+  });
+
+  it('passesDesignerEnabledFromTheAvailabilityEndpoint', async () => {
+    mocks.state.designer = { enabled: true };
+    expect(await props()).toMatchObject({ designerEnabled: true });
+    expect(mocks.state.paths).toContain('/api/tenant/designer/availability');
+    mocks.state.designer = { enabled: false };
+    expect(await props()).toMatchObject({ designerEnabled: false });
+  });
+
+  it('fallsBackToDisabledWhenAvailabilityFails', async () => {
+    mocks.state.designer = 'fail';
+    expect(await props()).toMatchObject({ designerEnabled: false, courseId: 'c1' });
   });
 
   it('keeps ?preview=1 in the return path after signing in', async () => {

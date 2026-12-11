@@ -7,37 +7,44 @@ import { firstParam } from '@/lib/material/classroom';
 import { courseHref } from '../../course-breadcrumbs';
 import { UnitView } from './unit-view';
 
+/** Answer of `GET /api/tenant/designer/availability`: whether the class designer is on for this institution. */
+type DesignerAvailability = { enabled: boolean };
+
 type Query = Record<string, string | string[] | undefined>;
 
 /**
- * Página de una unidad: sus cinco apartados con la lista de unidades al lado. Quien edita ve la vista de editor salvo con `?preview=1`
- * («Ver como estudiante»). Una unidad que no existe, o el marcador bloqueado para quien la ve como estudiante, es 404.
+ * Function: UnitPage
+ *
+ * Unit page: its five blocks with the units list beside them. Whoever edits sees the editor view unless `?preview=1` is set
+ * («Ver como estudiante»). A unit that does not exist, or the locked marker for whoever views it as a student, is a 404.
  */
 export default async function UnitPage({ params, searchParams }: { params: Promise<{ id: string; sectionId: string }>; searchParams: Promise<Query> }) {
   const { id, sectionId } = await params;
   const sp = await searchParams;
   const preview = firstParam(sp.preview) === '1';
   const enc = encodeURIComponent(id);
-  // Ficha, permisos y mis cursos salen a la vez que /me; sin ficha (no existe o sin permiso) loadWithPrimary responde 404.
-  // `?preview=1` se conserva para que la vista previa sobreviva al inicio de sesión.
-  const { access, data: [course, caps, mine] } = await requireSession(`/courses/${id}/units/${sectionId}${preview ? '?preview=1' : ''}`, (token) => loadWithPrimary(
+  // The course record, permissions and my courses load together with /me; without a record (missing or no permission) loadWithPrimary answers 404.
+  // `?preview=1` is kept so the preview survives signing in.
+  const { access, data: [course, caps, mine, designer] } = await requireSession(`/courses/${id}/units/${sectionId}${preview ? '?preview=1' : ''}`, (token) => loadWithPrimary(
     serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, token),
     [
       serverApi<CourseAccess>(`/api/tenant/courses/${enc}/access`, token),
       serverApi<MyCourse[]>('/api/tenant/me/courses', token),
+      // A failing availability read must not take the unit page down: the entry just stays hidden.
+      serverApi<DesignerAvailability>('/api/tenant/designer/availability', token).catch((): DesignerAvailability => ({ enabled: false })),
     ],
   ));
   const roles = mine.find((m) => m.course.id === id)?.roles ?? [];
-  // Mismo criterio que el aula: quien no ve contenido vuelve a la ficha.
-  // Ver como editor es una lectura (`canViewAsEditor` no baja con el periodo cerrado); editar (`canUpdate`), no.
+  // Same rule as the classroom: whoever cannot see content goes back to the course page.
+  // Viewing as an editor is a read (`canViewAsEditor` does not drop when the period closes); editing (`canUpdate`) does.
   if (!caps.canViewAsEditor && roles.length === 0) redirect(courseHref(id));
   const view = caps.canViewAsEditor && !preview ? 'editor' : 'student';
-  // El material depende de la vista (y esta de los permisos): segunda lectura, que siembra la caché del cliente.
+  // The material depends on the view (which depends on permissions): a second read, which seeds the client cache.
   const material = await serverApi<CourseMaterialDto>(`/api/tenant/courses/${enc}/material${view === 'student' ? '?view=student' : ''}`, access);
   const section = material.sections.find((s) => s.id === sectionId);
   if (!section || (view === 'student' && isLockedSection(section))) notFound();
   const timezone = await getTimeZone();
   return (
-    <UnitView courseId={id} course={course} sectionId={sectionId} view={view} canEdit={caps.canUpdate} viewAsEditor={caps.canViewAsEditor} timezone={timezone} initialMaterial={material} />
+    <UnitView courseId={id} course={course} sectionId={sectionId} view={view} canEdit={caps.canUpdate} viewAsEditor={caps.canViewAsEditor} designerEnabled={designer.enabled} timezone={timezone} initialMaterial={material} />
   );
 }

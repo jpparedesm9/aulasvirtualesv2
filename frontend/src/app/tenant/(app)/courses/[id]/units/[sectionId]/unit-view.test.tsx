@@ -173,6 +173,55 @@ describe('UnitView', () => {
     expect(screen.getByRole('link', { name: 'Editar unidad' })).toHaveAttribute('href', '/courses/c1?tab=content&edit=1&unit=s2');
   });
 
+  describe('«Diseñar con IA» entry', () => {
+    it('showsDesignWithAiLinkToTheDesignPageWhenEditorAndEnabled', () => {
+      mockApi();
+      view({ view: 'editor', canEdit: true, designerEnabled: true });
+      expect(screen.getByRole('link', { name: 'Diseñar con IA' })).toHaveAttribute('href', '/courses/c1/units/s2/design');
+    });
+
+    it('encodes both ids in the design link', () => {
+      mockApi();
+      view({ courseId: 'c 1', sectionId: 's/2', view: 'editor', canEdit: true, designerEnabled: true, initialMaterial: material([section('s/2', 'Funciones lineales', 0, [])]) });
+      expect(screen.getByRole('link', { name: 'Diseñar con IA' })).toHaveAttribute('href', '/courses/c%201/units/s%2F2/design');
+    });
+
+    it('hidesItWhenDisabled', () => {
+      mockApi();
+      const { unmount } = view({ view: 'editor', canEdit: true });
+      expect(screen.queryByRole('link', { name: 'Diseñar con IA' })).toBeNull();
+      unmount();
+      view({ view: 'editor', canEdit: true, designerEnabled: false });
+      expect(screen.queryByRole('link', { name: 'Diseñar con IA' })).toBeNull();
+    });
+
+    it('hidesItForStudentsEvenIfEnabled', () => {
+      mockApi();
+      view({ canEdit: false, designerEnabled: true });
+      expect(screen.queryByRole('link', { name: 'Diseñar con IA' })).toBeNull();
+    });
+
+    it('staysNextToEditUnit', () => {
+      mockApi();
+      view({ view: 'editor', canEdit: true, designerEnabled: true });
+      const ai = screen.getByRole('link', { name: 'Diseñar con IA' });
+      const edit = screen.getByRole('link', { name: 'Editar unidad' });
+      // Same container, AI button first (to the left), same size.
+      expect(ai.parentElement).toBe(edit.parentElement);
+      expect(ai.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(ai).toHaveAttribute('data-variant', 'ai');
+      expect(ai.className).toContain('h-control');
+      expect(edit.className).toContain('h-control');
+    });
+
+    it('also shows in the student preview, like «Editar unidad»', () => {
+      mockApi();
+      view({ canEdit: true, designerEnabled: true });
+      expect(screen.getByRole('link', { name: 'Editar unidad' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Diseñar con IA' })).toBeInTheDocument();
+    });
+  });
+
   it('en un curso de solo lectura quien edita ve la vista de editor sin «Editar unidad» ni «Nueva clase», y abre el aula en vista previa', async () => {
     mockApi(page({ events: [] }));
     view({ view: 'editor', canEdit: false, viewAsEditor: true });

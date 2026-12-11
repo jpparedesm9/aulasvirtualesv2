@@ -1,5 +1,5 @@
 'use client';
-import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Sparkles } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
@@ -21,36 +21,38 @@ import { UnitsRail } from './units-rail';
 export interface UnitViewProps {
   courseId: string;
   course: CourseDto;
-  /** La unidad con la que se abrió la página; al cambiar de unidad desde la lista manda la ruta del navegador (`usePathname`). */
+  /** The unit the page was opened with; once the unit changes from the list, the browser route (`usePathname`) takes over. */
   sectionId: string;
-  /** `editor`: el material de quien edita; `student`: el del estudiante (también la vista previa de quien edita). */
+  /** `editor`: the editor's material; `student`: the student's (also the editor's preview). */
   view: MaterialView;
-  /** Puede editar el curso (aunque esté en la vista previa). */
+  /** Can edit the course (even while in the preview). */
   canEdit: boolean;
-  /** Ve el curso como editor (vista previa del aula); con el periodo cerrado, sin poder editarlo. Por defecto, `canEdit`. */
+  /** Sees the course as an editor (classroom preview); with the period closed, without being able to edit it. Defaults to `canEdit`. */
   viewAsEditor?: boolean;
+  /** The class designer is on for this institution; together with `canEdit` it shows the «Diseñar con IA» entry. Defaults to `false`. */
+  designerEnabled?: boolean;
   timezone: string;
-  /** Material leído en el servidor: siembra la caché con la misma clave que `useCourseMaterial`. */
+  /** Material read on the server: seeds the cache under the same key as `useCourseMaterial`. */
   initialMaterial: CourseMaterialDto;
-  /** Solo pruebas: «ahora» fijo (sin reloj). */
+  /** Tests only: a fixed «now» (no clock). */
   now?: number;
 }
 
-/** Los cuatro apartados de ítems, en el orden de la rejilla; «Clases síncronas» cierra la segunda fila con su propia tarjeta. */
+/** The four item blocks, in grid order; «Clases síncronas» closes the second row with its own card. */
 const ITEM_BLOCKS = ['RESOURCES', 'ACTIVITIES', 'ASSESSMENT', 'PROJECT'] as const;
 
-/** La unidad de una ruta `/courses/{curso}/units/{unidad}`; cualquier otra ruta no es una unidad de este curso. */
+/** The unit of a `/courses/{course}/units/{unit}` route; any other route is not a unit of this course. */
 function unitIdFromPath(pathname: string | null, courseId: string): string | null {
   const prefix = `/courses/${encodeURIComponent(courseId)}/units/`;
   if (!pathname?.startsWith(prefix)) return null;
   try { return decodeURIComponent(pathname.slice(prefix.length).split('/')[0] ?? '') || null; } catch { return null; }
 }
 
-/** Lo más cercano de la unidad: la próxima clase (o la que está en curso) o la próxima entrega de uno de sus ítems. */
+/** The nearest thing in the unit: the next class (or the one in progress) or the next deadline of one of its items. */
 function nextUp(section: MaterialSectionDto, page: CalendarPage | undefined, now: number): { kind: 'class' | 'due'; at: string } | null {
   const ids = new Set(section.items.map((i) => i.id));
   const candidates = [
-    // Una clase cuenta hasta que termina (la que está en curso sigue siendo «la próxima»); una entrega, hasta su fecha.
+    // A class counts until it ends (the one in progress is still «the next»); a deadline, until its date.
     ...(page?.events ?? []).filter((e) => e.section?.id === section.id && Date.parse(e.endsAt) >= now).map((e) => ({ kind: 'class' as const, at: e.startsAt })),
     ...(page?.deadlines ?? []).filter((d) => ids.has(d.itemId) && Date.parse(d.at) >= now).map((d) => ({ kind: 'due' as const, at: d.at })),
   ];
@@ -58,17 +60,20 @@ function nextUp(section: MaterialSectionDto, page: CalendarPage | undefined, now
 }
 
 /**
- * Página de una unidad: la lista de unidades a la izquierda y, a la derecha, la cabecera (curso · Unidad n, título, resumen, avance y lo
- * próximo) y las cinco tarjetas: Recursos · Actividades · Evaluación en la primera fila; Proyecto (dos columnas) y Clases síncronas en la segunda.
+ * Function: UnitView
+ *
+ * Unit page: the units list on the left and, on the right, the header (course · Unit n, title, summary, progress and what is next) and the
+ * five cards: Resources · Activities · Assessment on the first row; Project (two columns) and Live classes on the second.
  */
-export function UnitView({ courseId, course, sectionId: openedId, view, canEdit, viewAsEditor = canEdit, timezone, initialMaterial, now: fixedNow }: UnitViewProps) {
+export function UnitView({ courseId, course, sectionId: openedId, view, canEdit, viewAsEditor = canEdit, designerEnabled = false, timezone, initialMaterial, now: fixedNow }: UnitViewProps) {
   const t = useTranslations('units');
   const tn = useTranslations('nav');
   const tc = useTranslations('common');
+  const td = useTranslations('designer');
   const locale = useLocale();
   const material = useCourseMaterial(courseId, view, true, initialMaterial).data ?? initialMaterial;
   const progress = useCourseProgress(courseId).data;
-  // El reloj avanza cada minuto, como la pestaña Calendario: «Unirse» aparece al abrirse su ventana y una clase terminada deja de ser la próxima.
+  // The clock ticks every minute, like the Calendar tab: «Unirse» appears when its window opens and a finished class stops being the next one.
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
     if (fixedNow !== undefined) return;
@@ -76,19 +81,19 @@ export function UnitView({ courseId, course, sectionId: openedId, view, canEdit,
     return () => window.clearInterval(id);
   }, [fixedNow]);
   const now = fixedNow ?? tick;
-  // El rango es el de la agenda del calendario al abrir la página (misma clave de caché; no cambia con cada minuto).
+  // The range is the calendar agenda's at page open (same cache key; it does not change every minute).
   const [opened] = useState(() => fixedNow ?? Date.now());
   const today = isoToZonedLocal(new Date(opened).toISOString(), timezone).slice(0, 10);
   const { data: page } = useCalendarRange(startOfDay(today, timezone), startOfDay(addDays(today, AHEAD_DAYS), timezone), courseId);
   const editor = view === 'editor';
-  // La unidad abierta sale de la ruta: la lista cambia de unidad con `history.pushState` (Next lo refleja en `usePathname`, y el botón Atrás
-  // también), sin una vuelta al servidor por cada clic. Una ruta que no es una unidad que este usuario pueda abrir vuelve a la de la carga.
+  // The open unit comes from the route: the list switches units with `history.pushState` (Next reflects it in `usePathname`, and so does the Back
+  // button), without a server round trip per click. A route that is not a unit this user can open falls back to the one loaded with the page.
   const pathname = usePathname();
   const fromPath = unitIdFromPath(pathname, courseId);
   const sectionId = fromPath && material.sections.some((s) => s.id === fromPath && (editor || !isLockedSection(s))) ? fromPath : openedId;
-  // Si una recarga ya no trae la unidad (la borraron), se sigue mostrando la leída en el servidor.
+  // If a refetch no longer brings the unit (it was deleted), the one read on the server keeps showing.
   const section = material.sections.find((s) => s.id === sectionId) ?? initialMaterial.sections.find((s) => s.id === openedId)!;
-  // Quien edita abre el aula en vista previa también desde «Ver como estudiante».
+  // Whoever edits opens the classroom in preview also from «Ver como estudiante».
   const preview = viewAsEditor;
   const tracked = !editor && progress?.tracked ? progress : undefined;
 
@@ -111,7 +116,7 @@ export function UnitView({ courseId, course, sectionId: openedId, view, canEdit,
     window.history.pushState(null, '', unitHref(courseId, id, { preview: previewLinks }));
     window.scrollTo({ top: 0 });
   };
-  // Al cambiar de unidad el foco pasa al título (la página no se recarga: sin esto un lector de pantalla no se entera).
+  // When the unit changes, focus moves to the title (the page does not reload: without this a screen reader would not notice).
   const title = useRef<HTMLHeadingElement>(null);
   const shown = useRef(sectionId);
   useEffect(() => {
@@ -150,9 +155,16 @@ export function UnitView({ courseId, course, sectionId: openedId, view, canEdit,
               ) : null}
             </div>
             {canEdit ? (
-              <Link variant="button" buttonVariant="secondary" href={`/courses/${enc(courseId)}?tab=content&edit=1&unit=${enc(sectionId)}`}>
-                <Pencil className="size-icon" aria-hidden strokeWidth={1.75} />{t('editUnit')}
-              </Link>
+              <div className="flex flex-wrap items-center gap-3">
+                {designerEnabled ? (
+                  <Link variant="button" buttonVariant="ai" href={`/courses/${enc(courseId)}/units/${enc(sectionId)}/design`}>
+                    <Sparkles className="size-icon" aria-hidden strokeWidth={1.75} />{td('entry')}
+                  </Link>
+                ) : null}
+                <Link variant="button" buttonVariant="secondary" href={`/courses/${enc(courseId)}?tab=content&edit=1&unit=${enc(sectionId)}`}>
+                  <Pencil className="size-icon" aria-hidden strokeWidth={1.75} />{t('editUnit')}
+                </Link>
+              </div>
             ) : null}
           </header>
           <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">

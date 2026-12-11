@@ -39,7 +39,7 @@ export const ZONES = {
   course: {
     dir: 'app/tenant/(app)/courses/[id]',
     namespaces: [
-      'assignment', 'billing', 'calendar', 'certificates', 'community', 'enrol', 'gamification', 'gradebook', 'groups', 'material', 'quiz',
+      'assignment', 'billing', 'calendar', 'certificates', 'community', 'designer', 'enrol', 'gamification', 'gradebook', 'groups', 'material', 'quiz',
       'scorm', 'units', 'videoComments', 'videoKnowledge',
     ],
   },

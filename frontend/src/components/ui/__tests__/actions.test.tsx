@@ -10,6 +10,13 @@ describe('Button', () => {
     expect(b).toHaveAttribute('data-variant', 'danger');
     expect(b).toHaveAttribute('data-size', 'sm');
   });
+  it('aiVariantRendersWithItsDataAttribute', () => {
+    render(<Button variant="ai">Diseñar con IA</Button>);
+    const b = screen.getByRole('button', { name: 'Diseñar con IA' });
+    expect(b).toHaveAttribute('data-variant', 'ai');
+    // Iris gradient with fixed white text, independent of the tenant theme tokens.
+    expect(b).toHaveClass('bg-gradient-to-br', 'from-iris-600', 'to-iris-700', 'text-white');
+  });
   it('loading disables the button, keeps the label and shows a spinner', () => {
     render(<Button loading>Guardar</Button>);
     const b = screen.getByRole('button', { name: /Guardar/ });
@@ -25,7 +32,7 @@ describe('Button', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
   it('has no a11y violations', async () => {
-    const { container } = render(<div><Button>Primario</Button><Button variant="secondary">Secundario</Button><Button variant="ghost">Fantasma</Button><Button variant="strong">Fuerte</Button><Button variant="danger">Peligro</Button><Button disabled>Deshabilitado</Button></div>);
+    const { container } = render(<div><Button>Primario</Button><Button variant="secondary">Secundario</Button><Button variant="ghost">Fantasma</Button><Button variant="strong">Fuerte</Button><Button variant="danger">Peligro</Button><Button variant="ai">IA</Button><Button disabled>Deshabilitado</Button></div>);
     await expectNoA11yViolations(container);
   });
 });

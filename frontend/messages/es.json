@@ -6509,5 +6509,8 @@
     "moreActions": "Más opciones de {name}",
     "editTitle": "Editar curso",
     "categoryLocked": "Necesitas el permiso para crear cursos para cambiar la categoría."
+  },
+  "designer": {
+    "entry": "Diseñar con IA"
   }
 }
