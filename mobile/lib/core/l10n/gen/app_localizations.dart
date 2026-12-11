@@ -131,6 +131,24 @@ abstract class AppLocalizations {
   /// **'Escanear código QR'**
   String get scanQr;
 
+  /// No description provided for @cameraDenied.
+  ///
+  /// In es, this message translates to:
+  /// **'No tienes activado el permiso de la cámara. Actívalo en los ajustes de tu teléfono o escribe la dirección.'**
+  String get cameraDenied;
+
+  /// No description provided for @cameraUnavailable.
+  ///
+  /// In es, this message translates to:
+  /// **'No pudimos abrir la cámara. Escribe la dirección.'**
+  String get cameraUnavailable;
+
+  /// No description provided for @back.
+  ///
+  /// In es, this message translates to:
+  /// **'Volver'**
+  String get back;
+
   /// No description provided for @needHelp.
   ///
   /// In es, this message translates to:

@@ -28,6 +28,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get scanQr => 'Scan QR code';
 
   @override
+  String get cameraDenied =>
+      'Camera access is turned off. Turn it on in your phone\'s settings, or type the address.';
+
+  @override
+  String get cameraUnavailable =>
+      'We couldn\'t open the camera. Type the address instead.';
+
+  @override
+  String get back => 'Back';
+
+  @override
   String get needHelp => 'Need help?';
 
   @override

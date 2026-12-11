@@ -1,6 +1,7 @@
 /// File: institution_address.dart
 ///
-/// What a person types as the address of their institution.
+/// The address of an institution, as a person types it or as its QR code carries
+/// it.
 library;
 
 /// An optional `http(s)://`, then everything up to a path, query or fragment.
@@ -9,6 +10,33 @@ final _typed = RegExp(r'^(?:https?://)?([^/?#]*)', caseSensitive: false);
 /// A host and an optional port. Both cases of each letter are listed because
 /// lowercasing first would turn some other characters into ASCII ones.
 final _authority = RegExp(r'^([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?$');
+
+/// The start of a web address, which a scanned code must have.
+final _webAddress = RegExp(r'^\s*https?://', caseSensitive: false);
+
+/// Function: institutionFromQr
+///
+/// Reads the text of a scanned code. Unlike a typed address it has to be a web
+/// one: a QR code can hold anything, and a lone word in it would otherwise be
+/// taken for the name of an institution.
+///
+/// Parameters:
+///
+///    raw - Text of the code.
+///    baseDomain - As in `parseInstitutionAddress`.
+///    allowHttp - As in `parseInstitutionAddress`.
+///
+/// Returns:
+///
+///    The origin of the institution, or null when the code does not carry a web
+///    address.
+Uri? institutionFromQr(
+  String raw, {
+  required String baseDomain,
+  required bool allowHttp,
+}) => _webAddress.hasMatch(raw)
+    ? parseInstitutionAddress(raw, baseDomain: baseDomain, allowHttp: allowHttp)
+    : null;
 
 /// Function: parseInstitutionAddress
 ///

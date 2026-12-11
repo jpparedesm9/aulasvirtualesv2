@@ -15,6 +15,7 @@ import 'core/router/routes.dart';
 import 'core/session/accounts_controller.dart';
 import 'core/widgets/institution_logo.dart';
 import 'features/institutions/presentation/connect_screen.dart';
+import 'features/institutions/presentation/scan_screen.dart';
 
 /// Function: buildRouter
 ///
@@ -43,6 +44,10 @@ GoRouter buildRouter(Ref ref, {String? initialLocation}) {
       GoRoute(
         path: Routes.connect,
         builder: (context, state) => const ConnectScreen(),
+      ),
+      GoRoute(
+        path: Routes.scan,
+        builder: (context, state) => const ScanScreen(),
       ),
       GoRoute(
         path: Routes.login,

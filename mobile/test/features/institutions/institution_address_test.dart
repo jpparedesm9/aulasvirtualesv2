@@ -81,6 +81,47 @@ void main() {
     );
   });
 
+  test('a QR must carry a web address', () {
+    Uri? q(String s) => institutionFromQr(
+      s,
+      baseDomain: 'aulasvirtuales.cloud',
+      allowHttp: false,
+    );
+    expect(
+      q('https://campus.colegio.edu/login').toString(),
+      'https://campus.colegio.edu',
+    );
+    for (final s in ['micolegio', 'WIFI:S:red;;', 'mailto:a@b.com', '']) {
+      expect(q(s), isNull, reason: s);
+    }
+  });
+
+  test('a QR is read like a typed address once it is a web one', () {
+    Uri? q(String s) => institutionFromQr(
+      s,
+      baseDomain: 'aulasvirtuales.cloud',
+      allowHttp: false,
+    );
+    // QR codes are often written in capitals, or end in a line break.
+    expect(
+      q('HTTPS://CAMPUS.COLEGIO.EDU\n').toString(),
+      'https://campus.colegio.edu',
+    );
+    // Release builds speak https only, whatever the code says.
+    expect(
+      q('http://campus.colegio.edu').toString(),
+      'https://campus.colegio.edu',
+    );
+    for (final s in [
+      'https://',
+      'https://ana:clave@colegio.edu',
+      'ftp://colegio.edu',
+      'ver https://colegio.edu',
+    ]) {
+      expect(q(s), isNull, reason: s);
+    }
+  });
+
   test('localhost itself is not completed with the base domain', () {
     expect(p('localhost:3000', http: true).toString(), 'http://localhost:3000');
     expect(p('localhost:3000').toString(), 'https://localhost:3000');

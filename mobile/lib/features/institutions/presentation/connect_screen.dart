@@ -1,7 +1,7 @@
 /// File: connect_screen.dart
 ///
-/// Connecting an institution: the person types its address, the app checks that
-/// it is one, saves it and moves to its login.
+/// Connecting an institution: the person types its address or scans its QR code,
+/// the app checks that it is one, saves it and moves to its login.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,7 +54,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       allowHttp: AppConfig.allowHttp,
     );
     if (origin == null) {
-      setState(() => _error = (l10n) => l10n.errorAddressInvalid);
+      _showInvalidAddress();
       return;
     }
     setState(() {
@@ -76,6 +76,27 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// Opens the scanner and connects to what it reads, shown in the field.
+  Future<void> _scan() async {
+    final code = await context.push<String>(Routes.scan);
+    // Null when the person came back without scanning anything.
+    if (code == null || !mounted) return;
+    _address.text = code;
+    final fromQr = institutionFromQr(
+      code,
+      baseDomain: AppConfig.baseDomain,
+      allowHttp: AppConfig.allowHttp,
+    );
+    if (fromQr == null) {
+      _showInvalidAddress();
+      return;
+    }
+    await _connect();
+  }
+
+  void _showInvalidAddress() =>
+      setState(() => _error = (l10n) => l10n.errorAddressInvalid);
 
   void _showHelp() {
     showModalBottomSheet<void>(
@@ -166,8 +187,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     key: const Key('scan-button'),
-                    // Disabled until the scanner exists.
-                    onPressed: null,
+                    onPressed: _busy ? null : _scan,
                     icon: const Icon(Icons.qr_code_scanner),
                     label: Text(l10n.scanQr),
                   ),

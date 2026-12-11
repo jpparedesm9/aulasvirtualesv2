@@ -28,6 +28,17 @@ class AppLocalizationsEs extends AppLocalizations {
   String get scanQr => 'Escanear código QR';
 
   @override
+  String get cameraDenied =>
+      'No tienes activado el permiso de la cámara. Actívalo en los ajustes de tu teléfono o escribe la dirección.';
+
+  @override
+  String get cameraUnavailable =>
+      'No pudimos abrir la cámara. Escribe la dirección.';
+
+  @override
+  String get back => 'Volver';
+
+  @override
   String get needHelp => '¿Necesitas ayuda?';
 
   @override
