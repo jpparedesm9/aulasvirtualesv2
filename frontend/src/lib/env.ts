@@ -32,6 +32,8 @@ const shape = z.object({
    *  (DEFAULT_PAGOPLUX_ORIGINS in src/lib/pagoplux/origins.ts). Only that route and only in an institution. The proxy reads it from process.env. */
   PAGOPLUX_ORIGINS: z.string().default(''),
   COOKIE_SECURE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  /** Custom URL scheme of the mobile app, the only non-web address the central SSO return follows. Must match the backend's `app-return-scheme`. */
+  SSO_APP_RETURN_SCHEME: z.string().default('aulasvirtuales'),
   /** all: dev/Docker (everything on one host) · public: public Worker (no platform console) · admin: superadmin portal. */
   APP_MODE: z.enum(['all', 'public', 'admin']).default('all'),
   /** Absolute URL of the admin portal («Acceso de plataforma» link of the public landing). */

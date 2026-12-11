@@ -193,4 +193,24 @@ describe('GET /sso/callback/{provider} (main domain)', () => {
     expect(location(res)).toBe('/?sso_error=failed');
     expect(seenBody).toBeUndefined();
   });
+
+  const answer = (redirect: string) => server.use(http.post(`${API}/api/public/sso/callback`, () => HttpResponse.json({ redirect })));
+  const go = () => callback(main('/sso/callback/google?code=c&state=s'), ctx('google'));
+
+  it.each(['aulasvirtuales://sso?pase=p1', 'aulasvirtuales://sso?error=cancelled', `https://${INST}/login?sso_error=failed`])('follows %s', async (to) => {
+    answer(to);
+    expect(location(await go())).toBe(to);
+  });
+
+  it.each(['https://evil.test/phish', 'evil://sso?pase=p1', 'aulasvirtuales://other?pase=p1', `http://${INST}/bff/sso/finish?pase=p1`, 'javascript:alert(1)', '//evil.test/login'])('refuses %s', async (to) => {
+    process.env.COOKIE_SECURE = 'true';
+    __resetEnvForTests();
+    try {
+      answer(to);
+      expect(location(await go())).toBe('/?sso_error=failed');
+    } finally {
+      process.env.COOKIE_SECURE = 'false';
+      __resetEnvForTests();
+    }
+  });
 });

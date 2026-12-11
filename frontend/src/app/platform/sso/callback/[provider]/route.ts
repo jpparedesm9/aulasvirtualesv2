@@ -1,12 +1,24 @@
+import { env } from '@/lib/env';
 import { postAuth } from '../../../../bff/auth/_shared';
-import { isProvider, redirect, SENSITIVE_HEADERS } from '../../../../bff/sso/_shared';
+import { isAllowedReturn, isProvider, redirect, SENSITIVE_HEADERS } from '../../../../bff/sso/_shared';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Regreso central del proveedor, en el dominio principal. Reenvía code/state/error al backend (postAuth: sin cookies ni
- * Authorization del navegador, con X-Proxy-Token y la IP real para el límite por visitante) y va a la dirección que devuelve.
- * No fija cookies: el dominio principal nunca tiene la sesión de nadie.
+ * Function: GET
+ *
+ * Central return from the provider, on the main domain. Forwards code/state/error to the backend (<postAuth>: without the
+ * browser's cookies or Authorization, with X-Proxy-Token and the real IP for the per-visitor limit) and goes to the address
+ * it returns, only if <isAllowedReturn> accepts it. It sets no cookies: the main domain never holds anyone's session.
+ *
+ * Parameters:
+ *
+ *    req - Request coming back from the provider.
+ *    ctx - Provider segment of the path.
+ *
+ * Returns:
+ *
+ *    A redirect to the returned address, or to `/?sso_error=failed` on any failure or refused address.
  */
 export async function GET(req: Request, ctx: { params: Promise<{ provider: string }> }): Promise<Response> {
   const { provider } = await ctx.params;
@@ -17,7 +29,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
     const upstream = await postAuth(req, 'public/sso/callback', { provider, code: q.get('code'), state: q.get('state') ?? '', error: q.get('error') });
     if (!upstream.ok) return failed();
     const body = (await upstream.json().catch(() => null)) as { redirect?: string | null } | null;
-    return body?.redirect ? redirect(body.redirect, SENSITIVE_HEADERS) : failed();
+    const to = body?.redirect;
+    const e = env();
+    return to && isAllowedReturn(to, { allowHttp: !e.COOKIE_SECURE, appScheme: e.SSO_APP_RETURN_SCHEME }) ? redirect(to, SENSITIVE_HEADERS) : failed();
   } catch {
     return failed();
   }

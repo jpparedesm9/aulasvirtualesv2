@@ -45,6 +45,23 @@ export function isAllowedPath(path: string): boolean {
 }
 
 /**
+ * Function: isAllowedAppPath
+ *
+ * Like <isAllowedPath> for the mobile app route (`/bff/app/...`), which never reaches `platform/`.
+ *
+ * Parameters:
+ *
+ *    path - Path under `/api/` without a leading slash.
+ *
+ * Returns:
+ *
+ *    `true` if it can be forwarded.
+ */
+export function isAllowedAppPath(path: string): boolean {
+  return isAllowedPath(path) && !path.startsWith('platform/');
+}
+
+/**
  * Function: clientIp
  *
  * Real client IP according to the proxy in front: Caddy appends the real IP at the end of XFF; Cloudflare provides cf-connecting-ip.
