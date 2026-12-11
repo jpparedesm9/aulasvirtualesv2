@@ -5,32 +5,31 @@ import { apiFetch } from '@/lib/api/client';
 import type { PlaybackDto } from '@/lib/api/types';
 import type { PlaybackReport } from './playback-meter';
 
-/** Una URL firmada a menos de esto de caducar no se usa para montar el reproductor (Bunny la rechazaría a mitad de carga). */
+/** A signed URL closer than this to expiry is not used to mount the player (it could be rejected halfway through loading). */
 export const PLAYBACK_MARGIN_MS = 60_000;
 export const playbackKey = (itemId: string) => ['material-playback', itemId] as const;
 
-/** ¿Sirve esta URL para cargar un reproductor ahora? Solo decide si pedir otra al (re)montar; NUNCA para desmontar uno ya cargado. */
+/** Is this URL good to load a player now? It only decides whether to ask for another on (re)mount; NEVER to unmount one already loaded. */
 export function isPlaybackFresh(p: PlaybackDto | undefined, now = Date.now()): boolean {
   if (!p) return false;
-  if (!p.expiresAt) return true;                      // YouTube: no caduca
+  if (!p.expiresAt) return true;                      // YouTube: it does not expire
   return new Date(p.expiresAt).getTime() - now > PLAYBACK_MARGIN_MS;
 }
 
 /**
- * URL firmada (15 min) del reproductor. Bunny valida el token solo al CARGAR el iframe, así que `data` queda fijada al montar:
- * es estable mientras el consumidor siga montado (el paso del tiempo no la sustituye ni la desmonta). Una URL de caché solo llega a
- * `data` si estaba vigente al montar; si no, se pide otra (`gcTime: 0` descarta la anterior al desmontar). `reload()` pide otra
- * a petición (p. ej. el alumno reabre tras mucho tiempo).
+ * Signed URL of the player. `data` is pinned on mount: it is stable while the consumer stays mounted (the passage of time neither
+ * replaces nor unmounts it). A cached URL only reaches `data` if it was still valid on mount; otherwise another one is requested
+ * (`gcTime: 0` drops the previous one on unmount). `reload()` asks for another on demand (e.g. the student reopens after a long time).
  *
- * Errores: 404/409 (`VIDEO_NOT_READY`, `MEDIA_NOT_CONFIGURED`…) llegan en `error`/`isError` y `data` es `undefined`; nunca se
- * devuelve una URL vieja tras un intento fallido. El consumidor ramifica por `isError`.
+ * Errors: 404/409 (`VIDEO_NOT_READY`, `MEDIA_NOT_CONFIGURED`…) arrive in `error`/`isError` and `data` is `undefined`; an old URL is
+ * never returned after a failed attempt. The consumer branches on `isError`.
  */
 export function usePlayback(itemId: string, enabled = true) {
   const query = useQuery<PlaybackDto>({
     queryKey: playbackKey(itemId),
     queryFn: () => apiFetch<PlaybackDto>(`tenant/items/${encodeURIComponent(itemId)}/playback`),
     enabled,
-    // Solo se evalúa al montar (sin intervalo ni refetch por foco): una URL a punto de caducar se vuelve a pedir en el montaje.
+    // Only evaluated on mount (no interval, no refetch on focus): a URL about to expire is requested again when mounting.
     staleTime: (q) => {
       const p = q.state.data as PlaybackDto | undefined;
       return p?.expiresAt ? Math.max(0, new Date(p.expiresAt).getTime() - Date.now() - PLAYBACK_MARGIN_MS) : Infinity;
@@ -42,9 +41,9 @@ export function usePlayback(itemId: string, enabled = true) {
   });
   const [pinned, setPinned] = useState<PlaybackDto | undefined>();
   const { data, isFetching, isError, refetch } = query;
-  // Se fija una sola vez: la primera URL vigente que llega (de caché o de la red). Ajuste de estado durante el render.
+  // Pinned once: the first valid URL that arrives (from cache or network). State adjustment during render.
   if (!pinned && data && !isFetching && !isError && isPlaybackFresh(data)) setPinned(data);
-  // Devuelve la reproducción nueva (o `undefined` si falló): la renovación del servicio de vídeo envía su `base` al iframe.
+  // Returns the new playback (or `undefined` if it failed): the video-service renewal sends its `base` to the iframe.
   const reload = useCallback(async (): Promise<PlaybackDto | undefined> => {
     const r = await refetch();
     const next = r.isError ? undefined : r.data;
@@ -55,13 +54,13 @@ export function usePlayback(itemId: string, enabled = true) {
 }
 
 /**
- * Informe de arranque y cortes de una reproducción S3 (spec 2026-10-14 §3.3): una vez por montaje, con `keepalive` porque sale
- * al terminar, al ocultarse la página (cerrar pestaña, bloquear el móvil) o al desmontar. Nunca interrumpe al usuario: cualquier error se descarta.
+ * Startup and stall report of an S3 playback (spec 2026-10-14 §3.3): once per mount, with `keepalive` because it is sent on end,
+ * when the page is hidden (closing the tab, locking the phone) or on unmount. It never interrupts the user: any error is dropped.
  */
 export async function sendPlaybackReport(itemId: string, report: PlaybackReport): Promise<void> {
   try {
     await apiFetch<void>(`tenant/items/${encodeURIComponent(itemId)}/playback/report`, { method: 'POST', body: report, keepalive: true, redirectOn401: false });
   } catch {
-    // solo medición
+    // measurement only
   }
 }

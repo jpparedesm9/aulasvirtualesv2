@@ -98,7 +98,7 @@ describe('AddFileDialog — subida en curso', () => {
 
 describe('AddFileDialog — modo vídeo', () => {
   const quota = { fileBytesUsed: 0, fileBytesLimit: 1_000_000_000, maxFileBytes: 100_000_000, videoBytesUsed: 0, videoBytesLimit: 21_474_836_480, maxVideoBytes: 1_073_741_824 };
-  const mockQuota = (videoProvider: 'S3' | 'BUNNY') => {
+  const mockQuota = (videoProvider: 'S3' | 'VIDEO_SERVICE') => {
     vi.restoreAllMocks();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ...quota, videoProvider }));
   };
@@ -112,8 +112,8 @@ describe('AddFileDialog — modo vídeo', () => {
     await waitFor(() => expect(input.accept).toBe('video/mp4,video/webm,.mp4,.webm'));
   });
 
-  it('con Bunny el selector admite cualquier vídeo', async () => {
-    mockQuota('BUNNY');
+  it('con el servicio de vídeo el selector admite cualquier vídeo y anuncia la biblioteca', async () => {
+    mockQuota('VIDEO_SERVICE');
     render(<Host actions={{} as MaterialActions} mode="video" />);
     const input = await screen.findByLabelText(/^Vídeo/) as HTMLInputElement;
     await waitFor(() => expect(input.accept).toBe('video/*'));
@@ -140,7 +140,7 @@ describe('AddFileDialog — modo vídeo', () => {
 
 describe('AddFileDialog — preparación del vídeo S3', () => {
   const prepare = vi.mocked(prepareVideoUpload);
-  const quota = (videoProvider: 'S3' | 'BUNNY' | 'VIDEO_SERVICE') => ({ fileBytesUsed: 0, fileBytesLimit: 1_000_000_000, maxFileBytes: 100_000_000, videoBytesUsed: 0, videoBytesLimit: 20_000_000_000, maxVideoBytes: 1_000_000_000, videoProvider });
+  const quota = (videoProvider: 'S3' | 'VIDEO_SERVICE') => ({ fileBytesUsed: 0, fileBytesLimit: 1_000_000_000, maxFileBytes: 100_000_000, videoBytesUsed: 0, videoBytesLimit: 20_000_000_000, maxVideoBytes: 1_000_000_000, videoProvider });
   const queuedTask = () => ({ state: 'uploading', error: undefined, cancel: vi.fn(), subscribe: () => () => {} });
 
   beforeEach(() => {
@@ -149,12 +149,12 @@ describe('AddFileDialog — preparación del vídeo S3', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(quota('S3')));
   });
 
-  async function pickAndSubmit(uploadVideo: ReturnType<typeof vi.fn>, provider: 'S3' | 'BUNNY' | 'VIDEO_SERVICE' = 'S3', file = new File(['x'], 'clase.mp4', { type: 'video/mp4' })) {
+  async function pickAndSubmit(uploadVideo: ReturnType<typeof vi.fn>, provider: 'S3' | 'VIDEO_SERVICE' = 'S3', file = new File(['x'], 'clase.mp4', { type: 'video/mp4' })) {
     vi.mocked(fetch).mockImplementation(async () => Response.json(quota(provider)));
     render(<Host actions={{ uploadVideo } as unknown as MaterialActions} mode="video" />);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    await userEvent.upload(input, file, { applyAccept: false });   // un .mkv sin tipo del navegador no lo filtra el selector real
+    await userEvent.upload(input, file, { applyAccept: false });   // a .mkv without a browser type is not filtered out by the real picker
     await userEvent.click(screen.getByRole('button', { name: 'Subir' }));
   }
 
@@ -223,12 +223,5 @@ describe('AddFileDialog — preparación del vídeo S3', () => {
     render(<Host actions={{} as MaterialActions} mode="video" />);
     const input = await screen.findByLabelText(/^Vídeo/) as HTMLInputElement;
     await waitFor(() => expect(input.accept).toBe('video/*'));
-  });
-
-  it('skipsPreparationOnBunny', async () => {
-    const uploadVideo = vi.fn(() => queuedTask());
-    await pickAndSubmit(uploadVideo, 'BUNNY');
-    await waitFor(() => expect(uploadVideo).toHaveBeenCalled());
-    expect(prepare).not.toHaveBeenCalled();
   });
 });

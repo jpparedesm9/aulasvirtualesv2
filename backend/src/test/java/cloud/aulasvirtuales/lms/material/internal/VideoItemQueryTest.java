@@ -22,7 +22,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 /** {@link Materials#videoItem}: consulta pública del ítem de vídeo (proveedor, estado, duración, visibilidad). */
 @Import(MaterialFlowSupport.MemoryStorage.class)
-class VideoItemQueryTest extends VideoFlowSupport {
+class VideoItemQueryTest extends VideoServiceFlowSupport {
 
     @Autowired Materials materials;
 
@@ -48,7 +48,7 @@ class VideoItemQueryTest extends VideoFlowSupport {
 
     @Test
     void returnsS3VideoWithDurationAndStatus() {
-        setVideoProvider(null);   // sin Bunny el docente sube a S3
+        setVideoProvider(MediaProvider.S3);
         String s = section("Semana 1");
         String item = s3VideoItem(s, "clase.mp4", new byte[] {1, 2, 3});
         setDuration(item, 754);
@@ -63,20 +63,20 @@ class VideoItemQueryTest extends VideoFlowSupport {
 
     @Test
     void durationMayBeNull() {
-        setVideoProvider(null);
+        setVideoProvider(MediaProvider.S3);
         String item = s3VideoItem(section("Semana 1"), "clase.mp4", new byte[] {1});
         assertThat(view(teacherId, item).durationSeconds()).isNull();
     }
 
     @Test
-    void reportsProviderYoutubeAndBunny() {
+    void reportsProviderYoutubeAndVideoService() {
         String s = section("Semana 1");
         VideoItemView yt = view(teacherId, youtube(s, "https://youtu.be/dQw4w9WgXcQ"));
         assertThat(yt.provider()).isEqualTo(MediaProvider.YOUTUBE);
         assertThat(yt.status()).isEqualTo(VideoStatus.READY);
-        VideoItemView bunny = view(teacherId, videoItem(s, "clase.mp4", 1000));
-        assertThat(bunny.provider()).isEqualTo(MediaProvider.BUNNY);
-        assertThat(bunny.status()).isEqualTo(VideoStatus.CREATED);
+        VideoItemView uploaded = view(teacherId, serviceVideoItem(s, "clase.mp4", 1000));
+        assertThat(uploaded.provider()).isEqualTo(MediaProvider.VIDEO_SERVICE);
+        assertThat(uploaded.status()).isEqualTo(VideoStatus.CREATED);
     }
 
     @Test

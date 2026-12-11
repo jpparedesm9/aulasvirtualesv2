@@ -139,22 +139,13 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void bunnyWebhookIsLimitedToThreeHundredPerMinutePerIp() throws Exception {
-        String path = "/api/webhooks/bunny-stream";
-        for (int i = 0; i < 300; i++) assertThat(request("POST", path, "203.0.113.9")).isEqualTo(200);
-        assertThat(request("POST", path, "203.0.113.9")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.10")).isEqualTo(200);          // per IP
-        assertThat(request("GET", path, "203.0.113.9")).isEqualTo(200);            // only POST
-        assertThat(request("POST", "/api/webhooks/otra", "203.0.113.9")).isEqualTo(200);
-    }
-
-    @Test
     void videoServiceWebhookIsLimitedToThreeHundredPerMinutePerIp() throws Exception {
         String path = "/api/webhooks/video-service";
         for (int i = 0; i < 300; i++) assertThat(request("POST", path, "203.0.113.30")).isEqualTo(200);
         assertThat(request("POST", path, "203.0.113.30")).isEqualTo(429);
         assertThat(request("POST", path, "203.0.113.31")).isEqualTo(200);          // per IP
         assertThat(request("GET", path, "203.0.113.30")).isEqualTo(200);           // only POST
+        assertThat(request("POST", "/api/webhooks/otra", "203.0.113.30")).isEqualTo(200);
     }
 
     @Test
@@ -213,13 +204,6 @@ class RateLimitFilterTest {
         String path = "/api/webhooks/pagoplux";
         for (int i = 0; i < 70; i++) assertThat(requestAnswering(500, "POST", path, "203.0.113.52")).isEqualTo(500);
         assertThat(request("POST", path, "203.0.113.52")).isEqualTo(200);
-    }
-
-    @Test
-    void platformBunnyTestIsLimitedToTenPerMinute() throws Exception {
-        String path = "/api/platform/settings/bunny/test";
-        for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);
-        assertThat(post(path, path)).isEqualTo(429);
     }
 
     @Test

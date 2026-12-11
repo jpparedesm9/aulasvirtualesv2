@@ -174,16 +174,4 @@ class VideoServiceDeletionFlowTest extends VideoServiceFlowSupport {
         assertThat(deletes(vid)).isZero();
         assertThat((String) queued(vid).get("last_error")).contains("prj_01J9ZX4Y7Q8R2K5M3N6P0T1V2X");
     }
-
-    /** Carry-forward T1: el reclamo no gasta intentos de filas de un proveedor sin configurar (aquí Bunny). */
-    @Test
-    void claimSkipsProvidersThatAreNotConfigured() {
-        String guid = UUID.randomUUID().toString();
-        enqueue("BUNNY", "12345", guid);
-        String vid = "vid_01J9ZX4Y7Q8R2K5M3N6P0T1V2W";
-        enqueue("VIDEO_SERVICE", FakeVideoService.PROJECT_ID, vid);
-        assertThat(jobs.processDeletions()).isEqualTo(1);
-        assertThat(queued(guid).get("attempts")).isEqualTo(0);
-        assertThat(((Number) queued(guid).get("wait")).doubleValue()).isLessThanOrEqualTo(0.0);
-    }
 }

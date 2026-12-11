@@ -6,9 +6,9 @@ import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
-import cloud.aulasvirtuales.lms.support.FakeBunny;
+import cloud.aulasvirtuales.lms.support.FakeVideoService;
+import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeNexora;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
@@ -51,7 +51,7 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
     @AfterEach
     void clearDefaults() {
         for (String k : SettingKeys.MATERIAL_DEFAULTS) settings.clear(rootId, k);
-        BunnyTestSettings.clear(settings, rootId);
+        VideoServiceTestSettings.clear(settings, rootId);
         for (String k : SettingKeys.NEXORA) settings.clear(rootId, k);
     }
 
@@ -131,8 +131,8 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
         assertThat(put(uri, "{\"videoBytesLimit\":-1}")).hasStatus(422);
         assertThat(put(uri, "{\"maxVideoBytes\":1125899906842625}")).hasStatus(422);
 
-        FakeBunny.get().reset();
-        BunnyTestSettings.configure(settings, rootId);
+        FakeVideoService.get().reset();
+        VideoServiceTestSettings.configure(settings, rootId, FakeVideoService.get().baseUrl());
         TenantApi api = new TenantApi(mvc, t.host());
         String admin = api.login(t.adminEmail(), t.adminPassword());
         String course = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"PQV\",\"fullName\":\"Vídeo\"}"), "$.id");

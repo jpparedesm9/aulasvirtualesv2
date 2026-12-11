@@ -9,7 +9,7 @@ import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -114,7 +114,7 @@ class BillingSchemaTest extends AbstractIntegrationTest {
 
     @Test
     void billingSettingsValidateRanges() {
-        UUID root = BunnyTestSettings.rootId(dataSource);
+        UUID root = PlatformRoot.rootId(dataSource);
         try {
             settings.update(root, Map.of(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, "20", SettingKeys.PAYPAL_MODE, "sandbox"));
             assertThat(settings.fresh().values()).containsEntry(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, "20");

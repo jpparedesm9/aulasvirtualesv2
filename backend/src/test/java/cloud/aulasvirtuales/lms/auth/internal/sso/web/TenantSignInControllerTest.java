@@ -8,7 +8,7 @@ import cloud.aulasvirtuales.lms.auth.internal.sso.TenantSignInStore;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.util.Map;
@@ -40,7 +40,7 @@ class TenantSignInControllerTest extends AbstractIntegrationTest {
         tenant = fixtures.provision("sso-cfg");
         api = new TenantApi(mvc, tenant.host());
         admin = api.login(tenant.adminEmail(), tenant.adminPassword());
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
     }
 
     @AfterEach

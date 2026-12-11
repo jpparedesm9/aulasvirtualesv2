@@ -30,8 +30,8 @@ public class TenantQuota {
     public Long getMaxFileBytes() { return maxFileBytes; }
 
     /**
-     * Destino de los vídeos nuevos elegido para la institución (S3, BUNNY o VIDEO_SERVICE); NULL = el de la plataforma. Solo lo cambia
-     * el superadministrador (ADR-0028). YOUTUBE no es un destino válido: lo valida el controlador.
+     * Destination of new videos chosen for the institution (S3 or VIDEO_SERVICE); NULL = the platform's. Only the superadmin changes it
+     * (ADR-0028). YOUTUBE is not a valid destination: the controller validates it.
      */
     public MediaProvider getVideoProvider() { return videoProvider; }
 

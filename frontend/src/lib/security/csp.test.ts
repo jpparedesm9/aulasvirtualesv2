@@ -12,7 +12,7 @@ describe('buildCsp', () => {
   });
   it('only allows self plus the tenant S3 origins for img/connect, and self for fonts', () => {
     expect(csp).toContain("img-src 'self' data: https://s3.aulasvirtuales.cloud");
-    expect(csp).toContain("connect-src 'self' https://s3.aulasvirtuales.cloud https://video.bunnycdn.com;");
+    expect(csp).toContain("connect-src 'self' https://s3.aulasvirtuales.cloud;");
     expect(csp).toContain("font-src 'self'");
     expect(csp).not.toContain('https://other.example');
     expect(buildCsp('abc123', { imgOrigins: [], connectOrigins: [] })).not.toContain('https://s3.aulasvirtuales.cloud');
@@ -21,7 +21,7 @@ describe('buildCsp', () => {
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("base-uri 'self'");
     expect(csp).toContain("object-src 'none'");
-    expect(csp).toContain("frame-src 'self' https://www.youtube-nocookie.com https://player.mediadelivery.net;");
+    expect(csp).toContain("frame-src 'self' https://www.youtube-nocookie.com;");
   });
   it("allows self framing only when asked (theme preview)", () => {
     const origins = { imgOrigins: [], connectOrigins: [] };
@@ -30,7 +30,7 @@ describe('buildCsp', () => {
   });
   it('allows blob: frames only when asked (certificate template preview)', () => {
     const origins = { imgOrigins: [], connectOrigins: [] };
-    expect(buildCsp('n', origins, { blobFrames: true })).toContain("frame-src 'self' blob: https://www.youtube-nocookie.com https://player.mediadelivery.net;");
+    expect(buildCsp('n', origins, { blobFrames: true })).toContain("frame-src 'self' blob: https://www.youtube-nocookie.com;");
     expect(buildCsp('n', origins, { blobFrames: true })).toContain("object-src 'none'");
     expect(buildCsp('n', origins)).not.toContain('blob:');
     expect(buildCsp('n', origins, { blobFrames: false })).not.toContain('blob:');
@@ -40,26 +40,23 @@ describe('buildCsp', () => {
   });
   it('allows YouTube (nocookie) players, their thumbnails and S3 documents in frames', () => {
     const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], frameOrigins: ['https://s3.aulasvirtuales.cloud'] });
-    expect(c).toContain("frame-src 'self' https://s3.aulasvirtuales.cloud https://www.youtube-nocookie.com https://player.mediadelivery.net;");
+    expect(c).toContain("frame-src 'self' https://s3.aulasvirtuales.cloud https://www.youtube-nocookie.com;");
     expect(c).toContain("img-src 'self' data: https://i.ytimg.com;");
-    expect(c).toContain("media-src 'self' https://s3.aulasvirtuales.cloud;"); // audio del material servido desde S3
+    expect(c).toContain("media-src 'self' https://s3.aulasvirtuales.cloud;"); // material audio served from S3
     expect(c).not.toContain('https://www.youtube.com');
-    expect(c).not.toMatch(/(^|[ ;])\*/); // sin orígenes comodín
-    expect(buildCsp('n', { imgOrigins: [], connectOrigins: [] })).toContain("frame-src 'self' https://www.youtube-nocookie.com https://player.mediadelivery.net;");
+    expect(c).not.toMatch(/(^|[ ;])\*/); // no wildcard origins
+    expect(buildCsp('n', { imgOrigins: [], connectOrigins: [] })).toContain("frame-src 'self' https://www.youtube-nocookie.com;");
   });
-  it('allows the Bunny player, direct TUS uploads and the Bunny CDN thumbnails only', () => {
-    const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], mediaImgOrigins: ['https://vz-test.b-cdn.net'] });
-    expect(c).toContain("connect-src 'self' https://video.bunnycdn.com;");
-    expect(c).toContain("img-src 'self' data: https://i.ytimg.com https://vz-test.b-cdn.net;");
-    expect(c).toContain('https://player.mediadelivery.net');
-    expect(buildCsp('n', { imgOrigins: [], connectOrigins: [] })).not.toContain('b-cdn.net');
-    expect(c).not.toContain('https://iframe.mediadelivery.net');
+  it('adds poster origins to img-src only', () => {
+    const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], mediaImgOrigins: ['https://posters.example.test'] });
+    expect(c).toContain("img-src 'self' data: https://i.ytimg.com https://posters.example.test;");
+    expect(c.match(/posters\.example\.test/g)).toHaveLength(1);
   });
   it('csp includes VIDEO_SERVICE_ORIGINS in frame-src and connect-src but not media-src', () => {
     const vs = ['https://video.example.test', 'https://acct.r2.example.test'];
     const c = buildCsp('n', { imgOrigins: [], connectOrigins: vs, frameOnlyOrigins: vs });
-    expect(c).toContain("frame-src 'self' https://video.example.test https://acct.r2.example.test https://www.youtube-nocookie.com https://player.mediadelivery.net;");
-    expect(c).toContain("connect-src 'self' https://video.example.test https://acct.r2.example.test https://video.bunnycdn.com;");
+    expect(c).toContain("frame-src 'self' https://video.example.test https://acct.r2.example.test https://www.youtube-nocookie.com;");
+    expect(c).toContain("connect-src 'self' https://video.example.test https://acct.r2.example.test;");
     expect(c).toContain("media-src 'self';");
     expect(c).not.toMatch(/img-src[^;]*video\.example\.test/);
   });
@@ -71,7 +68,7 @@ describe('buildCsp', () => {
   });
   it('adds realtime origins to connect, media and worker', () => {
     const c = buildCsp('n', { imgOrigins: [], connectOrigins: ['https://s3.example'], realtimeOrigins: ['https://*.realtime.example', 'wss://*.realtime.example', 'https://sfu.example'] });
-    expect(c).toContain("connect-src 'self' https://s3.example https://video.bunnycdn.com https://*.realtime.example wss://*.realtime.example https://sfu.example wss://sfu.example;");
+    expect(c).toContain("connect-src 'self' https://s3.example https://*.realtime.example wss://*.realtime.example https://sfu.example wss://sfu.example;");
     expect(c).toContain("media-src 'self' blob:;");
     expect(c).toContain("worker-src 'self' blob:;");
   });
@@ -86,7 +83,7 @@ describe('buildCsp', () => {
     const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], frameOrigins: ['https://s3.example'] }, { blobMedia: true });
     expect(c).toContain("media-src 'self' https://s3.example blob:;");
     expect(c).not.toMatch(/(frame-src|worker-src|img-src|connect-src)[^;]*blob:/);
-    // con la reunión también: una sola vez
+    // also with the meeting: only once
     const both = buildCsp('n', { imgOrigins: [], connectOrigins: [], realtimeOrigins: ['https://sfu.example'] }, { blobMedia: true });
     expect(both).toContain("media-src 'self' blob:;");
   });
@@ -99,12 +96,12 @@ describe('buildCsp', () => {
       for (const name of ['script-src', 'style-src', 'font-src', 'img-src', 'connect-src', 'frame-src', 'form-action']) {
         for (const o of PAY) expect(directive(c, name)).toContain(o);
       }
-      // el nonce y 'strict-dynamic' siguen; nada de 'unsafe-eval' ni de 'unsafe-inline' en scripts
+      // the nonce and 'strict-dynamic' remain; no 'unsafe-eval' or 'unsafe-inline' in scripts
       expect(directive(c, 'script-src')).toBe("script-src 'self' 'nonce-n' 'strict-dynamic' https://paybox.example https://code.example");
       expect(c).not.toContain('unsafe-eval');
       expect(directive(c, 'style-src')).toBe("style-src 'self' 'nonce-n' https://paybox.example https://code.example");
       expect(directive(c, 'form-action')).toBe("form-action 'self' https://paybox.example https://code.example");
-      // el resto de directivas no cambia
+      // the other directives do not change
       for (const name of ['default-src', 'media-src', 'frame-ancestors', 'base-uri', 'object-src', 'style-src-attr']) {
         for (const o of PAY) expect(directive(c, name)).not.toContain(o);
       }
@@ -113,7 +110,7 @@ describe('buildCsp', () => {
 
     it('paymentPageAllowsOnlyTheHashedCloseHandlerOfThePaybox', async () => {
       const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], paymentOrigins: PAY });
-      // `<button onclick="Data.closeModal()">`: el hash es el del texto exacto del atributo, con 'unsafe-hashes'; nunca 'unsafe-inline'
+      // `<button onclick="Data.closeModal()">`: the hash is that of the exact attribute text, with 'unsafe-hashes'; never 'unsafe-inline'
       // Web Crypto, like production code: the `node:*` modules stay banned in src/ (they do not exist on the Workers runtime), tests included.
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('Data.closeModal()')));
       const hash = `'sha256-${btoa(String.fromCharCode(...digest))}'`;
@@ -125,13 +122,13 @@ describe('buildCsp', () => {
 
     it('paymentPageAllowsTheCardinal3dsFrameOnlyInFrameSrc', () => {
       const c = buildCsp('n', { imgOrigins: ['https://s3.example'], connectOrigins: ['https://s3.example'], paymentOrigins: PAY });
-      // el iframe del Paybox se navega a sí mismo al desafío de Cardinal: lo valida la frame-src del padre
+      // the Paybox iframe navigates itself to the Cardinal challenge: the parent's frame-src validates it
       expect(directive(c, 'frame-src')).toContain('https://*.cardinalcommerce.com');
       expect(PAYBOX_FRAME_ORIGINS).toEqual(['https://*.cardinalcommerce.com']);
       for (const name of ['default-src', 'script-src', 'style-src', 'img-src', 'font-src', 'connect-src', 'media-src', 'form-action', 'script-src-attr']) {
         expect(directive(c, name)).not.toContain('cardinalcommerce');
       }
-      // sin página de pago, ninguna política lo lleva
+      // without the payment page, no policy carries it
       const base = { imgOrigins: ['https://s3.example'], connectOrigins: ['https://s3.example'] };
       for (const opts of [{}, { dev: true }, { blobMedia: true, blobFrames: true }, { selfFraming: true }]) {
         expect(buildCsp('n', { ...base, paymentOrigins: [] }, opts)).not.toContain('cardinalcommerce');
@@ -158,11 +155,11 @@ describe('buildCsp', () => {
         expect(buildCsp('n', { ...base, paymentOrigins: [] }, opts)).toBe(buildCsp('n', base, opts));
         expect(buildCsp('n', { ...base, paymentOrigins: ['', ' '] }, opts)).toBe(buildCsp('n', base, opts));
       }
-      // la política de hoy, literal
+      // today's policy, literally
       expect(buildCsp('n', { imgOrigins: [], connectOrigins: [], paymentOrigins: [] })).toBe(
         "default-src 'self'; script-src 'self' 'nonce-n' 'strict-dynamic'; style-src 'self' 'nonce-n'; style-src-attr 'unsafe-inline'; "
-        + "img-src 'self' data: https://i.ytimg.com; font-src 'self'; connect-src 'self' https://video.bunnycdn.com; "
-        + "frame-src 'self' https://www.youtube-nocookie.com https://player.mediadelivery.net; media-src 'self'; frame-ancestors 'none'; "
+        + "img-src 'self' data: https://i.ytimg.com; font-src 'self'; connect-src 'self'; "
+        + "frame-src 'self' https://www.youtube-nocookie.com; media-src 'self'; frame-ancestors 'none'; "
         + "base-uri 'self'; form-action 'self'; object-src 'none';",
       );
     });
@@ -174,7 +171,7 @@ describe('buildCsp', () => {
     expect(c).toContain("media-src 'self';");
     expect(c).not.toContain('blob:');
     expect(c).not.toContain('wss:');
-    // una lista vacía equivale a no pasarla
+    // an empty list is the same as not passing it
     expect(buildCsp('n', { imgOrigins: [], connectOrigins: [], realtimeOrigins: [] })).not.toContain('worker-src');
   });
 });

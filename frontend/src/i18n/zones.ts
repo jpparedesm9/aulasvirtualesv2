@@ -20,7 +20,7 @@ export const ZONES = {
   console: {
     dir: 'app/platform/console',
     namespaces: [
-      'design', 'nav', 'platform', 'platformAi', 'platformAudit', 'platformBilling', 'platformBunny', 'platformDocuments', 'platformMail', 'platformMaintenance', 'platformNexora',
+      'design', 'nav', 'platform', 'platformAi', 'platformAudit', 'platformBilling', 'platformDocuments', 'platformMail', 'platformMaintenance', 'platformNexora',
       'platformPagoPlux', 'platformPagoPluxInbox', 'platformPayPal', 'platformPendingCancellations', 'platformQuota', 'platformRealtimeKit',
       'platformSso', 'platformStorage', 'platformVideo', 'platformVideoService', 'platformWithdrawals',
     ],

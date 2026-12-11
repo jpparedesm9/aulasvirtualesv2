@@ -4,7 +4,6 @@ import { UploadNetworkError } from './upload-errors';
 
 const { put } = vi.hoisted(() => ({ put: vi.fn() }));
 vi.mock('./upload', () => ({ putWithProgress: put }));
-vi.mock('tus-js-client', () => ({ Upload: class { constructor() { throw new Error('TUS no se usa en el camino S3'); } } }));
 
 const s3Ticket = (itemId = 'i1'): S3VideoUploadTicket => ({ provider: 'S3', itemId, assetId: `a-${itemId}`, uploadUrl: `https://s3.test/put/${itemId}`,
   headers: { 'Content-Type': 'video/mp4', 'If-None-Match': '*' }, expiresAt: new Date(Date.now() + 600_000).toISOString() });
@@ -27,7 +26,7 @@ function track(task: UploadTask) {
   return seen;
 }
 const video = (name = 'Clase_1.mp4', type = 'video/mp4') => new File(['x'.repeat(10)], name, { type });
-/** PUT que solo termina al abortar (rechaza con AbortError) o cuando se llama a `finish`. */
+/** A PUT that only ends on abort (rejects with AbortError) or when `finish` is called. */
 function heldPut() {
   let finish: () => void = () => undefined;
   put.mockImplementation((_u: string, _h: Record<string, string>, _b: Blob, onProgress?: (p: number) => void, signal?: AbortSignal) =>
@@ -53,18 +52,15 @@ describe('createVideoUploadTask — S3', () => {
     expect(put).toHaveBeenCalledWith('https://s3.test/put/i1', { 'Content-Type': 'video/mp4', 'If-None-Match': '*' }, task.file, expect.any(Function), expect.any(AbortSignal), expect.any(Function));
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /bff/tenant/courses/c1/material/video-uploads', 'POST /bff/tenant/items/i1/video-upload/complete']);
     expect(task.progress).toBe(1);
-    expect(task.resumable).toBe(false);
-    expect(JSON.stringify(task)).not.toContain('s3.test');                 // la URL firmada no se serializa
+    expect(JSON.stringify(task)).not.toContain('s3.test');                 // the signed URL is not serialized
   });
 
-  it('pause does nothing on S3 and cancel aborts the PUT and deletes the item', async () => {
+  it('cancel aborts the PUT and deletes the item', async () => {
     heldPut();
     const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(s3Ticket(), { status: 201 }) : undefined));
     const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
     await vi.waitFor(() => expect(task.state).toBe('uploading'));
     expect(task.progress).toBeCloseTo(0.4);
-    task.pause();
-    expect(task.state).toBe('uploading');
     task.cancel();
     expect(task.state).toBe('canceled');
     const signal = put.mock.calls[0]![4] as AbortSignal;

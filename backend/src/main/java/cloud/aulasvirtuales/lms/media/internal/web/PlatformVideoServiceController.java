@@ -36,9 +36,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Pantalla «Vídeo (servicio propio)» del portal superadmin (spec §3.1), con el mismo patrón que /settings/bunny. Ojo con el en blanco: en
- * PUT un campo no secreto en blanco lo borra; en POST /test significa «usar el vigente» (lo propuesto no vacío se superpone a lo guardado y
- * nada se persiste). Un secreto en blanco siempre conserva el vigente.
+ * Class: PlatformVideoServiceController
+ *
+ * "Video (in-house service)" screen of the superadmin portal (spec §3.1). Careful with blanks: in PUT a blank non-secret field deletes it;
+ * in POST /test it means "use the current one" (the non-empty proposed values are laid over the stored ones and nothing is persisted). A
+ * blank secret always keeps the current one.
  */
 @RestController
 @RequestMapping("/api/platform/settings/video-service")

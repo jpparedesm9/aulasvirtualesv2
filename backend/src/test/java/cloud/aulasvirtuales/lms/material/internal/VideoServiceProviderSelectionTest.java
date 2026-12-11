@@ -4,49 +4,42 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
-import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 
-/** Tabla de destino de §3.2: proveedor asignado × servicio configurado × Bunny configurado. */
+/** Destination table of §3.2: assigned provider × video service configured. */
 @Import(MaterialFlowSupport.MemoryStorage.class)
 class VideoServiceProviderSelectionTest extends VideoServiceFlowSupport {
 
     @AfterEach
-    void clearOthers() {
-        BunnyTestSettings.clear(settings, rootId);
+    void clearDefaults() {
         for (String k : SettingKeys.MATERIAL_DEFAULTS) settings.clear(rootId, k);
     }
 
-    private void configure(boolean service, boolean bunnyConfigured) {
-        if (service) VideoServiceTestSettings.configure(settings, rootId, FakeVideoService.get().baseUrl()); else VideoServiceTestSettings.clear(settings, rootId);
-        if (bunnyConfigured) BunnyTestSettings.configure(settings, rootId); else BunnyTestSettings.clear(settings, rootId);
-    }
-
-    private void expect(MediaProvider assigned, boolean service, boolean bunny, String destination) {
+    private void expect(MediaProvider assigned, boolean configured, String destination) {
         setVideoProvider(assigned);
-        configure(service, bunny);
-        assertThat(quota("videoProvider")).as("%s service=%s bunny=%s", assigned, service, bunny).isEqualTo(destination);
+        if (configured) VideoServiceTestSettings.configure(settings, rootId, FakeVideoService.get().baseUrl());
+        else VideoServiceTestSettings.clear(settings, rootId);
+        assertThat(quota("videoProvider")).as("%s service=%s", assigned, configured).isEqualTo(destination);
     }
 
     @Test
-    void defaultGoesToVideoServiceWhenConfigured() { expect(null, true, false, "VIDEO_SERVICE"); expect(null, true, true, "VIDEO_SERVICE"); }
+    void defaultGoesToVideoServiceWhenConfigured() { expect(null, true, "VIDEO_SERVICE"); }
 
     @Test
-    void defaultFallsBackToS3WithoutService() { expect(null, false, false, "S3"); expect(null, false, true, "S3"); }
+    void defaultFallsBackToS3WithoutService() { expect(null, false, "S3"); }
 
     @Test
-    void videoServiceAssignedNeedsTheService() { expect(MediaProvider.VIDEO_SERVICE, true, false, "VIDEO_SERVICE"); expect(MediaProvider.VIDEO_SERVICE, false, true, "S3"); }
+    void videoServiceAssignedNeedsTheService() {
+        expect(MediaProvider.VIDEO_SERVICE, true, "VIDEO_SERVICE");
+        expect(MediaProvider.VIDEO_SERVICE, false, "S3");
+    }
 
     @Test
-    void bunnyAssignedNeedsBunnyConfigured() { expect(MediaProvider.BUNNY, true, true, "BUNNY"); expect(MediaProvider.BUNNY, true, false, "S3"); }
-
-    @Test
-    void s3AssignedIsAlwaysS3() { expect(MediaProvider.S3, true, true, "S3"); }
+    void s3AssignedIsAlwaysS3() { expect(MediaProvider.S3, true, "S3"); }
 
     @Test
     void videoServiceCapsThePerVideoMaxAtFiveGigabytes() {

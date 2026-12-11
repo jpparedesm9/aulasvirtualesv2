@@ -46,7 +46,9 @@ import tools.jackson.databind.node.ObjectNode;
  * *Restore*: in a single transaction the institution's registered tables are deleted and the package's are inserted. It
  * tolerates schemas newer than the backup's (only the columns present are inserted; the rest take their default
  * value) and rejects those from a version newer than the application's. The {@code scope_node} ids (global identity)
- * are reassigned and their paths recomputed; each row's {@code tenant_id} is forced to the current tenant's.
+ * are reassigned and their paths recomputed; each row's {@code tenant_id} is forced to the current tenant's. Data of
+ * features that no longer exist is adapted or dropped by its module ({@link BackupTable.RowRewriter},
+ * {@link BackupContributor#afterRestore}).
  */
 @Component
 class BackupEngine {
@@ -298,6 +300,7 @@ class BackupEngine {
                             : restoreTable(zf, entry, decl, t, m, tenantId, nodeMap, budget);
                     stats.put(t.name(), rows);
                 }
+                for (BackupContributor c : contributors) warnings.addAll(c.afterRestore());
                 // A package from an earlier schema does not bring the permissions that were created later (and the product has no role editor):
                 // each role regains those of its archetype that it is missing. One from the current version is restored as is.
                 if (compareVersions(m.schemaVersion(), current) < 0) {
@@ -360,6 +363,7 @@ class BackupEngine {
                     if (!v.isString() || !PasswordHasher.costWithinLimits(v.asString())) throw invalid("unsupported credential hash in " + t.name());
                 }
                 if (t.rowValidator() != null && !t.rowValidator().accepts(col -> textOf(row, col))) throw invalid("invalid row in " + t.name());
+                if (t.rowRewriter() != null) t.rowRewriter().rewrite(col -> textOf(row, col)).forEach(row::put);   // a null String is JSON null
                 List<String> cols = new ArrayList<>();
                 for (String name : row.propertyNames()) if (columns.contains(name)) cols.add(name);
                 Collections.sort(cols);

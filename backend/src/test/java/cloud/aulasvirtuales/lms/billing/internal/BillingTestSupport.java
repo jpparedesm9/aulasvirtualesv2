@@ -5,7 +5,7 @@ import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
 import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.PayPalTestSettings;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -63,7 +63,7 @@ public abstract class BillingTestSupport extends AbstractIntegrationTest {
     @BeforeEach
     void setUpBilling() {
         FakePayPal.get().reset();
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         PayPalTestSettings.configure(settings, rootId);
         t = provision("bill");
         api = new TenantApi(mvc, t.host());
@@ -94,7 +94,7 @@ public abstract class BillingTestSupport extends AbstractIntegrationTest {
         UUID id = UUID.randomUUID();
         String code = UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
         superuser("INSERT INTO billing_coupon (id, code, plan_id, period, created_by) VALUES ('%s', '%s', '%s', 'MONTHLY', '%s')"
-                .formatted(id, code, planId, BunnyTestSettings.rootId(dataSource)));
+                .formatted(id, code, planId, PlatformRoot.rootId(dataSource)));
         coupons.add(id);
         return id;
     }

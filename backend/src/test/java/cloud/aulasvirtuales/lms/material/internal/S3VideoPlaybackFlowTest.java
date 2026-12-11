@@ -8,7 +8,7 @@ import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 
-/** Vídeo S3: GET prefirmado de 1 h, en línea, con la misma regla de visibilidad que Bunny (ADR-0028). */
+/** S3 video: 1 h presigned GET, inline, with the same visibility rule as the other videos (ADR-0028). */
 @Import(MaterialFlowSupport.MemoryStorage.class)
 class S3VideoPlaybackFlowTest extends MaterialFlowSupport {
 

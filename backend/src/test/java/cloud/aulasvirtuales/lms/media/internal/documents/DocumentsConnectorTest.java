@@ -12,7 +12,7 @@ import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.DocumentsTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
@@ -46,7 +46,7 @@ class DocumentsConnectorTest extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         fake.reset();
-        actor = BunnyTestSettings.rootId(dataSource);
+        actor = PlatformRoot.rootId(dataSource);
         settings.update(actor, Map.of(SettingKeys.VIDEO_SERVICE_API_BASE_URL, fake.baseUrl()));
         fake.keyScope(KEY, FakeVideoService.PROJECT_ID, List.of("documents"));
     }

@@ -10,7 +10,7 @@ import cloud.aulasvirtuales.lms.media.internal.domain.MediaVideo;
 import cloud.aulasvirtuales.lms.media.internal.repo.MediaVideoRepository;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
@@ -68,7 +68,7 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         fake.reset();
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         VideoServiceTestSettings.configure(settings, rootId, fake.baseUrl());
         tenant = newTenant("vki");
     }

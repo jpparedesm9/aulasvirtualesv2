@@ -3,9 +3,9 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui';
 import type { AuditEntry } from '@/lib/api/types';
 
-/** 'storage.prepare_bucket' → 'storagePrepareBucket' (los puntos separan niveles en las claves de next-intl). */
+/** 'storage.prepare_bucket' → 'storagePrepareBucket' (dots separate levels in next-intl keys). */
 const actionKey = (action: string) => action.replace(/[._](\w)/g, (_, c: string) => c.toUpperCase());
-const KNOWN = new Set(['settingUpdate', 'settingClear', 'storageTest', 'storagePrepareBucket', 'bunnyTest', 'materialVideoProviderUpdate', 'videoserviceTest', 'videoserviceOriginsSync', 'videoserviceOriginsOverflow', 'videoserviceAnalysisUnavailable',
+const KNOWN = new Set(['settingUpdate', 'settingClear', 'storageTest', 'storagePrepareBucket', 'materialVideoProviderUpdate', 'videoserviceTest', 'videoserviceOriginsSync', 'videoserviceOriginsOverflow', 'videoserviceAnalysisUnavailable',
   'aiTest', 'aiModelCreate', 'aiModelUpdate', 'aiModelDelete', 'aiModelTest', 'aiAssignmentUpdate']);
 
 export function AuditTable({ entries }: { entries: AuditEntry[] }) {

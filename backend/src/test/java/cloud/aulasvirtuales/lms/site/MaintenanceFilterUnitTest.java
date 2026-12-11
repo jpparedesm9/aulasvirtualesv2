@@ -73,7 +73,7 @@ class MaintenanceFilterUnitTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/actuator", "/actuator/health", "/actuator/", "/api/public/site/home", "/api/auth/login", "/.well-known/jwks.json",
-            "/internal/x", "/api/webhooks/bunny-stream"})
+            "/internal/x", "/api/webhooks/video-service"})
     void exemptPathsPassWhileActive(String uri) throws Exception {
         assertThat(status(uri)).isEqualTo(200);
     }

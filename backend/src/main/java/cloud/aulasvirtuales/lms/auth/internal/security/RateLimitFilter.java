@@ -46,7 +46,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final int publicFilesPerMinute;
     /**
      * Routes with an identifier: the counter key is the template (not the path), so that switching course does not reset
-     * the limit. Each call to video-uploads creates an object in Bunny (by default 30 per minute and IP).
+     * the limit. Each call to video-uploads creates an object in the video provider (by default 30 per minute and IP).
      */
     private static final Pattern VIDEO_UPLOADS = Pattern.compile("^/api/tenant/courses/[^/]+/material/video-uploads$");
     private static final String VIDEO_UPLOADS_KEY = "/api/tenant/courses/{courseId}/material/video-uploads";
@@ -121,7 +121,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/auth/sso/exchange", props.ssoExchangePerMinute()),
                 Map.entry("/api/platform/settings/storage/test", 10),
                 Map.entry("/api/platform/settings/storage/prepare", 10),
-                Map.entry("/api/platform/settings/bunny/test", 10),
                 Map.entry("/api/platform/settings/video-service/test", 10),
                 Map.entry("/api/platform/settings/video-service/sync-origins", 10),
                 Map.entry("/api/platform/settings/paypal/test", 10),
@@ -145,9 +144,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 // Withdrawal request: besides the per-institution and per-day limit (WithdrawalService), a per-IP cap.
                 // Only the POST of the exact route counts: the history (GET) and /{id}/cancel are not limited here.
                 Map.entry("/api/tenant/withdrawals", props.withdrawalRequestPerMinute()),
-                // Bunny webhook: generous against legitimate bursts (several notices per video), but bounds abuse per IP
-                Map.entry("/api/webhooks/bunny-stream", 300),
-                // Video service webhook: same criterion as Bunny's
+                // Video service webhook: generous against legitimate bursts (several notices per video), but bounds abuse per IP
                 Map.entry("/api/webhooks/video-service", 300),
                 // RealtimeKit webhook: same criterion (several notices per meeting and recording)
                 Map.entry("/api/webhooks/realtimekit", 300),

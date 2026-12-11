@@ -311,24 +311,57 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
     }
 
-    /** The external_id of a Bunny video can only be a canonical lowercase GUID. */
+    /** The external_id of a video service video can only be a {@code vid_…} id: it ends up in URLs against the platform's project. */
     @Test
-    void restoreRejectsBunnyVideosWhoseExternalIdIsNotACanonicalGuid() throws Exception {
+    void restoreRejectsServiceVideosWithAnInvalidExternalId() throws Exception {
         populate();
         byte[] original = storage.bytes("t/" + t.tenantId() + "/prv/backups/" + backup(false) + ".zip");
         String row = "{\"id\":\"%s\",\"tenant_id\":\"" + t.tenantId() + "\",\"provider\":\"%s\",\"external_id\":%s,\"title\":\"Clase 1\",\"status\":\"READY\"}";
-        String guid = UUID.randomUUID().toString();
-        for (String bad : List.of("\"" + guid.toUpperCase() + "\"", "\"" + guid + "/../../library\"", "\"" + guid + "\\n\"", "\"" + guid.replace("-", "") + "\"",
-                "\"{" + guid + "}\"", "\"\"", "12345")) {
-            byte[] forged = forgeTable(original, "media_video", r -> { }, row.formatted(UUID.randomUUID(), "BUNNY", bad));
+        String vid = "vid_01HZX3K9M2Q4R5S6T7V8W9XYZ0";
+        for (String bad : List.of("\"" + vid.toLowerCase() + "\"", "\"" + vid + "/../../other\"", "\"" + vid + "\\n\"", "\"vid_123\"", "\"\"", "12345")) {
+            byte[] forged = forgeTable(original, "media_video", r -> { }, row.formatted(UUID.randomUUID(), "VIDEO_SERVICE", bad));
             assertRestoreRejected(forged, "invalid row in media_video");
         }
-        // a canonical GUID passes, and the format of the other providers is not this rule's concern
-        byte[] fine = forgeTable(original, "media_video", r -> { }, row.formatted(UUID.randomUUID(), "BUNNY", "\"" + guid + "\""),
+        // a well-formed id passes, and the format of the other providers is not this rule's concern
+        byte[] fine = forgeTable(original, "media_video", r -> { }, row.formatted(UUID.randomUUID(), "VIDEO_SERVICE", "\"" + vid + "\""),
                 row.formatted(UUID.randomUUID(), "YOUTUBE", "\"dQw4w9WgXcQ\""));
         var job = api.get(admin, "/api/tenant/backups/" + restore(importPackage(fine)));
         assertThat(job).hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
         assertThat(jdbcAsTenant("SELECT count(*)::text FROM media_video")).isEqualTo("2");
+        // the video service console refuses to change project while any institution has its videos: leave none behind
+        tenantSql(j -> j.update("DELETE FROM media_video WHERE provider = 'VIDEO_SERVICE'"));
+    }
+
+    /**
+     * A package made by an earlier version may bring videos of a provider that no longer exists, plus tables that are gone: the restore
+     * still completes, and those videos are removed together with their course items.
+     */
+    @Test
+    void restoringAPackageWithVideosOfARetiredProviderDropsThemAndKeepsTheRest() throws Exception {
+        World w = populate();
+        String section = TenantApi.json(api.post(admin, "/api/tenant/courses/" + w.courseId() + "/sections", "{\"title\":\"Vídeos\"}"), "$.id");
+        String items = "/api/tenant/sections/" + section + "/items";
+        String retired = TenantApi.json(api.post(admin, items, "{\"kind\":\"VIDEO\",\"url\":\"https://youtu.be/aaaaaaaaaaa\"}"), "$.id");
+        String kept = TenantApi.json(api.post(admin, items, "{\"kind\":\"VIDEO\",\"url\":\"https://youtu.be/dQw4w9WgXcQ\"}"), "$.id");
+        byte[] original = storage.bytes("t/" + t.tenantId() + "/prv/backups/" + backup(false) + ".zip");
+        byte[] old = forgeTable(original, "media_video", row -> {
+            if ("aaaaaaaaaaa".equals(row.path("external_id").asString())) {
+                row.put("provider", "LEGACY_PROVIDER");
+                row.put("external_id", "0f8fad5b-d9cb-469f-a165-70867728950e");
+            }
+        });
+        old = addTable(old, "media_collection", "{\"tenant_id\":\"" + t.tenantId() + "\",\"external_id\":\"x\"}");
+
+        var job = api.get(admin, "/api/tenant/backups/" + restore(importPackage(old)));
+
+        assertThat(job).hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+        assertThat(job).bodyJson().extractingPath("$.stats.warnings").asList()
+                .anyMatch(x -> x.toString().contains("media_collection"))
+                .anyMatch(x -> x.toString().startsWith("1 videos from a provider that is no longer supported"));
+        assertThat(jdbcAsTenant("SELECT string_agg(id::text, ',') FROM course_item WHERE section_id = '" + section + "'")).isEqualTo(kept)
+                .doesNotContain(retired);
+        assertThat(jdbcAsTenant("SELECT position::text FROM course_item WHERE id = '" + kept + "'")).isEqualTo("0");
+        assertThat(jdbcAsTenant("SELECT string_agg(external_id, ',') FROM media_video")).isEqualTo("dQw4w9WgXcQ");
     }
 
     private String jdbcAsTenant(String sql) {
@@ -750,7 +783,6 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "backup_job", "backup_policy",             // the backup history itself
                 "platform_audit",                          // platform audit, out of the institution's reach
                 "tenant_quota",                            // quota set by the platform: restoring a backup must not change it
-                "media_collection",                        // reference to the platform's Bunny library; it recreates itself
                 "site_home_revision",                      // publication history: not backed up
                 "forum_space", "forum_topic", "forum_post", "forum_reaction", "forum_read", "forum_report", "forum_attachment", "forum_activity", "forum_video", "forum_post_embedding", // the community is left out of the backup in this phase
                 "badge_award", "activity_mark",            // gamification: derives from the community, which is not backed up either
@@ -834,6 +866,32 @@ class BackupFlowTest extends AbstractIntegrationTest {
             for (var e : entries.entrySet()) {
                 zip.putNextEntry(new ZipEntry(e.getKey()));
                 zip.write(e.getValue());
+                zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
+    }
+
+    /** Adds to the package a table this version does not know, with one row. */
+    private static byte[] addTable(byte[] zipBytes, String table, String row) throws Exception {
+        tools.jackson.databind.ObjectMapper json = new tools.jackson.databind.ObjectMapper();
+        byte[] data = (row + "\n").getBytes(StandardCharsets.UTF_8);
+        String sha256 = BackupEngine.hex(java.security.MessageDigest.getInstance("SHA-256").digest(data));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zipBytes)); ZipOutputStream zip = new ZipOutputStream(out)) {
+            ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                byte[] content = in.readAllBytes();
+                if (e.getName().equals("manifest.json")) {
+                    tools.jackson.databind.node.ObjectNode manifest = (tools.jackson.databind.node.ObjectNode) json.readTree(content);
+                    ((tools.jackson.databind.node.ArrayNode) manifest.get("tables")).addObject().put("name", table).put("rows", 1).put("sha256", sha256);
+                    content = json.writeValueAsBytes(manifest);
+                    zip.putNextEntry(new ZipEntry("data/" + table + ".ndjson"));
+                    zip.write(data);
+                    zip.closeEntry();
+                }
+                zip.putNextEntry(new ZipEntry(e.getName()));
+                zip.write(content);
                 zip.closeEntry();
             }
         }

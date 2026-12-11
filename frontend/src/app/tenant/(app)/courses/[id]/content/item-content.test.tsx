@@ -160,7 +160,7 @@ describe('ItemContent — archivos y vídeo incrustado', () => {
       expect(audio.currentTime).toBe(42);
       expect(play).toHaveBeenCalled();
       expect(inlineCalls(spy)).toBe(2);
-      // Un segundo fallo inmediato no dispara otro refetch (sin bucles).
+      // A second immediate failure does not trigger another refetch (no loops).
       fireEvent.error(audio);
       await new Promise((r) => setTimeout(r, 50));
       expect(inlineCalls(spy)).toBe(2);
@@ -180,38 +180,39 @@ describe('ItemContent — archivos y vídeo incrustado', () => {
   });
 });
 
-describe('ItemContent — Bunny', () => {
+describe('ItemContent — hosted video', () => {
   beforeEach(() => { vi.restoreAllMocks(); });
 
-  const bunny = (status: string): MaterialItemDto => ({ ...base, id: 'b1', kind: 'VIDEO', title: 'Clase Bunny', link: null,
-    video: { videoId: 'mv2', provider: 'BUNNY', externalId: 'g-1', status: status as never, durationSeconds: 75, thumbnailUrl: null, embedUrl: null } });
+  const hosted = (status: string, provider: 'S3' | 'VIDEO_SERVICE' = 'VIDEO_SERVICE'): MaterialItemDto => ({ ...base, id: 'b1', kind: 'VIDEO', title: 'Clase alojada', link: null,
+    video: { videoId: 'mv2', provider, externalId: 'vid_1', status: status as never, durationSeconds: 75, thumbnailUrl: null, embedUrl: null } });
+  const iframePlayback = (embedUrl: string) => ({ type: 'iframe', protocol: 'video-service', playerOrigin: 'https://video.test', url: null, embedUrl, expiresAt: new Date(Date.now() + 900_000).toISOString() });
 
-  it('plays Bunny videos with a freshly signed URL and the right iframe permissions', async () => {
-    const signed = 'https://player.mediadelivery.net/embed/12345/g-1?token=abc&expires=9';
+  it('plays video-service videos with a freshly signed URL and the right iframe permissions', async () => {
+    const signed = 'https://video.test/embed/vid_1?t=abc';
     const calls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       calls.push(String(input));
-      if (String(input).endsWith('/playback')) return Response.json({ embedUrl: signed, expiresAt: new Date(Date.now() + 900_000).toISOString() });
+      if (String(input).endsWith('/playback')) return Response.json(iframePlayback(signed));
       return Response.json({});
     });
-    const { container } = render(<ItemContent courseId="c1" item={bunny('READY')} />);
-    const frame = await screen.findByTitle('Vídeo: Clase Bunny');
+    const { container } = render(<ItemContent courseId="c1" item={hosted('READY')} />);
+    const frame = await screen.findByTitle('Vídeo: Clase alojada');
     expect(frame).toHaveAttribute('src', signed);
-    expect(frame.getAttribute('allow')).toContain('encrypted-media');
+    expect(frame).toHaveAttribute('allow', 'fullscreen; autoplay');
     expect(calls).toContain('/bff/tenant/items/b1/playback');
     await expectNoA11yViolations(container, { iframes: false });
   });
 
   it('explains the wait while the video is still processing', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
-    render(<ItemContent courseId="c1" item={bunny('PROCESSING')} />);
+    render(<ItemContent courseId="c1" item={hosted('PROCESSING', 'S3')} />);
     expect(await screen.findByText(/El vídeo se está procesando/)).toBeInTheDocument();
     expect(fetch.mock.calls.some(([u]) => String(u).endsWith('/playback'))).toBe(false);
   });
 
   it('says the video failed without asking for a playback URL', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
-    render(<ItemContent courseId="c1" item={bunny('FAILED')} />);
+    render(<ItemContent courseId="c1" item={hosted('FAILED')} />);
     expect(await screen.findByText(/No se pudo procesar el vídeo/)).toBeInTheDocument();
     expect(fetch.mock.calls.some(([u]) => String(u).endsWith('/playback'))).toBe(false);
   });
@@ -225,19 +226,19 @@ describe('ItemContent — Bunny', () => {
       if (String(input).endsWith('/playback')) return Response.json({ status, code, detail: 'x' }, { status, headers: { 'Content-Type': 'application/problem+json' } });
       return Response.json({});
     });
-    render(<ItemContent courseId="c1" item={bunny('READY')} />);
+    render(<ItemContent courseId="c1" item={hosted('READY')} />);
     expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.queryByTitle('Vídeo: Clase Bunny')).toBeNull();
+    expect(screen.queryByTitle('Vídeo: Clase alojada')).toBeNull();
   });
 
   it('never mounts the player with an embed URL that is not https', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      if (String(input).endsWith('/playback')) return Response.json({ embedUrl: 'javascript:alert(1)', expiresAt: new Date(Date.now() + 900_000).toISOString() });
+      if (String(input).endsWith('/playback')) return Response.json(iframePlayback('javascript:alert(1)'));
       return Response.json({});
     });
-    render(<ItemContent courseId="c1" item={bunny('READY')} />);
+    render(<ItemContent courseId="c1" item={hosted('READY')} />);
     await waitFor(() => expect(screen.getByText('No se pudo cargar el reproductor. Vuelve a intentarlo.')).toBeInTheDocument());
-    expect(screen.queryByTitle('Vídeo: Clase Bunny')).toBeNull();
+    expect(screen.queryByTitle('Vídeo: Clase alojada')).toBeNull();
   });
 });
 
@@ -253,7 +254,7 @@ describe('ItemContent — S3', () => {
       if (String(input).endsWith('/playback')) {
         return Response.json({ type: 'file', embedUrl: null, url: `https://s3.test/clase.mp4?v=${++serial}`, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
       }
-      // Este caso no trata de los comentarios: el ítem no tiene espacio (sin panel).
+      // This case is not about comments: the item has no space (no panel).
       if (String(input).includes('/forum/video/by-item/')) return new Response(JSON.stringify({ status: 404, code: 'NOT_FOUND' }), { status: 404, headers: { 'content-type': 'application/problem+json' } });
       return Response.json({});
     });
@@ -317,11 +318,11 @@ describe('ItemContent — progreso', () => {
       expect(f.getAttribute('src')).toContain('enablejsapi=1');
       return f;
     })) as HTMLIFrameElement;
-    // Mensaje de otra ventana: ignorado.
+    // Message from another window: ignored.
     post(window, YT, { event: 'infoDelivery', info: { currentTime: 1, duration: 100, playerState: 1 } });
     post(window, YT, { event: 'onStateChange', info: 2 });
     expect(mutating(calls)).toHaveLength(0);
-    // Del propio iframe: tick + parada => un latido.
+    // From the iframe itself: tick + stop => one heartbeat.
     post(frame.contentWindow, YT, { event: 'infoDelivery', info: { currentTime: 3, duration: 100, playerState: 1 } });
     post(frame.contentWindow, YT, { event: 'onStateChange', info: 2 });
     await waitFor(() => expect(mutating(calls).some((c) => c.method === 'PUT' && c.url.endsWith('/items/v1/progress'))).toBe(true));
@@ -364,7 +365,7 @@ describe('ItemContent — vista previa con ahorro de datos', () => {
     const fetchPreview = mock();
     saver(pdf);
     expect(screen.getByText('guia.pdf')).toBeInTheDocument();
-    expect(screen.getAllByText('2.0 KB')).toHaveLength(1); // el tamaño del recuadro (el del pie lleva «· PDF»)
+    expect(screen.getAllByText('2.0 KB')).toHaveLength(1); // the size in the box (the footer one carries «· PDF»)
     await new Promise((r) => setTimeout(r, 30));
     expect(inlineCalls(fetchPreview)).toHaveLength(0);
     await userEvent.click(screen.getByRole('button', { name: 'Ver' }));

@@ -26,7 +26,7 @@ public final class AiDtos {
     public record AiSettingsView(List<SettingView> fields, boolean bedrockConfigured, boolean deepInfraConfigured,
                                 boolean anthropicConfigured) { }
 
-    /** Ausente = sin cambio; en blanco = borrar (no secretos) o conservar (secretos), como Bunny. */
+    /** Absent = unchanged; blank = delete (non-secrets) or keep (secrets). */
     public record AiSettingsUpdate(@Size(max = 32) String bedrockRegion, @Size(max = 128) String bedrockAccessKey, @Size(max = 128) String bedrockSecretKey,
                                    @Size(max = 256) String deepInfraApiKey, @Size(max = 512) String deepInfraBaseUrl,
                                    @Size(max = 256) String anthropicApiKey, @Size(max = 512) String anthropicBaseUrl,

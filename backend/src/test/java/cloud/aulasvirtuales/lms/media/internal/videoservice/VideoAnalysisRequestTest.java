@@ -9,7 +9,7 @@ import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
@@ -42,7 +42,7 @@ class VideoAnalysisRequestTest extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         fake.reset();
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         VideoServiceTestSettings.configure(settings, rootId, fake.baseUrl());
         tenant = fixtures.provision("var").tenantId();
         tenants.add(tenant);
@@ -238,18 +238,13 @@ class VideoAnalysisRequestTest extends AbstractIntegrationTest {
 
     @Test
     void otherProvidersAreNotReadyAndTheServiceIsNotCalled() {
-        UUID bunny = UUID.randomUUID();
         UUID youtube = UUID.randomUUID();
         sql(tenant, jdbc -> {
-            jdbc.update("""
-                    INSERT INTO media_video(id, tenant_id, provider, external_id, title, status, encode_progress, declared_size_bytes)
-                    VALUES (?, ?, 'BUNNY', ?, 'Clase', 'READY', 100, 1000)""", bunny, tenant, "guid-" + bunny);
             jdbc.update("""
                     INSERT INTO media_video(id, tenant_id, provider, external_id, title, status, encode_progress, declared_size_bytes)
                     VALUES (?, ?, 'YOUTUBE', 'dQw4w9WgXcQ', 'Clase', 'READY', 100, 0)""", youtube, tenant);
             return null;
         });
-        assertThat(errorOf(bunny, false)).isEqualTo(ErrorCode.VIDEO_NOT_READY);
         assertThat(errorOf(youtube, true)).isEqualTo(ErrorCode.VIDEO_NOT_READY);
         assertThat(fake.requests()).isEmpty();
     }

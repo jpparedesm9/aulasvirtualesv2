@@ -20,7 +20,7 @@ import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeOidc;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TenantDomainTestData;
@@ -96,7 +96,7 @@ class SsoFlowTest extends AbstractIntegrationTest {
         fake.reset();
         jdbc = new JdbcTemplate(dataSource);
         domains = new TenantDomainTestData(dataSource);
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         int n = IPS.incrementAndGet();
         ip = "198.51." + (100 + n / 250) + "." + (1 + n % 250);
         settings.update(rootId, Map.of(SettingKeys.AUTH_GOOGLE_CLIENT_ID, CLIENT_ID, SettingKeys.AUTH_GOOGLE_CLIENT_SECRET, "flow-secret-0001"));

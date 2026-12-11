@@ -11,8 +11,7 @@ import java.util.UUID;
 /**
  * Interface: Videos
  *
- * API of the media module: YouTube, Bunny Stream and the in-house video service (signed TUS upload, direct upload to a bucket, video
- * quota and remote deletion). S3 videos are registered by this module but their URL is signed by {@link cloud.aulasvirtuales.lms.storage.Assets}.
+ * API of the media module: YouTube and the in-house video service (direct upload to a bucket, video quota and remote deletion). S3 videos are registered by this module but their URL is signed by {@link cloud.aulasvirtuales.lms.storage.Assets}.
  *
  * The methods that call an external provider (create, complete, refresh) run without a transaction: no connection is held
  * while waiting for the remote API.
@@ -72,17 +71,10 @@ public interface Videos {
     /**
      * Function: delete
      *
-     * Deletes the record; if it is a Bunny or video service one, it enqueues the remote deletion in the same transaction (it does not wait for the
+     * Deletes the record; if it is a video service one, it enqueues the remote deletion in the same transaction (it does not wait for the
      * provider).
      */
     void delete(UUID videoId);
-
-    /**
-     * Function: bunnyConfigured
-     *
-     * Is there a Bunny library and API key? Without them teachers continue with files, links and YouTube.
-     */
-    boolean bunnyConfigured();
 
     /**
      * Function: videoServiceConfigured
@@ -90,42 +82,6 @@ public interface Videos {
      * Is the video service configured (URL, project, key and secrets)? Without it, VIDEO_SERVICE is not a possible destination.
      */
     boolean videoServiceConfigured();
-
-    /**
-     * Function: createRemote
-     *
-     * Creates the video in Bunny (and the institution's collection if it does not exist yet). Without a transaction.
-     *
-     * Throws:
-     *
-     *    409 MEDIA_NOT_CONFIGURED if Bunny is not configured; 502 MEDIA_PROVIDER_ERROR if the provider fails.
-     */
-    RemoteVideo createRemote(String title);
-
-    /**
-     * Function: registerBunny
-     *
-     * Registers a video already created in Bunny (CREATED), reserving {@code declaredBytes} of quota until Bunny gives its real size.
-     */
-    VideoView registerBunny(RemoteVideo remote, String title, long declaredBytes, UUID createdBy);
-
-    /**
-     * Function: signUpload
-     *
-     * 24 h TUS signature (also to renew).
-     *
-     * Throws:
-     *
-     *    404 if it is not a Bunny video of the institution; 409 if it no longer awaits upload.
-     */
-    TusUpload signUpload(UUID videoId);
-
-    /**
-     * Function: discardRemote
-     *
-     * Enqueues the deletion in Bunny of a video that never got registered; it never blocks.
-     */
-    void discardRemote(RemoteVideo remote);
 
     /**
      * Function: createRemoteUpload
@@ -186,8 +142,8 @@ public interface Videos {
     /**
      * Function: videoBytesInUse
      *
-     * Video bytes of the current institution (S3 + Bunny): actual for the READY ones + declared for the pending ones (S3: only the last
-     * 24 h).
+     * Video bytes of the current institution (S3 + video service): actual for the READY ones + declared for the pending ones (S3: only
+     * the last 24 h).
      */
     long videoBytesInUse();
 
@@ -224,24 +180,24 @@ public interface Videos {
     /**
      * Function: staleUploads
      *
-     * Abandoned uploads created before {@code before}, from the configured providers: Bunny CREATED/UPLOADING; video service
-     * CREATED or FAILED due to an expired reservation.
+     * Abandoned uploads of the video service created before {@code before}: CREATED or FAILED due to an expired reservation. Empty if
+     * the service is not configured.
      */
     List<UUID> staleUploads(Instant before);
 
     /**
      * Function: confirmAbandoned
      *
-     * Before cleaning up abandoned uploads: rereads each candidate at its provider ({@link #refreshFromProvider}, without a transaction) and
-     * returns those that Bunny still sees as CREATED/UPLOADING or no longer knows (404), and those that the video service reports as failed or
-     * deleted by the upload (or does not know). If the API does not respond, the candidate is skipped.
+     * Before cleaning up abandoned uploads: rereads each candidate in the video service ({@link #refreshFromProvider}, without a
+     * transaction) and returns those that the service reports as failed or deleted by the upload (or does not know). If the API does not
+     * respond, the candidate is skipped.
      */
     Set<UUID> confirmAbandoned(Collection<UUID> candidates);
 
     /**
      * Function: lockAbandoned
      *
-     * With the course already locked: locks the row if it is still abandoned (CREATED/UPLOADING or FAILED due to 404).
+     * With the course already locked: locks the row if it is still abandoned (FAILED because its upload never finished).
      *
      * Returns:
      *
@@ -261,15 +217,22 @@ public interface Videos {
     boolean deleteAbandoned(UUID videoId);
 
     /**
+     * Function: retiredVideos
+     *
+     * Videos of the current institution that a restored backup brought from a provider this version no longer supports. They are kept
+     * as unplayable placeholders only until {@code material} removes them with their items, in the same restore transaction.
+     */
+    List<UUID> retiredVideos();
+
+    /**
      * Function: refreshFromProvider
      *
-     * Rereads the state in its provider's API, Bunny or video service (without a transaction during the call), and publishes
-     * {@link VideoStatusChanged} if it changed. Only the API's state counts; 404 moves to FAILED ({@code bunny-not-found} /
-     * {@code remote-not-found}). A READY video is never downgraded.
+     * Rereads the state in the video service's API (without a transaction during the call), and publishes {@link VideoStatusChanged} if
+     * it changed. Only the API's state counts; 404 moves to FAILED ({@code remote-not-found}). A READY video is never downgraded.
      *
      * Returns:
      *
-     *    Empty if its provider is not configured, the video is not remote or the API did not respond.
+     *    Empty if the service is not configured, the video is not one of its videos or the API did not respond.
      */
     Optional<VideoView> refreshFromProvider(UUID videoId);
 
@@ -288,9 +251,9 @@ public interface Videos {
     /**
      * Function: playbackUrl
      *
-     * Playback URL according to the provider: Bunny signed for 15 min (409 VIDEO_NOT_READY / MEDIA_NOT_CONFIGURED), YouTube without cookies or
-     * the video service (PROCESSING or READY, local token, no HTTP call). An S3 video gives 404: its URL is signed by {@code material}
-     * with {@code Assets}.
+     * Playback URL according to the provider: YouTube without cookies, or the video service (PROCESSING or READY, local token, no HTTP
+     * call; 409 VIDEO_NOT_READY / MEDIA_NOT_CONFIGURED). An S3 video gives 404: its URL is signed by {@code material} with
+     * {@code Assets}.
      */
     PlaybackUrl playbackUrl(UUID videoId);
 

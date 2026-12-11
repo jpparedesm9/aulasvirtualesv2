@@ -142,7 +142,7 @@ public class MaterialController {
         return material.requestFileUpload(courseId, b.filename(), b.contentType(), b.sizeBytes());
     }
 
-    /** Unión discriminada por {@code provider} (VIDEO_SERVICE, S3 o BUNNY según la institución). Puede llevar una firma: nunca se cachea. */
+    /** Union discriminated by {@code provider} (VIDEO_SERVICE or S3 depending on the institution). It carries a signed URL: never cached. */
     @PostMapping("/courses/{courseId}/material/video-uploads")
     public ResponseEntity<VideoUploadTicket> videoUpload(@PathVariable UUID courseId, @Valid @RequestBody CreateVideoUpload b) {
         VideoUploadTicket ticket = material.createVideoUpload(courseId, b.sectionId(), b.title(), b.filename(), b.sizeBytes(), b.contentType(),
@@ -166,7 +166,7 @@ public class MaterialController {
         return material.courseQuota(courseId);
     }
 
-    /** URL firmada (Bunny 15 min, S3 1 h): nunca se cachea (ni en el navegador ni en el BFF). */
+    /** Signed URL (video service or S3): never cached (neither in the browser nor in the BFF). */
     @GetMapping("/items/{itemId}/playback")
     public ResponseEntity<PlaybackView> playback(@PathVariable UUID itemId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.playback(itemId));

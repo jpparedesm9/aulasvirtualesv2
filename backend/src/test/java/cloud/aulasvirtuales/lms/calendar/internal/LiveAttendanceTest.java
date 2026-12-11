@@ -17,7 +17,7 @@ import cloud.aulasvirtuales.lms.enrollment.Enrollments;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeRealtimeKit;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
@@ -77,7 +77,7 @@ class LiveAttendanceTest extends AbstractIntegrationTest {
     void seed() {
         rtk.reset();
         when(clock.now()).thenReturn(BEFORE);
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         configureRealtimeKit();
         t = fixtures.provision("liveatt");
         api = new TenantApi(mvc, t.host());

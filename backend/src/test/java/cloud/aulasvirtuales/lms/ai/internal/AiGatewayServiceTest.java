@@ -29,7 +29,7 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.AiTestSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeAnthropic;
 import cloud.aulasvirtuales.lms.support.FakeBedrock;
 import cloud.aulasvirtuales.lms.support.FakeDeepInfra;
@@ -83,7 +83,7 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
         FakeDeepInfra.get().reset();
         FakeBedrock.get().reset();
         FakeAnthropic.get().reset();
-        root = BunnyTestSettings.rootId(dataSource);
+        root = PlatformRoot.rootId(dataSource);
         AiTestSettings.configure(settings, root);
         settings.update(root, Map.of(SettingKeys.AI_QUEUE_MAX_WAIT_MS, "1000", SettingKeys.AI_QUEUE_FALLBACK_WAIT_MS, "500",
                 SettingKeys.AI_RETRY_FAST_FAIL_MS, "10000", SettingKeys.AI_PROVIDER_TIMEOUT_MS, "5000",

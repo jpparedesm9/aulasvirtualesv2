@@ -9,7 +9,7 @@ import static org.mockito.Mockito.verify;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.media.internal.MediaService;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.DocumentsTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
@@ -45,7 +45,7 @@ class VideoServiceWebhookDocumentsTest extends AbstractIntegrationTest {
         fake.reset();
         jdbc = new JdbcTemplate(dataSource);
         jdbc.update("DELETE FROM media_document_job");
-        actor = BunnyTestSettings.rootId(dataSource);
+        actor = PlatformRoot.rootId(dataSource);
         VideoServiceTestSettings.configure(settings, actor, fake.baseUrl());
         DocumentsTestSettings.configure(settings, actor, fake.baseUrl());
         job = UUID.randomUUID();

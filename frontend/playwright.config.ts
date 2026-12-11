@@ -1,24 +1,24 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// URL del backend real (perfil dev). Configurable para máquinas con el 8080 ocupado.
+// URL of the real backend (dev profile). Configurable for machines with port 8080 taken.
 const apiBaseUrl = process.env.E2E_API_BASE_URL ?? 'http://localhost:8080';
-// Puerto del servidor de desarrollo del frontend (y de los tenants `<slug>.localhost:<puerto>`): para máquinas con el 3000 ocupado.
+// Port of the frontend development server (and of the `<slug>.localhost:<port>` tenants): for machines with port 3000 taken.
 const frontendPort = process.env.E2E_FRONTEND_PORT ?? '3000';
-// Sin S3 externo no hay valor por defecto: las pruebas que suben archivos se omiten (ver `hasStorage` en e2e/fixtures.ts).
+// Without an external S3 there is no default: the tests that upload files are skipped (see `hasStorage` in e2e/fixtures.ts).
 const storageOrigins = process.env.E2E_STORAGE_ORIGINS ?? '';
-// Servicio de vídeo simulado (material-video-service.spec.ts): «bucket» del PUT en el fake (connect-src) y entrega https servida con
-// page.route (frame-src). Mismos valores por defecto que e2e/support/fake-video-service-api.ts.
+// Fake video service (material-video-service.spec.ts): the PUT «bucket» in the fake (connect-src) and https delivery served with
+// page.route (frame-src). Same defaults as e2e/support/fake-video-service-api.ts.
 const videoServiceOrigins = process.env.E2E_VIDEO_SERVICE_ORIGINS
   ?? `http://127.0.0.1:${process.env.E2E_VIDEO_SERVICE_PORT ?? 18091} ${process.env.E2E_VIDEO_SERVICE_DELIVERY_ORIGIN ?? 'https://vp-delivery.e2e.test'}`;
-// Contenido SCORM: en la e2e la contenedora la sirve el espejo de desarrollo del backend (`/api/dev/scorm/…`), así que su origen es el del
-// backend (frame-src). El backend necesita SCORM_CONTENT_BASE_URL=<backend>/api/dev/scorm y SCORM_SIGNING_KEY.
+// SCORM content: in e2e the container is served by the development mirror of the backend (`/api/dev/scorm/…`), so its origin is the
+// backend one (frame-src). The backend needs SCORM_CONTENT_BASE_URL=<backend>/api/dev/scorm and SCORM_SIGNING_KEY.
 const scormContentOrigin = process.env.E2E_SCORM_CONTENT_ORIGIN ?? new URL(apiBaseUrl).origin;
 const chromium = { ...devices['Desktop Chrome'], ...(process.env.E2E_CHROMIUM ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM } } : {}) };
-// Con el servicio de vídeo configurado, es el destino por defecto de TODAS las instituciones: su spec va en un proyecto aparte, como
-// `teardown` de chromium, para que corra cuando el resto (que sube a S3/Bunny) ha terminado, aunque algo haya fallado, y nunca a la vez.
-// Lo deja «sin configurar» al acabar. Un filtro de fichero lo sigue incluyendo detrás (y sin E2E_PLATFORM_* se omite).
+// Once configured, the video service is the default destination of ALL institutions: its spec goes in a separate project, as the
+// `teardown` of chromium, so it runs when the rest (which uploads to S3) has finished, even if something failed, and never at the same
+// time. It leaves the service «not configured» when done. A file filter still includes it afterwards (and without E2E_PLATFORM_* it is skipped).
 const VIDEO_SERVICE_SPEC = /material-video-service\.spec\.ts$/;
-// Suite móvil (Pixel 7, 320 px): reflow y ahorro de datos. Va en su propio proyecto (`make e2e-mobile`) y `chromium` no la repite.
+// Mobile suite (Pixel 7, 320 px): reflow and data saver. It has its own project (`make e2e-mobile`) and `chromium` does not repeat it.
 const MOBILE_SPECS = /(mobile-reflow|data-saver)\.spec\.ts$/;
 
 export default defineConfig({
@@ -42,11 +42,11 @@ export default defineConfig({
       STORAGE_ORIGINS: storageOrigins,
       VIDEO_SERVICE_ORIGINS: videoServiceOrigins,
       SCORM_CONTENT_ORIGIN: scormContentOrigin,
-      // Página de pago (/pagar): orígenes extra de la CSP además de los fijos del Paybox y jQuery.
+      // Payment page (/pagar): extra CSP origins besides the fixed Paybox and jQuery ones.
       PAGOPLUX_ORIGINS: process.env.E2E_PAGOPLUX_ORIGINS ?? '',
     },
   },
-  // E2E_CHROMIUM: ruta a un Chromium ya instalado (entornos sin acceso a la descarga de Playwright).
+  // E2E_CHROMIUM: path to an already installed Chromium (environments that cannot download the Playwright one).
   projects: [
     { name: 'chromium', use: chromium, testIgnore: [VIDEO_SERVICE_SPEC, MOBILE_SPECS], teardown: 'video-service' },
     { name: 'video-service', use: chromium, testMatch: VIDEO_SERVICE_SPEC },

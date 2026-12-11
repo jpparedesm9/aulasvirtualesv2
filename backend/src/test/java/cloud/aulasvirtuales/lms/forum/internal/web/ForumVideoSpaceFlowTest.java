@@ -2,9 +2,6 @@ package cloud.aulasvirtuales.lms.forum.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cloud.aulasvirtuales.lms.settings.PlatformSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
-import cloud.aulasvirtuales.lms.support.FakeBunny;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -16,9 +13,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
@@ -27,15 +22,6 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
  * el mismo 404 de «no existe» y no deja filas. Los conteos se acotan a ids propios (nunca a la tabla entera).
  */
 class ForumVideoSpaceFlowTest extends ForumFlowSupport {
-
-    @Autowired PlatformSettings settings;
-
-    private UUID rootId;
-
-    @AfterEach
-    void clearBunny() {
-        if (rootId != null) BunnyTestSettings.clear(settings, rootId);
-    }
 
     private static String body(MvcTestResult r) {
         try {
@@ -48,12 +34,6 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
     private String byItemUrl(String itemId) { return forum() + "/video/by-item/" + itemId; }
 
     private MvcTestResult byItem(String token, String itemId) { return api.get(token, byItemUrl(itemId)); }
-
-    private void bunnyProvider(boolean enabled) {
-        tenantSql(j -> j.update("""
-                INSERT INTO tenant_quota(tenant_id, video_provider) VALUES (?, ?)
-                ON CONFLICT (tenant_id) DO UPDATE SET video_provider = EXCLUDED.video_provider""", t.tenantId(), enabled ? "BUNNY" : null));
-    }
 
     private String section(boolean published) {
         var s = api.post(teacher, "/api/tenant/courses/" + courseId + "/sections", "{\"title\":\"Semana\"}");
@@ -69,7 +49,6 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
 
     /** Vídeo S3 listo (ticket, PUT en memoria, completar), en borrador. */
     private String s3Video(String sectionId) {
-        bunnyProvider(false);
         var r = api.post(teacher, "/api/tenant/courses/" + courseId + "/material/video-uploads",
                 "{\"sectionId\":\"%s\",\"filename\":\"clase.mp4\",\"sizeBytes\":3,\"contentType\":\"video/mp4\"}".formatted(sectionId));
         assertThat(r).hasStatus(201).bodyJson().extractingPath("$.provider").isEqualTo("S3");
@@ -179,7 +158,7 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
     // ---------------------------------------------------------------- 404 idéntico y sin filas
 
     @Test
-    void bunnyAndYoutubeVideosAre404AndCreateNothing() {
+    void youtubeVideosAre404AndCreateNothing() {
         String sec = section(true);
         String expected = notFoundBody();
 
@@ -188,21 +167,7 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
         String youtube = TenantApi.json(yt, "$.id");
         publishItem(youtube);
 
-        rootId = BunnyTestSettings.rootId(dataSource);
-        BunnyTestSettings.configure(settings, rootId);
-        FakeBunny.get().reset();
-        bunnyProvider(true);
-        var b = api.post(teacher, "/api/tenant/courses/" + courseId + "/material/video-uploads",
-                "{\"sectionId\":\"%s\",\"filename\":\"b.mp4\",\"sizeBytes\":1000,\"contentType\":\"video/mp4\"}".formatted(sec));
-        assertThat(b).hasStatus(201);
-        String bunny = TenantApi.json(b, "$.itemId");
-        publishItem(bunny);
-        // incluso READY, un vídeo de Bunny no admite comentarios en esta versión (solo el proveedor S3)
-        tenantSql(j -> j.update("UPDATE media_video SET status = 'READY' WHERE id = (SELECT video_id FROM course_item WHERE id = ?::uuid)", bunny));
-
-        for (String item : List.of(youtube, bunny)) {
-            for (String token : List.of(student, teacher)) assertIdentical404(byItem(token, item), item, expected);
-        }
+        for (String token : List.of(student, teacher)) assertIdentical404(byItem(token, youtube), youtube, expected);
         assertThat(videoSpacesOfCourse()).isZero();
         assertThat(videoRowsOfCourse()).isZero();
     }
@@ -247,7 +212,6 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
 
     @Test
     void videoNotReadyIs404() {
-        bunnyProvider(false);
         String sec = section(true);
         var r = api.post(teacher, "/api/tenant/courses/" + courseId + "/material/video-uploads",
                 "{\"sectionId\":\"%s\",\"filename\":\"clase.mp4\",\"sizeBytes\":3,\"contentType\":\"video/mp4\"}".formatted(sec));

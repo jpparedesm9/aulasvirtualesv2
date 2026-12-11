@@ -10,8 +10,8 @@ import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.storage.UploadRequest;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
 import java.time.Year;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -24,7 +24,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Import(MaterialFlowSupport.MemoryStorage.class)
-class MaterialCleanupTest extends VideoFlowSupport {
+class MaterialCleanupTest extends VideoServiceFlowSupport {
 
     @Autowired MaterialJobs jobs;
     @Autowired Assets assets;
@@ -42,118 +42,126 @@ class MaterialCleanupTest extends VideoFlowSupport {
         return ticket.assetId();
     }
 
+    /** The reservation expired in the service: it reports the upload as failed. */
+    void expireInService(String vid) {
+        service.setStatus(vid, "failed", null, null);
+        service.setError(vid, "UPLOAD_EXPIRED");
+    }
+
+    void createdAgo(String vid, String interval) {
+        tenantSql(jdbc -> jdbc.update("UPDATE media_video SET created_at = now() - ?::interval WHERE external_id = ?", interval, vid));
+    }
+
     @Test
     void abandonedVideoUploadsAreRemovedAfter48Hours() {
         String s = section("Vídeos");
-        String old = videoItem(s, "vieja.mp4", 100);
-        String recent = videoItem(s, "nueva.mp4", 100);
-        String oldGuid = guidOf(old);
-        age("UPDATE media_video SET created_at = now() - interval '49 hours' WHERE external_id = ?", oldGuid);
+        String old = serviceVideoItem(s, "vieja.mp4", 100);
+        String recent = serviceVideoItem(s, "nueva.mp4", 100);
+        String oldId = serviceIdOf(old);
+        String recentId = serviceIdOf(recent);
+        createdAgo(oldId, "49 hours");
+        expireInService(oldId);
 
         MaterialService.CleanupResult r = cleanup();
         assertThat(r.staleVideos()).isEqualTo(1);
         assertThat(itemTitles(teacher, s)).containsExactly("nueva");
         assertThat((java.util.List<Object>) cloud.aulasvirtuales.lms.support.TenantApi.json(getMaterial(teacher, false), "$.sections[0].items[*].position"))
-                .containsExactly(0);                                // posiciones densas tras quitar el ítem
-        assertThat(deletionQueued(oldGuid)).isTrue();
-        assertThat(deletionQueued(guidOf(recent))).isFalse();
+                .containsExactly(0);                                // dense positions after removing the item
+        assertThat(deletionQueued(oldId)).isTrue();
+        assertThat(deletionQueued(recentId)).isFalse();
         assertThat(videoBytesUsed()).isEqualTo(100);
     }
 
     @Test
     void videosThatFinishedUploadingAreNeverCleanedAsAbandoned() {
         String s = section("Vídeos");
-        String item = videoItem(s, "procesando.mp4", 100);
-        String guid = guidOf(item);
-        tenantSql(jdbc -> jdbc.update("UPDATE media_video SET status = 'PROCESSING', created_at = now() - interval '72 hours' WHERE external_id = ?", guid));
+        String vid = serviceIdOf(serviceVideoItem(s, "procesando.mp4", 100));
+        tenantSql(jdbc -> jdbc.update("UPDATE media_video SET status = 'PROCESSING', created_at = now() - interval '72 hours' WHERE external_id = ?", vid));
         assertThat(cleanup().staleVideos()).isZero();
         assertThat(itemTitles(teacher, s)).containsExactly("procesando");
     }
 
-    /** Si la subida termina entre la relectura en Bunny y el bloqueo del curso, el vídeo y su ítem se conservan. */
+    /** If the upload finishes between the re-read in the service and the course lock, the video and its item are kept. */
     @Test
     void anUploadThatFinishesWhileWaitingForTheCourseLockIsKept() {
         String s = section("Vídeos");
-        String item = videoItem(s, "tardia.mp4", 100);
-        String guid = guidOf(item);
-        age("UPDATE media_video SET created_at = now() - interval '49 hours' WHERE external_id = ?", guid);
+        String vid = serviceIdOf(serviceVideoItem(s, "tardia.mp4", 100));
+        createdAgo(vid, "49 hours");
+        expireInService(vid);
         AtomicInteger calls = new AtomicInteger();
         doAnswer(inv -> {
             Object confirmed = inv.callRealMethod();
-            // Bunny aún decía «Created», pero entretanto el webhook dejó el vídeo en PROCESSING
+            // the service reported it as expired, but meanwhile the webhook left the video in PROCESSING
             calls.incrementAndGet();
-            age("UPDATE media_video SET status = 'PROCESSING' WHERE external_id = ?", guid);
+            age("UPDATE media_video SET status = 'PROCESSING', error = NULL WHERE external_id = ?", vid);
             return confirmed;
         }).when(videos).confirmAbandoned(anyCollection());
 
         assertThat(cleanup().staleVideos()).isZero();
         assertThat(calls).hasValue(1);
         assertThat(itemTitles(teacher, s)).containsExactly("tardia");
-        assertThat(deletionQueued(guid)).isFalse();
+        assertThat(deletionQueued(vid)).isFalse();
     }
 
-    /** I-2: un respaldo restaurado trae la fila CREATED de hace días, pero en Bunny el vídeo terminó: se relee y no se borra. */
+    /** I-2: a restored backup brings the CREATED row from days ago, but the video finished in the service: it is re-read and kept. */
     @Test
-    void anOldCreatedRowWhoseVideoIsReadyInBunnyIsKept() {
+    void anOldCreatedRowWhoseVideoIsReadyInTheServiceIsKept() {
         String s = section("Vídeos");
-        String item = videoItem(s, "restaurada.mp4", 100);
-        String guid = guidOf(item);
-        age("UPDATE media_video SET created_at = now() - interval '10 days' WHERE external_id = ?", guid);
-        bunny.setStatus(guid, 4, 60, 500);
+        String item = serviceVideoItem(s, "restaurada.mp4", 100);
+        String vid = serviceIdOf(item);
+        createdAgo(vid, "10 days");
+        service.setStatus(vid, "ready", 60.0, 500L);
 
         assertThat(cleanup().staleVideos()).isZero();
         assertThat(itemTitles(teacher, s)).containsExactly("restaurada");
         assertThat(videoStatusOf(item)).isEqualTo("READY");
-        assertThat(deletionQueued(guid)).isFalse();
-        assertThat(bunny.count("GET", "/videos/" + guid)).isEqualTo(1);
+        assertThat(deletionQueued(vid)).isFalse();
+        assertThat(service.count("GET", "/v1/videos/" + vid)).isEqualTo(1);
     }
 
-    /** I-2: si Bunny ya no conoce el vídeo (404), la subida abandonada sí se limpia. */
+    /** I-2: if the service no longer knows the video (404), the abandoned upload is cleaned up. */
     @Test
-    void anAbandonedUploadThatBunnyNoLongerKnowsIsRemoved() {
+    void anAbandonedUploadThatTheServiceNoLongerKnowsIsRemoved() {
         String s = section("Vídeos");
-        String item = videoItem(s, "perdida.mp4", 100);
-        String guid = guidOf(item);
-        age("UPDATE media_video SET created_at = now() - interval '49 hours' WHERE external_id = ?", guid);
-        bunny.reset();
+        String vid = serviceIdOf(serviceVideoItem(s, "perdida.mp4", 100));
+        createdAgo(vid, "49 hours");
+        service.failWith("GET", "/v1/videos/" + vid, 404, "NOT_FOUND");
 
         assertThat(cleanup().staleVideos()).isEqualTo(1);
         assertThat(itemTitles(teacher, s)).isEmpty();
         assertThat(videoBytesUsed()).isZero();
-        tenantSql(jdbc -> assertThat(jdbc.queryForObject("SELECT count(*) FROM media_video WHERE external_id = ?", Integer.class, guid)).isZero());
+        tenantSql(jdbc -> assertThat(jdbc.queryForObject("SELECT count(*) FROM media_video WHERE external_id = ?", Integer.class, vid)).isZero());
     }
 
-    /** I-2: si Bunny no responde no se decide nada (se reintenta en la siguiente pasada). */
+    /** I-2: if the service does not respond nothing is decided (retried on the next pass). */
     @Test
-    void nothingIsRemovedWhenBunnyCannotBeRead() {
+    void nothingIsRemovedWhenTheServiceCannotBeRead() {
         String s = section("Vídeos");
-        String item = videoItem(s, "callada.mp4", 100);
-        String guid = guidOf(item);
-        age("UPDATE media_video SET created_at = now() - interval '49 hours' WHERE external_id = ?", guid);
-        bunny.failWith("GET", "/videos/", 500);
+        String vid = serviceIdOf(serviceVideoItem(s, "callada.mp4", 100));
+        createdAgo(vid, "49 hours");
+        service.failWith("GET", "/v1/videos/*", 500, "INTERNAL");
 
         assertThat(cleanup().staleVideos()).isZero();
         assertThat(itemTitles(teacher, s)).containsExactly("callada");
-        assertThat(deletionQueued(guid)).isFalse();
+        assertThat(deletionQueued(vid)).isFalse();
     }
 
-    /** M-4: sin Bunny configurado la fase de vídeos se salta entera (ni lecturas ni borrados); el resto de la limpieza sigue. */
+    /** M-4: without the video service configured the video phase is skipped entirely; the rest of the cleanup goes on. */
     @Test
-    void withoutBunnyTheVideoPhaseIsSkipped() {
+    void withoutTheVideoServiceTheVideoPhaseIsSkipped() {
         String s = section("Vídeos");
-        String item = videoItem(s, "huerfana.mp4", 100);
-        String guid = guidOf(item);
-        age("UPDATE media_video SET created_at = now() - interval '49 hours' WHERE external_id = ?", guid);
+        String vid = serviceIdOf(serviceVideoItem(s, "huerfana.mp4", 100));
+        createdAgo(vid, "49 hours");
         String pending = ticket(teacher, "nunca-subido.pdf", "application/pdf", 4);
         age("UPDATE asset SET created_at = now() - interval '25 hours' WHERE id = ?::uuid", pending);
-        BunnyTestSettings.clear(settings, rootId);
+        VideoServiceTestSettings.clear(settings, rootId);
 
         MaterialService.CleanupResult r = cleanup();
         assertThat(r.staleVideos()).isZero();
         assertThat(r.pendingAssets()).isEqualTo(1);
         assertThat(itemTitles(teacher, s)).containsExactly("huerfana");
-        assertThat(bunny.count("GET", "/videos")).isZero();
-        assertThat(deletionQueued(guid)).isFalse();
+        assertThat(service.count("GET", "/v1/videos/*")).isZero();
+        assertThat(deletionQueued(vid)).isFalse();
     }
 
     @Test

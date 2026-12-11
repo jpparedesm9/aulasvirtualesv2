@@ -20,7 +20,7 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.storage.AssetView;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.storage.ImportRequest;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeRealtimeKit;
 import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -105,7 +105,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         storage.copyFails(false);
         storage.copyUnsupported(false);
         storage.failDeletes(false);
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         configureRealtimeKit();
         t = fixtures.provision("recimp");
         // 2026-11-03T03:00Z is 22:00 on day 2 in Guayaquil: the file name carries the date in the event's time zone

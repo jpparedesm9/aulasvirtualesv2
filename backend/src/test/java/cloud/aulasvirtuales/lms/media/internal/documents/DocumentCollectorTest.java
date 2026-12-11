@@ -9,7 +9,7 @@ import cloud.aulasvirtuales.lms.media.DocumentConversionView;
 import cloud.aulasvirtuales.lms.media.DocumentConversions;
 import cloud.aulasvirtuales.lms.media.DocumentConverted;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.DocumentsTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
@@ -72,7 +72,7 @@ class DocumentCollectorTest extends AbstractIntegrationTest {
         fake.reset();
         jdbc = new JdbcTemplate(dataSource);
         jdbc.update("DELETE FROM media_document_job");
-        actor = BunnyTestSettings.rootId(dataSource);
+        actor = PlatformRoot.rootId(dataSource);
         DocumentsTestSettings.configure(settings, actor, fake.baseUrl());
         events.converted.clear();
         events.failed.clear();

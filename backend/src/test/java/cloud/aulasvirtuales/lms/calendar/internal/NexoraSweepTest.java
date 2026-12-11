@@ -14,7 +14,7 @@ import cloud.aulasvirtuales.lms.calendar.internal.nexora.NexoraConfigProvider;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeNexora;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.time.Duration;
@@ -61,7 +61,7 @@ class NexoraSweepTest extends AbstractIntegrationTest {
     @BeforeEach
     void seed() {
         nexora.reset();
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         // only the key: the webhook was never connected, and reconciliation must not depend on it
         settings.update(rootId, nexora.keyOnlySettings());
         t = fixtures.provision("nxsweep");

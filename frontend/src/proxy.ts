@@ -161,9 +161,8 @@ export function proxy(request: NextRequest) {
   // Only well-formed origins (originOf discards garbage, `;` and quotes); 'null' is the opaque origin of data:/blob:.
   const parseOrigins = (raw: string | undefined) => (raw ?? '').split(/[\s,]+/).map(originOf).filter((o) => o && o !== 'null');
   const origins = parseOrigins(process.env.STORAGE_ORIGINS);
-  // Bunny CDN (thumbnails): https only, with a host of letters, digits, dots and hyphens (URL admits e.g. quotes in the host).
+  // Strict form: https only, with a host of letters, digits, dots and hyphens (URL admits e.g. quotes in the host).
   const strictHttps = (o: string) => /^https:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i.test(o);
-  const mediaCdn = parseOrigins(process.env.MEDIA_CDN_ORIGINS).filter(strictHttps);
   // Own video service: the browser's PUT to the bucket (connect-src) and the embedded player (frame-src only, never media-src).
   const videoService = parseOrigins(process.env.VIDEO_SERVICE_ORIGINS);
   // Bucket of the video service's storage profile when it is not on a STORAGE_ORIGINS host (e.g. ComputeHub's OVH storage): the
@@ -189,7 +188,7 @@ export function proxy(request: NextRequest) {
   // only). It is entered with a full navigation: the CSP is the document's, so no other page ever inherits it (spec §7).
   const inPayment = kind === 'tenant' && isPaymentPath(url.pathname);
   const paymentOrigins = inPayment ? [...DEFAULT_PAGOPLUX_ORIGINS, ...parseOrigins(process.env.PAGOPLUX_ORIGINS).filter(strictHttps)] : [];
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService, ...videoUpload], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: [...videoService, ...scormContent], ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}), ...(paymentOrigins.length > 0 ? { paymentOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames, blobMedia });
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService, ...videoUpload], frameOrigins: origins, mediaImgOrigins: videoServiceImg,frameOnlyOrigins: [...videoService, ...scormContent], ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}), ...(paymentOrigins.length > 0 ? { paymentOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames, blobMedia });
   // Next reads the nonce from the *request's* CSP to sign its inline scripts.
   requestHeaders.set('Content-Security-Policy', csp);
 

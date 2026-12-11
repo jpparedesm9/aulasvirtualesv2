@@ -28,7 +28,7 @@ describe('hasReadyServiceVideo', () => {
   it('solo cuenta vídeos del servicio en READY', () => {
     expect(hasReadyServiceVideo(mat('VIDEO_SERVICE', 'READY'))).toBe(true);
     expect(hasReadyServiceVideo(mat('VIDEO_SERVICE', 'PROCESSING'))).toBe(false);
-    expect(hasReadyServiceVideo(mat('BUNNY', 'READY'))).toBe(false);
+    expect(hasReadyServiceVideo(mat('YOUTUBE', 'READY'))).toBe(false);
     expect(hasReadyServiceVideo(undefined)).toBe(false);
   });
 });

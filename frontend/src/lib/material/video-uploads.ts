@@ -4,20 +4,22 @@ import type { ItemBlock } from '@/lib/api/types';
 import { createVideoUploadTask, type UploadState, type UploadTask } from './upload-task';
 
 /**
- * Subidas de vídeo en curso de esta pestaña (fase 2: una barra por ítem; la bandeja flotante de la fase 3 reutiliza este registro).
- * Las terminadas o canceladas salen del registro; las fallidas se quedan para ofrecer «Reintentar» (salvo las que fallaron antes
- * de tener ítem: ninguna fila puede mostrarlas, así que se descartan al instante).
+ * File: video-uploads.ts
+ *
+ * Video uploads in progress in this tab (phase 2: one bar per item; the floating tray of phase 3 reuses this registry).
+ * Finished or canceled ones leave the registry; failed ones stay to offer «Reintentar» (except those that failed before having an
+ * item: no row can show them, so they are discarded at once).
  */
 const tasks = new Map<string, UploadTask>();
 const listeners = new Set<() => void>();
 let version = 0;
-const RUNNING: ReadonlySet<UploadState> = new Set(['queued', 'uploading', 'paused']);
+const RUNNING: ReadonlySet<UploadState> = new Set(['queued', 'uploading']);
 
 const TERMINAL: ReadonlySet<UploadState> = new Set(['done', 'canceled', 'failed']);
 
 function guardUnload(e: BeforeUnloadEvent) {
   e.preventDefault();
-  e.returnValue = '';                                  // los navegadores muestran su propio aviso
+  e.returnValue = '';                                  // browsers show their own warning
 }
 
 function emit() {
@@ -41,8 +43,8 @@ export function startVideoUpload(args: { courseId: string; sectionId: string; fi
 }
 
 /**
- * Vacía el registro (cierre de sesión): cancela todo lo no terminal (queued|uploading|paused y processing: allí cancel() solo deja de
- * sondear, los vídeos ya subidos NO se borran), olvida el resto y quita el aviso de salida.
+ * Empties the registry (sign out): cancels everything not terminal (queued|uploading and processing: there cancel() only stops
+ * polling, videos already uploaded are NOT deleted), forgets the rest and removes the leave warning.
  */
 export function clearUploads(): void {
   for (const t of [...tasks.values()]) if (!TERMINAL.has(t.state)) t.cancel();
@@ -62,13 +64,13 @@ export function hasActiveUploads(): boolean {
 
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
-/** La subida activa de un ítem (o undefined); se vuelve a renderizar cuando cambia cualquier subida. */
+/** The active upload of an item (or undefined); it re-renders when any upload changes. */
 export function useItemUpload(itemId: string): UploadTask | undefined {
   useSyncExternalStore(subscribe, () => version, () => 0);
   return uploadForItem(itemId);
 }
 
-/** Instantánea reactiva de una subida (estado, progreso 0..1 y código de error). */
+/** Reactive snapshot of an upload (state, progress 0..1 and error code). */
 export function useUploadTaskState(task: UploadTask | undefined): { state: UploadState; progress: number; error: string | undefined } | null {
   const sub = useCallback((cb: () => void) => (task ? task.subscribe(() => cb()) : () => undefined), [task]);
   useSyncExternalStore(

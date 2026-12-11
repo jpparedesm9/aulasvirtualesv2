@@ -18,32 +18,35 @@ import { LazyVideoKnowledgePanel } from './lazy-video-knowledge-panel';
 import { LazyVideoCommentsPanel } from './video-comments/lazy';
 
 /**
- * Reproductor de un vídeo alojado (Bunny: iframe firmado de 15 min; S3: <video> nativo con URL de 1 h; servicio de vídeo: iframe con
- * token de 2 h que se renueva sin recargar): solo pide la URL firmada si el vídeo está listo (el servicio de vídeo, también mientras procesa). `usePlayback` fija la URL al montar (el paso del tiempo
- * no la sustituye), así que nunca se desmonta un reproductor en marcha ni se monta uno con una URL a punto de caducar.
+ * Interface: VideoPlayerProps
+ *
+ * Player of a hosted video (S3: native <video> with a 1 h URL; video service: iframe with a 2 h token that is renewed without
+ * reloading): it only asks for the signed URL if the video is ready (the video service, also while processing). `usePlayback` pins the
+ * URL on mount (the passage of time does not replace it), so a running player is never unmounted and one with a URL about to expire is
+ * never mounted.
  */
 export interface VideoPlayerProps {
   itemId: string; title: string; status: VideoStatus;
-  /** Proveedor del vídeo: con `VIDEO_SERVICE` también se reproduce en `PROCESSING` (el embed sirve el original mientras procesa). */
+  /** Video provider: with `VIDEO_SERVICE` it also plays in `PROCESSING` (the embed serves the original while processing). */
   provider?: MediaProvider;
-  /** Con S3 (<video> nativo) o el servicio de vídeo (iframe por postMessage); con el iframe de Bunny no hay control y se ignora. */
+  /** With S3 (native <video>) or the video service (iframe via postMessage). */
   controlRef?: Ref<NativeVideoControl>;
   initialTime?: number;
-  /** Duración conocida (s), para no reanudar al final del vídeo. */
+  /** Known duration (s), to avoid resuming at the end of the video. */
   durationSeconds?: number | null;
-  /** Con el curso, un vídeo S3 o del servicio de vídeo (este solo en `READY`) muestra bajo el reproductor el panel «Comentarios del vídeo» (si el servidor tiene espacio para él). Sin curso (p. ej. la vista previa del editor) no hay panel. */
+  /** With the course, an S3 or video-service video (the latter only in `READY`) shows the «Comentarios del vídeo» panel under the player (if the server has a space for it). Without a course (e.g. the editor preview) there is no panel. */
   courseId?: string;
-  /** El vídeo tiene transcripción y resumen (`video.hasKnowledge`): con curso y en `READY`, el panel de conocimiento va bajo el reproductor. */
+  /** The video has a transcript and summary (`video.hasKnowledge`): with a course and in `READY`, the knowledge panel goes under the player. */
   hasKnowledge?: boolean;
-  /** Quien edita el curso: el panel ofrece «Descargar Markdown». */
+  /** Whoever edits the course: the panel offers «Descargar Markdown». */
   canEdit?: boolean;
-  /** El ítem del curso: con `canEdit` y sin conocimiento, bajo el reproductor van «Transcribir» / «Transcribiendo…». */
+  /** The course item: with `canEdit` and without knowledge, «Transcribir» / «Transcribiendo…» go under the player. */
   item?: MaterialItemDto;
 }
 
 const RESUME_END_MARGIN = 5;
 
-/** `&start=<s>` del embed del servicio de vídeo, solo si hay posición que reanudar. */
+/** `&start=<s>` of the video-service embed, only if there is a position to resume. */
 function withStart(embedUrl: string, start: number | undefined): string {
   return start && start > 0 ? `${embedUrl}${embedUrl.includes('?') ? '&' : '?'}start=${Math.floor(start)}` : embedUrl;
 }
@@ -55,14 +58,14 @@ const sameOrigin = (url: string, origin: string | null | undefined) => {
 export function VideoPlayer({ itemId, title, status, provider, controlRef, initialTime, durationSeconds, courseId, hasKnowledge = false, canEdit = false, item }: VideoPlayerProps) {
   const t = useTranslations('material');
   const tds = useTranslations('common.dataSaver');
-  // Con el ahorro de datos el iframe espera al clic. Se decide una sola vez al montar: cambiar el interruptor no desmonta un reproductor en marcha.
+  // With data saver the iframe waits for a click. It is decided once on mount: flipping the switch does not unmount a running player.
   const { active } = useDataSaver();
   const [saver] = useState(() => active);
   const gate = (frame: ReactNode) => (saver
     ? <ClickToLoad label={tds('loadVideo')} title={t('videoTitle', { title })} className="aspect-video w-full">{frame}</ClickToLoad>
     : frame);
-  // El control del <video> llega por ref; el panel (y quien pase `controlRef`) reciben un objeto estable que lo delega, sin depender de cuándo se monta cada uno.
-  // Con el servicio de vídeo, el control es el del iframe (`service`), que se fija al conocer el origen de entrega.
+  // The <video> control arrives by ref; the panel (and whoever passes `controlRef`) get a stable object that delegates to it, regardless of when each one mounts.
+  // With the video service, the control is the iframe one (`service`), set once the delivery origin is known.
   const inner = useRef<NativeVideoControl>(null);
   const service = useRef<IframeVideoControl | null>(null);
   const control = useMemo<NativeVideoControl>(() => ({
@@ -74,51 +77,51 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
   const playableWhileProcessing = provider === 'VIDEO_SERVICE' && status === 'PROCESSING';
   const ready = status === 'READY' || playableWhileProcessing;
   const { data, error, isError, reload } = usePlayback(itemId, ready);
-  // Progreso del estudiante: solo se mide si el servidor lo indica (`tracked`); quien edita no genera ninguna petición extra.
+  // Student progress: only measured if the server says so (`tracked`); whoever edits generates no extra request.
   const progress = useCourseProgress(courseId, !!courseId);
   const tracked = progress.data?.tracked === true;
   const beacon = useProgressBeacon(courseId, itemId, tracked);
   const mine = progress.data?.items?.find((i) => i.itemId === itemId);
-  // Reanudar solo si hay algo que reanudar: no al final (posición a menos de 5 s de la duración conocida) ni en un vídeo ya completado.
+  // Resume only if there is something to resume: not at the end (position less than 5 s from the known duration) nor on a completed video.
   const resumeAt = mine?.position;
   const nearEnd = mine?.completed === true || (!!durationSeconds && resumeAt !== undefined && resumeAt >= durationSeconds - RESUME_END_MARGIN);
   const start = initialTime ?? (resumeAt && resumeAt > 5 && !nearEnd ? resumeAt : undefined);
-  // La posición inicial se aplica una sola vez (al primer `loadedmetadata`): con curso se espera a saber el progreso; un error no bloquea la reproducción.
+  // The initial position is applied once (on the first `loadedmetadata`): with a course it waits for the progress; an error does not block playback.
   const waitingProgress = !!courseId && progress.isPending;
   const embedUrl = data && data.type !== 'file' ? data.embedUrl : undefined;
   const vs = data?.type === 'iframe' && data.protocol === 'video-service' ? data : undefined;
   const playerOrigin = vs?.playerOrigin ?? null;
-  // Servicio de vídeo: los `timeupdate` alimentan siempre el control (comentarios) y el latido solo si se mide el progreso.
-  // El vídeo «ha empezado» con el primer tick: solo entonces el mini reproductor puede acoplarse al leer bajo él.
+  // Video service: the `timeupdate`s always feed the control (comments), and the heartbeat only if progress is measured.
+  // The video «has started» with the first tick: only then can the mini player dock while reading below it.
   const [startedItem, setStartedItem] = useState<string>();
   const started = startedItem === itemId;
   const vsBeacon = useMemo(() => ({
     onTick: (time: number, duration?: number) => { setStartedItem(itemId); service.current?.onTimeupdate(time); if (tracked) beacon.onTick(time, duration); },
     onStop: (time?: number) => { if (tracked) beacon.onStop(time); },
   }), [beacon, tracked, itemId]);
-  // Token caducado a mitad de clase: se pide otra reproducción y su `base` va al iframe con `setSource`, sin recargarlo ni perder el segundo.
+  // Token expired mid-class: another playback is requested and its `base` goes to the iframe with `setSource`, without reloading it or losing the second.
   const onTokenExpired = useCallback((currentTime: number) => {
     void reload().then((next) => { if (next?.base) service.current?.setSource(next.base, currentTime); });
   }, [reload]);
-  const frame = useIframeProgress(vs ? 'video-service' : 'bunny', embedUrl ?? undefined, vs ? vsBeacon : beacon, vs ? true : tracked, { playerOrigin, onTokenExpired });
+  const frame = useIframeProgress(vs ? 'video-service' : 'youtube', embedUrl ?? undefined, vs ? vsBeacon : beacon, vs ? true : tracked && data?.protocol === 'youtube', { playerOrigin, onTokenExpired });
   const iframeControl = useMemo(() => (playerOrigin ? createIframeVideoControl(frame.iframeRef, playerOrigin) : null), [frame.iframeRef, playerOrigin]);
   useEffect(() => { service.current = iframeControl; }, [iframeControl]);
-  // El `src` del iframe se fija una vez (con la posición de reanudación ya conocida): una renovación trae otro `embedUrl` y no debe recargarlo.
+  // The iframe `src` is set once (with the resume position already known): a renewal brings another `embedUrl` and must not reload it.
   const [frameSrc, setFrameSrc] = useState<string>();
   if (!frameSrc && vs?.embedUrl && !waitingProgress && isHttpsUrl(vs.embedUrl) && sameOrigin(vs.embedUrl, playerOrigin)) setFrameSrc(withStart(vs.embedUrl, start));
-  // Conocimiento (transcripción, capítulos…): solo si existe; el panel no pinta nada si el servidor responde 404.
+  // Knowledge (transcript, chapters…): only if it exists; the panel renders nothing if the server answers 404.
   const knowledge = courseId && hasKnowledge && status === 'READY' ? <LazyVideoKnowledgePanel itemId={itemId} title={title} control={control} canEdit={canEdit} courseId={courseId} /> : null;
   const transcribe = courseId && canEdit && item?.video?.provider === 'VIDEO_SERVICE' && item.video.status === 'READY' && !hasKnowledge ? <div><TranscribeButton courseId={courseId} item={item} /></div> : null;
   if (status === 'FAILED') return <Alert tone="danger">{t('videoFailedBody')}</Alert>;
   if (!ready) return <Alert tone="info">{t('videoProcessing')}</Alert>;
   if (isError) {
-    // 409 (VIDEO_NOT_READY, MEDIA_NOT_CONFIGURED…) tiene mensaje propio; 404 y el resto, el genérico del reproductor.
+    // 409 (VIDEO_NOT_READY, MEDIA_NOT_CONFIGURED…) has its own message; 404 and the rest, the player's generic one.
     const known = isApiError(error) && error.status === 409;
     return <Alert tone="danger">{known ? materialErrorMessage(error, t, t('videoPlaybackError')) : t('videoPlaybackError')}</Alert>;
   }
   if (!data) return <Skeleton variant="rect" className="aspect-video w-full rounded-xl" />;
   if (data.type === 'file') {
-    // S3 (ADR-0028): vídeo nativo con URL de 1 h; si caduca a mitad, se pide otra y se reanuda en el mismo segundo.
+    // S3 (ADR-0028): native video with a 1 h URL; if it expires midway, another one is requested and it resumes at the same second.
     if (!data.url || !isHttpUrl(data.url)) return <Alert tone="danger">{t('videoPlaybackError')}</Alert>;
     if (waitingProgress) return <Skeleton variant="rect" className="aspect-video w-full rounded-xl" />;
     return (
@@ -126,7 +129,7 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
         <DockedPlayer started={started} control={control}>
         <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={start} preload={saver ? 'none' : 'metadata'}
           onPlayback={(e) => {
-            // El informe no depende de `tracked`: también la vista previa del docente reproduce desde el borde y cuenta.
+            // The report does not depend on `tracked`: the teacher's preview also plays from the edge and counts.
             if (e.type === 'report') void sendPlaybackReport(itemId, { startupMs: e.startupMs, stalls: e.stalls, playedSeconds: e.playedSeconds });
             else if (e.type === 'tick') { setStartedItem(itemId); beacon.onTick(e.time, e.duration); }
             else beacon.onStop(e.time);
@@ -149,7 +152,7 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
           </DockedPlayer>
         </div>
         {knowledge ?? transcribe}
-        {/* Comentarios solo en READY: mientras procesa la duración aún no es fiable para anclarlos. */}
+        {/* Comments only in READY: while processing the duration is not reliable yet to anchor them. */}
         {courseId && status === 'READY' ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
       </div>
     );

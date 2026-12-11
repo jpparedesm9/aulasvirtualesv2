@@ -152,8 +152,8 @@ describe('proxy', () => {
       process.env.STORAGE_ORIGINS = 'https://s3.example';
       const csp = (await proxy(req())).headers.get('content-security-policy') ?? '';
       expect(csp).toContain("img-src 'self' data: https://s3.example");
-      expect(csp).toContain("connect-src 'self' https://s3.example https://video.bunnycdn.com;");
-      expect(csp).toContain("frame-src 'self' https://s3.example https://www.youtube-nocookie.com https://player.mediadelivery.net;");
+      expect(csp).toContain("connect-src 'self' https://s3.example;");
+      expect(csp).toContain("frame-src 'self' https://s3.example https://www.youtube-nocookie.com;");
       expect(csp).toContain("media-src 'self' https://s3.example;");
       delete process.env.STORAGE_ORIGINS;
       const bare = (await proxy(req())).headers.get('content-security-policy') ?? '';
@@ -168,7 +168,7 @@ describe('proxy', () => {
       process.env.STORAGE_ORIGINS = 'https://s3.example https://media.example';
       const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
       expect(csp).toContain("media-src 'self' https://s3.example https://media.example;");
-      expect(csp).toContain("connect-src 'self' https://s3.example https://media.example https://video.bunnycdn.com;");
+      expect(csp).toContain("connect-src 'self' https://s3.example https://media.example;");
     } finally {
       delete process.env.STORAGE_ORIGINS;
     }
@@ -179,7 +179,7 @@ describe('proxy', () => {
       process.env.STORAGE_ORIGINS = 'https://s3.example/path x;y';
       const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
       expect(csp).toContain("img-src 'self' data: https://s3.example https://i.ytimg.com;");
-      expect(csp).toContain("connect-src 'self' https://s3.example https://video.bunnycdn.com;");
+      expect(csp).toContain("connect-src 'self' https://s3.example;");
       expect(csp).not.toContain('x;y');
       expect(csp).not.toContain('/path');
     } finally {
@@ -187,24 +187,11 @@ describe('proxy', () => {
     }
   });
 
-  it('adds MEDIA_CDN_ORIGINS to img-src only, ignoring malformed entries', async () => {
-    try {
-      process.env.MEDIA_CDN_ORIGINS = 'https://vz-test.b-cdn.net/ruta basura;x http://inseguro.example https://a.b-cdn.net"y';
-      const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
-      expect(csp).toContain("img-src 'self' data: https://i.ytimg.com https://vz-test.b-cdn.net;");
-      expect(csp).toContain("connect-src 'self' https://video.bunnycdn.com;");
-      expect(csp).not.toContain('basura');
-      expect(csp).not.toContain('inseguro');
-    } finally {
-      delete process.env.MEDIA_CDN_ORIGINS;
-    }
-  });
-
   it('adds VIDEO_SERVICE_ORIGINS (comma or space separated) to connect-src and frame-src, never to media-src', async () => {
     try {
       process.env.VIDEO_SERVICE_ORIGINS = 'https://video.example.test, https://acct.r2.example.test/ruta;basura';
       const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
-      expect(csp).toContain("connect-src 'self' https://video.example.test https://acct.r2.example.test https://video.bunnycdn.com;");
+      expect(csp).toContain("connect-src 'self' https://video.example.test https://acct.r2.example.test;");
       expect(csp).toContain("frame-src 'self' https://video.example.test https://acct.r2.example.test https://www.youtube-nocookie.com");
       expect(csp).not.toMatch(/media-src[^;]*video\.example\.test/);
       expect(csp).not.toContain('basura');
@@ -250,12 +237,12 @@ describe('proxy', () => {
       const tenant = (await proxy(tenantReq('/courses/c1/scorm/i1', cookie))).headers.get('content-security-policy') ?? '';
       expect(directive(tenant, 'frame-src')).toContain('https://aulas-contenido.kiwikoders.com');
       expect(tenant).not.toContain('basura');
-      // Solo el marco: ni scripts, ni conexiones, ni medios, ni imágenes.
+      // The frame only: no scripts, connections, media or images.
       for (const d of ['script-src', 'connect-src', 'media-src', 'img-src']) expect(directive(tenant, d)).not.toContain('aulas-contenido');
-      // En toda página de la institución (se llega al reproductor navegando en el cliente), nunca en la plataforma.
+      // On every institution page (the player is reached by client-side navigation), never on the platform.
       expect(directive((await proxy(tenantReq('/courses/c1', cookie))).headers.get('content-security-policy') ?? '', 'frame-src')).toContain('https://aulas-contenido.kiwikoders.com');
       expect((await proxy(platformReq('/register'))).headers.get('content-security-policy')).not.toContain('aulas-contenido');
-      // El espejo de desarrollo y la e2e sirven la contenedora desde el backend (http://localhost:8080).
+      // The development mirror and the e2e serve the container from the backend (http://localhost:8080).
       process.env.SCORM_CONTENT_ORIGIN = 'http://localhost:8080';
       expect(directive((await proxy(tenantReq('/courses/c1/scorm/i1', cookie))).headers.get('content-security-policy') ?? '', 'frame-src')).toContain('http://localhost:8080');
     } finally {
@@ -471,9 +458,9 @@ describe('proxy app modes', () => {
     const cookie = () => `av_at=${jwt(future())}; av_kind=USER`;
     const directive = (csp: string, name: string) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
 
-    // El diálogo de subida abre el vídeo elegido en un <video> con URL.createObjectURL (sonda de códec y duración). Sin `blob:` en
-    // media-src la CSP rechaza la carga con MEDIA_ERR_SRC_NOT_SUPPORTED y la sonda lo toma por un códec no soportado: ninguna subida S3
-    // de vídeo pasaba. Va en todas las páginas de la institución: el diálogo se abre tras navegar en el cliente desde cualquiera de ellas.
+    // The upload dialog opens the chosen video in a <video> with URL.createObjectURL (codec and duration probe). Without `blob:` in
+    // media-src the CSP rejects the load with MEDIA_ERR_SRC_NOT_SUPPORTED and the probe takes it for an unsupported codec: no S3 video
+    // upload went through. It goes on every institution page: the dialog opens after client-side navigation from any of them.
     it('every tenant page lets <video> load blob: URLs, and nothing else gains blob:', async () => {
       for (const p of ['/', '/courses', '/courses/c1', '/courses/c1/units/u1', '/profile', '/admin/periods']) {
         const csp = (await proxy(tenantReq(p, cookie()))).headers.get('content-security-policy') ?? '';
@@ -504,7 +491,7 @@ describe('proxy app modes', () => {
           for (const o of DEFAULTS) expect(directive(csp, name)).toContain(o);
         }
         expect(csp).not.toContain('unsafe-eval');
-        // la petición lleva la misma CSP (Next firma sus scripts con ese nonce)
+        // the request carries the same CSP (Next signs its scripts with that nonce)
         expect(requestHeader(res, 'content-security-policy')).toBe(csp);
       }
     });
@@ -519,7 +506,7 @@ describe('proxy app modes', () => {
         expect(csp).not.toContain('plain.example');
         expect(csp).not.toContain('a.example');
         expect(csp.match(/script-src /g)).toHaveLength(1);
-        // nunca fuera de /pagar
+        // never outside /pagar
         expect(cspOf(await proxy(tenantReq('/unirse')))).not.toContain('extra.pagoplux.com');
       } finally { delete process.env.PAGOPLUX_ORIGINS; }
     });
@@ -715,7 +702,7 @@ describe('proxy app modes', () => {
   });
 
   it('leaves the static files of public/ to the server: the payment logos of /pagar are not rewritten to the institution', () => {
-    // la sintaxis del matcher de Next es la de una expresión regular anclada para este patrón
+    // for this pattern, the syntax of Next's matcher is that of an anchored regular expression
     const matched = (path: string) => new RegExp(`^${config.matcher[0]}$`).test(path);
     expect(matched('/payments/pagoplux.svg')).toBe(false);
     expect(matched('/payments/paypal.svg')).toBe(false);

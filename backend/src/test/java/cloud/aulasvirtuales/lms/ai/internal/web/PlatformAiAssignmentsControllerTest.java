@@ -13,7 +13,7 @@ import cloud.aulasvirtuales.lms.ai.internal.usage.AiCallRecord;
 import cloud.aulasvirtuales.lms.ai.internal.usage.AiCallRecorder;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.AiTestSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import com.jayway.jsonpath.JsonPath;
 import java.math.BigDecimal;
 import java.util.Map;
@@ -51,7 +51,7 @@ class PlatformAiAssignmentsControllerTest extends AbstractIntegrationTest {
     void setUp() throws Exception {
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(), "$.accessToken");
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         recorder.flush();
         jdbc.update("DELETE FROM ai_call");
         jdbc.update("DELETE FROM platform_audit WHERE action = 'ai.assignment.update'");

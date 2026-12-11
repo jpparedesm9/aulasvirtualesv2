@@ -13,7 +13,7 @@ import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
 import cloud.aulasvirtuales.lms.calendar.internal.MeetingService.MeetingJoin;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeNexora;
 import cloud.aulasvirtuales.lms.support.FakeRealtimeKit;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -67,7 +67,7 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
         rtk.reset();
         nexora.reset();
         when(clock.now()).thenReturn(Instant.parse("2026-11-02T15:00:00Z"));
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         configureRealtimeKit();
         t = fixtures.provision("join");
         api = new TenantApi(mvc, t.host());

@@ -14,10 +14,10 @@ import { formatBytes } from '@/lib/utils/datetime';
 
 export const KIND_ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay, FORUM: MessagesSquare, ASSIGNMENT: ClipboardCheck, QUIZ: ListChecks, SCORM: Package } as const;
 
-/** Página de la actividad de un ítem FORUM (la resuelve el servidor a su espacio). */
+/** Activity page of a FORUM item (the server resolves it to its space). */
 export const forumHref = (courseId: string, itemId: string) => `/courses/${encodeURIComponent(courseId)}/community/activities/${encodeURIComponent(itemId)}`;
 
-/** Panel de entregas y calificación de una tarea (solo quien edita el curso). */
+/** Submissions and grading panel of an assignment (only for whoever edits the course). */
 export const assignmentHref = (courseId: string, itemId: string) => `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(itemId)}`;
 
 /** 75 → "1:15"; 3725 → "1:02:05". */
@@ -29,7 +29,7 @@ export function formatDuration(seconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
-/** Línea secundaria: tamaño y extensión del archivo, host del enlace, «YouTube» o la duración del vídeo de Bunny. */
+/** Secondary line: file size and extension, link host, «YouTube» or the duration of a hosted video. */
 export function itemMeta(item: MaterialItemDto): string {
   if (item.file) return [formatBytes(item.file.sizeBytes), extensionOf(item.file.filename).toUpperCase()].filter(Boolean).join(' · ');
   if (item.link) return hostOf(item.link.url);
@@ -37,13 +37,13 @@ export function itemMeta(item: MaterialItemDto): string {
   return '';
 }
 
-/** Insignia «Transcrito»: el vídeo tiene transcripción y resumen (`video.hasKnowledge`, spec VIDEO_SERVICE §3.9). */
+/** «Transcrito» badge: the video has a transcript and summary (`video.hasKnowledge`, spec VIDEO_SERVICE §3.9). */
 export function TranscribedBadge({ item }: { item: MaterialItemDto }) {
   const t = useTranslations('videoKnowledge');
   return item.video?.hasKnowledge ? <Badge tone="info" size="sm">{t('transcribed')}</Badge> : null;
 }
 
-/** «Subtítulos: Español, English» para quien edita un vídeo del servicio de vídeo; sin idiomas no pinta nada. Quien llama decide si el usuario edita. */
+/** «Subtítulos: Español, English» for whoever edits a video-service video; renders nothing without languages. The caller decides whether the user edits. */
 export function VideoSubtitles({ item }: { item: MaterialItemDto }) {
   const t = useTranslations('videoKnowledge');
   const locale = useLocale();
@@ -59,9 +59,9 @@ const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 const LazyRetranscribeDialog = lazy(() => import('./retranscribe-dialog').then((m) => ({ default: m.RetranscribeDialog })));
 
 /**
- * «Volver a transcribir»: botón que, tras confirmar en un diálogo (`reanalyze: true`, tiene costo), pide un análisis nuevo. Vive junto al
- * botón de descarga del Markdown en el panel de conocimiento y, si el servicio dice que ya hay transcripción, en lugar de «Transcribir».
- * El diálogo se carga al pulsarlo (`React.lazy`: no se monta al cargar la página).
+ * «Volver a transcribir»: a button that, after confirming in a dialog (`reanalyze: true`, it has a cost), asks for a new analysis. It
+ * lives next to the Markdown download button in the knowledge panel and, if the service says there is already a transcript, in place of
+ * «Transcribir». The dialog is loaded on click (`React.lazy`: not mounted when the page loads).
  */
 export function RetranscribeButton({ courseId, itemId, size = 'sm' }: { courseId: string; itemId: string; size?: 'sm' | 'md' }) {
   const t = useTranslations('videoKnowledge');
@@ -75,10 +75,11 @@ export function RetranscribeButton({ courseId, itemId, size = 'sm' }: { courseId
 }
 
 /**
- * «Transcribir» para quien edita un vídeo `READY` del servicio de vídeo: sin análisis (`none`) o con el último fallido, el botón; en curso
- * (`queued`/`running`, o `ready` con la ingesta aún pendiente menos de `INGEST_WAIT_MS`), la insignia «Transcribiendo…»; pasado ese tope «Volver a transcribir»; con conocimiento no pinta nada (ahí está
- * `TranscribedBadge` y «Volver a transcribir» en el panel). Quien llama decide si el usuario edita. Los errores del servicio salen como
- * aviso con el texto del problema y no se reintenta nada; si ya había transcripción (`VIDEO_ANALYSIS_EXISTS`) se ofrece «Volver a transcribir».
+ * «Transcribir» for whoever edits a `READY` video-service video: without analysis (`none`) or with the last one failed, the button; in
+ * progress (`queued`/`running`, or `ready` with the ingestion still pending for less than `INGEST_WAIT_MS`), the «Transcribiendo…» badge;
+ * past that limit, «Volver a transcribir»; with knowledge it renders nothing (there are `TranscribedBadge` and «Volver a transcribir» in
+ * the panel). The caller decides whether the user edits. Service errors show as a notice with the problem text and nothing is retried; if
+ * there already was a transcript (`VIDEO_ANALYSIS_EXISTS`) «Volver a transcribir» is offered.
  */
 export function TranscribeButton({ courseId, item }: { courseId: string; item: MaterialItemDto }) {
   const t = useTranslations('videoKnowledge');
@@ -90,7 +91,7 @@ export function TranscribeButton({ courseId, item }: { courseId: string; item: M
   const [gaveUp, setGaveUp] = useState(false);
   const video = item.video;
   const ingesting = video?.analysisStatus === 'ready' && video.hasKnowledge !== true;
-  // El análisis está listo pero el conocimiento no llega (la ingesta se atascó): pasado el tope de espera, «Transcribiendo…» deja de afirmarse
+  // The analysis is ready but the knowledge does not arrive (ingestion got stuck): past the wait limit, «Transcribiendo…» is no longer claimed
   useEffect(() => {
     if (!ingesting) return;
     const id = setTimeout(() => setGaveUp(true), INGEST_WAIT_MS);

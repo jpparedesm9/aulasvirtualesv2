@@ -25,15 +25,15 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
   const tc = await getTranslations('common');
   const { data: [tenant, quota, video, meetings, rtk, nexora, hold] } = await requireSession(`/console/tenants/${id}`, (access) => Promise.all([
     serverApi<TenantInfo>(`/api/platform/tenants/${id}`, access),
-    // La cuota es secundaria: si falla, la ficha sigue y la tarjeta muestra el aviso.
+    // The quota is secondary: if it fails, the page goes on and the card shows the notice.
     serverApi<TenantQuotaDto>(`/api/platform/tenants/${id}/quota`, access).catch(() => null),
-    // El permiso de Bunny también es secundario: si falla, la tarjeta lo dice.
+    // The video provider is secondary too: if it fails, the card says so.
     serverApi<VideoProviderDto>(`/api/platform/tenants/${id}/video-provider`, access).catch(() => null),
-    // Reuniones: si falla el estado la tarjeta lo dice; si falla la configuración de plataforma se trata como no configurada (solo se podrá apagar).
+    // Meetings: if the state fails the card says so; if the platform settings fail it is treated as not configured (it can only be turned off).
     serverApi<MeetingsDto>(`/api/platform/tenants/${id}/meetings`, access).catch(() => null),
     serverApi<RealtimeKitSettings>('/api/platform/settings/realtimekit', access).catch(() => null),
     serverApi<NexoraSettings>('/api/platform/settings/nexora', access).catch(() => null),
-    // La retención de mantenimiento también es secundaria: si falla, la tarjeta lo dice.
+    // The maintenance hold is secondary too: if it fails, the card says so.
     serverApi<PlatformHoldDto>(`/api/platform/tenants/${id}/maintenance`, access).catch(() => null),
   ]));
   return (

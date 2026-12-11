@@ -12,9 +12,9 @@ import org.hibernate.annotations.TenantId;
 @Entity
 @Table(name = "media_video")
 public class MediaVideo {
-    /** Error de un vídeo cuyo tamaño real en Bunny supera con mucho lo permitido (I-1). */
-    public static final String OVER_QUOTA = "over-quota";
-    /** Error de análisis: la ingesta del conocimiento de ese {@code arev} se dio por imposible (spec VIDEO_SERVICE §3.4/§3.9). */
+    /** Error of the placeholder left by restoring a video whose provider is no longer supported ({@code MediaBackupContributor}). */
+    public static final String RETIRED_PROVIDER = "retired-provider";
+    /** Analysis error: ingesting the knowledge of that {@code arev} was given up as impossible (spec VIDEO_SERVICE §3.4/§3.9). */
     public static final String INGEST_FAILED = "INGEST_FAILED";
 
     @Id private UUID id;
@@ -56,20 +56,7 @@ public class MediaVideo {
         return v;
     }
 
-    public static MediaVideo bunny(UUID id, String guid, String title, long declaredBytes, UUID createdBy) {
-        MediaVideo v = new MediaVideo();
-        v.id = id;
-        v.provider = MediaProvider.BUNNY;
-        v.externalId = guid;
-        v.title = title;
-        v.status = VideoStatus.CREATED;
-        v.encodeProgress = 0;
-        v.declaredSizeBytes = declaredBytes;
-        v.createdBy = createdBy;
-        return v;
-    }
-
-    /** Vídeo que el navegador sube directo a S3/R2: el objeto es el asset COURSE_VIDEO; external_id = id del asset. */
+    /** Video the browser uploads straight to S3/R2: the object is the COURSE_VIDEO asset; external_id = asset id. */
     public static MediaVideo s3(UUID id, UUID assetId, String title, long declaredBytes, UUID createdBy) {
         MediaVideo v = new MediaVideo();
         v.id = id;
@@ -109,30 +96,6 @@ public class MediaVideo {
         if (duration != null && duration > 0) durationSeconds = duration;
         error = null;
         return true;
-    }
-
-    /**
-     * Aplica el estado leído en Bunny y devuelve true si algo cambió (así se deduplican webhooks y sondeos repetidos).
-     * READY es terminal: un estado posterior distinto (re-codificación, aviso tardío) no lo degrada, no libera su cuota y no toca
-     * la fila. En otro caso siempre renueva updated_at: el sondeo no lo vuelve a pedir antes de poll-min-age.
-     */
-    public boolean applyRemote(VideoStatus next, int progress, int length, long storageSize, String thumbnail) {
-        if (status == VideoStatus.READY && next != VideoStatus.READY) return false;
-        updatedAt = Instant.now();
-        int p = Math.max(0, Math.min(100, progress));
-        Integer duration = next == VideoStatus.READY ? Integer.valueOf(Math.max(0, length)) : durationSeconds;
-        Long size = next == VideoStatus.READY ? Long.valueOf(Math.max(0L, storageSize)) : sizeBytes;
-        String thumb = next == VideoStatus.READY ? thumbnail : thumbnailUrl;
-        String err = next == VideoStatus.FAILED ? "bunny-status" : null;
-        boolean changed = next != status || p != encodeProgress || !Objects.equals(duration, durationSeconds)
-                || !Objects.equals(size, sizeBytes) || !Objects.equals(thumb, thumbnailUrl) || !Objects.equals(err, error);
-        status = next;
-        encodeProgress = p;
-        durationSeconds = duration;
-        sizeBytes = size;
-        thumbnailUrl = thumb;
-        error = err;
-        return changed;
     }
 
     /**
@@ -228,7 +191,7 @@ public class MediaVideo {
         analysisIngestFailures = 0;
     }
 
-    /** Fallo detectado aquí (p. ej. Bunny ya no lo conoce). Un vídeo READY no se degrada. Devuelve true si algo cambió. */
+    /** Failure detected here (e.g. the video service no longer knows it). A READY video is never downgraded. True if something changed. */
     public boolean markFailed(String reason) {
         if (status == VideoStatus.READY) return false;
         updatedAt = Instant.now();
@@ -236,18 +199,6 @@ public class MediaVideo {
         status = VideoStatus.FAILED;
         error = reason;
         return changed;
-    }
-
-    /**
-     * Bunny informa un tamaño muy por encima de lo declarado (I-1): FAILED con {@code over-quota}, también desde READY (una
-     * re-subida con la firma TUS aún vigente podría inflar un vídeo ya listo). FAILED no cuenta en la cuota. True si algo cambió.
-     */
-    public boolean markOverQuota() {
-        if (status == VideoStatus.FAILED && OVER_QUOTA.equals(error)) return false;
-        updatedAt = Instant.now();
-        status = VideoStatus.FAILED;
-        error = OVER_QUOTA;
-        return true;
     }
 
     public UUID getId() { return id; }

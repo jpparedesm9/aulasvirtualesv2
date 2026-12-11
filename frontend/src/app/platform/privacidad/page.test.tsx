@@ -29,7 +29,7 @@ describe('/privacidad', () => {
     const sso = within(screen.getByRole('region', { name: 'Ingreso con Google o Microsoft' }));
     expect(sso.getByText(/openid/)).toBeInTheDocument();
     expect(sso.getByText(/no la guardamos ni la usamos/)).toBeInTheDocument();
-    for (const provider of ['Hetzner: ', 'Cloudflare: ', 'Google y Microsoft', 'Bunny Stream', 'Brevo', 'RealtimeKit', 'PayPal: ']) expect(screen.getByText(new RegExp(provider))).toBeInTheDocument();
+    for (const provider of ['Hetzner: ', 'Cloudflare: ', 'Google y Microsoft', 'Servicio de vídeo', 'Brevo', 'RealtimeKit', 'PayPal: ']) expect(screen.getByText(new RegExp(provider))).toBeInTheDocument();
     expect(screen.getByText(/av_ds/)).toHaveTextContent(/av_sso/);
     expect(screen.getByText(/Reuniones en vivo/)).toBeInTheDocument();
     expect(screen.getByText(/Membresías y cobros/)).toBeInTheDocument();

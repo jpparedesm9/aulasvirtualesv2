@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceClients;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigProvider;
@@ -19,37 +20,34 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Cuerpo de las tareas periódicas de vídeo (Bunny y servicio de vídeo propio). El sondeo es por institución (bloqueo asesor + reclamo
- * atómico renovando updated_at); las llamadas a los proveedores siempre fuera de transacción. La cola de borrados es global y se
- * reparte con SKIP LOCKED; solo se reclaman los borrados de los proveedores configurados.
+ * Class: MediaJobs
+ *
+ * Body of the periodic video tasks (in-house video service). Polling is per institution (advisory lock + atomic claim renewing
+ * updated_at); calls to the service always go outside a transaction. The deletion queue is global and shared out with SKIP LOCKED;
+ * nothing is claimed while the service is not configured.
  */
 @Component
 public class MediaJobs {
     private static final Logger log = LoggerFactory.getLogger(MediaJobs.class);
     private static final int POLL_BATCH = 50;
-    /** Vídeos VIDEO_SERVICE ya READY cuyo análisis sigue en curso: lote aparte y más corto (spec VIDEO_SERVICE §3.4). */
+    /** VIDEO_SERVICE videos already READY whose analysis is still running: a separate, shorter batch (spec VIDEO_SERVICE §3.4). */
     private static final int ANALYSIS_POLL_BATCH = 20;
     private static final int DELETE_BATCH = 20;
-    /** Spec VIDEO_SERVICE §3.6: tras el primer 200 se repite el borrado una vez, una hora después. */
+    /** Spec VIDEO_SERVICE §3.6: after the first 200 the deletion is repeated once, an hour later. */
     static final Duration COURTESY_RETRY = Duration.ofHours(1);
 
     private final MediaService media;
     private final RemoteDeletions deletions;
-    private final BunnyHttpClient bunny;
-    private final BunnyConfigProvider config;
     private final VideoServiceClients videoService;
     private final VideoServiceConfigProvider videoServiceConfig;
-    private final BunnyProperties props;
+    private final MediaProperties props;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
 
-    MediaJobs(MediaService media, RemoteDeletions deletions, BunnyHttpClient bunny, BunnyConfigProvider config,
-              VideoServiceClients videoService, VideoServiceConfigProvider videoServiceConfig, BunnyProperties props,
-              JdbcTemplate jdbc, PlatformTransactionManager txManager) {
+    MediaJobs(MediaService media, RemoteDeletions deletions, VideoServiceClients videoService,
+              VideoServiceConfigProvider videoServiceConfig, MediaProperties props, JdbcTemplate jdbc, PlatformTransactionManager txManager) {
         this.media = media;
         this.deletions = deletions;
-        this.bunny = bunny;
-        this.config = config;
         this.videoService = videoService;
         this.videoServiceConfig = videoServiceConfig;
         this.props = props;
@@ -57,33 +55,20 @@ public class MediaJobs {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    /** El planificador lo comprueba una vez por pasada antes de recorrer las instituciones. */
-    public boolean bunnyConfigured() { return config.current().isConfigured(); }
-
+    /** The scheduler checks it once per pass before walking the institutions. */
     public boolean videoServiceConfigured() { return videoServiceConfig.current().isConfigured(); }
 
-    /** Proveedores remotos configurados ahora mismo ('BUNNY', 'VIDEO_SERVICE'). */
-    private List<String> configuredProviders() {
-        List<String> p = new ArrayList<>(2);
-        if (bunnyConfigured()) p.add("BUNNY");
-        if (videoServiceConfigured()) p.add("VIDEO_SERVICE");
-        return p;
-    }
-
     /**
-     * Relee los vídeos pendientes (CREATED/UPLOADING/PROCESSING) de la institución actual sin noticias desde hace poll-min-age, por
-     * si el webhook no llegó; solo de los proveedores configurados. Para VIDEO_SERVICE también los READY con el análisis en curso
-     * (queued/running), en un segundo reclamo acotado a {@value #ANALYSIS_POLL_BATCH}. Una transacción corta reclama el lote
-     * (updated_at = now(): ni otra réplica ni la siguiente pasada lo vuelven a pedir antes de poll-min-age) y la lectura en el
-     * proveedor va después, sin conexión retenida; {@link MediaService#refreshFromProvider} despacha por proveedor. tenant_id
-     * explícito: el predicado RLS de media_video lleva un OR (definer_lookup) y sin él no se usaría el índice por institución.
+     * Rereads the current institution's pending videos (CREATED/UPLOADING/PROCESSING) that have had no news for poll-min-age, in case the
+     * webhook did not arrive, and also the READY ones whose analysis is running (queued/running), in a second claim capped at
+     * {@value #ANALYSIS_POLL_BATCH}. A short transaction claims the batch (updated_at = now(): neither another replica nor the next pass
+     * asks for it again before poll-min-age) and the read in the service comes afterwards, without holding a connection. Explicit
+     * tenant_id: the RLS predicate of media_video has an OR (definer_lookup) and without it the per-institution index would not be used.
      */
     public int pollPending() {
-        List<String> providers = configuredProviders();
-        if (providers.isEmpty()) return 0;
+        if (!videoServiceConfigured()) return 0;
         UUID tenant = TenantContext.require();
         Timestamp before = Timestamp.from(Instant.now().minus(props.pollMinAge()));
-        String[] wanted = providers.toArray(String[]::new);
         List<UUID> claimed = tx.execute(s -> {
             Boolean locked = jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))", Boolean.class, "media-poll:" + tenant);
             if (!Boolean.TRUE.equals(locked)) return List.<UUID>of();
@@ -91,19 +76,17 @@ public class MediaJobs {
                     UPDATE media_video SET updated_at = now()
                      WHERE tenant_id = ? AND id IN (
                            SELECT id FROM media_video
-                            WHERE tenant_id = ? AND provider = ANY (?) AND status IN ('CREATED','UPLOADING','PROCESSING') AND updated_at < ?
+                            WHERE tenant_id = ? AND provider = 'VIDEO_SERVICE' AND status IN ('CREATED','UPLOADING','PROCESSING') AND updated_at < ?
                             ORDER BY updated_at LIMIT ? FOR UPDATE SKIP LOCKED)
-                    RETURNING id""", UUID.class, tenant, tenant, wanted, before, POLL_BATCH));
-            if (providers.contains("VIDEO_SERVICE")) {
-                ids.addAll(jdbc.queryForList("""
-                        UPDATE media_video SET updated_at = now()
-                         WHERE tenant_id = ? AND id IN (
-                               SELECT id FROM media_video
-                                WHERE tenant_id = ? AND provider = 'VIDEO_SERVICE' AND status = 'READY'
-                                  AND analysis_status IN ('queued','running') AND updated_at < ?
-                                ORDER BY updated_at LIMIT ? FOR UPDATE SKIP LOCKED)
-                        RETURNING id""", UUID.class, tenant, tenant, before, ANALYSIS_POLL_BATCH));
-            }
+                    RETURNING id""", UUID.class, tenant, tenant, before, POLL_BATCH));
+            ids.addAll(jdbc.queryForList("""
+                    UPDATE media_video SET updated_at = now()
+                     WHERE tenant_id = ? AND id IN (
+                           SELECT id FROM media_video
+                            WHERE tenant_id = ? AND provider = 'VIDEO_SERVICE' AND status = 'READY'
+                              AND analysis_status IN ('queued','running') AND updated_at < ?
+                            ORDER BY updated_at LIMIT ? FOR UPDATE SKIP LOCKED)
+                    RETURNING id""", UUID.class, tenant, tenant, before, ANALYSIS_POLL_BATCH));
             return ids;
         });
         for (UUID id : claimed) media.refreshFromProvider(id);
@@ -111,37 +94,18 @@ public class MediaJobs {
     }
 
     /**
-     * Borra en el proveedor lo encolado (ítems eliminados, subidas descartadas), solo de los proveedores configurados: los demás se
-     * quedan en la cola sin gastar intentos. Un fallo solo reprograma el intento; un 404 cuenta como hecho. VIDEO_SERVICE: el primer
-     * 200 no lo da por hecho, sino que programa un único reintento de cortesía a +1 h (spec §3.6); el siguiente 200/404 sí.
+     * Deletes in the video service what was enqueued (removed items, discarded uploads); while the service is not configured everything
+     * stays in the queue without spending attempts. A failure only reschedules the attempt; a 404 counts as done. The first 200 does not
+     * count as done either: it schedules a single courtesy retry at +1 h (spec §3.6), and the next 200/404 does.
      */
     public int processDeletions() {
-        List<String> providers = configuredProviders();
-        if (providers.isEmpty()) return 0;
-        BunnyConfig c = config.current();
+        if (!videoServiceConfigured()) return 0;
         VideoServiceConfig vs = videoServiceConfig.current();
         int done = 0;
-        for (RemoteDeletions.Due d : deletions.claim(DELETE_BATCH, providers)) {
-            boolean finished = "VIDEO_SERVICE".equals(d.provider()) ? deleteFromVideoService(vs, d) : deleteFromBunny(c, d);
-            if (finished) done++;
+        for (RemoteDeletions.Due d : deletions.claim(DELETE_BATCH, List.of(MediaProvider.VIDEO_SERVICE.name()))) {
+            if (deleteFromVideoService(vs, d)) done++;
         }
         return done;
-    }
-
-    private boolean deleteFromBunny(BunnyConfig c, RemoteDeletions.Due d) {
-        if (!d.libraryId().equals(c.libraryId())) {
-            deletions.failed(d.id(), "pertenece a otra biblioteca (" + d.libraryId() + ")");
-            return false;
-        }
-        try {
-            bunny.deleteVideo(c, d.externalId());
-            deletions.done(d.id());
-            return true;
-        } catch (BunnyException e) {
-            deletions.failed(d.id(), e.getMessage());
-            if (d.attempts() >= 10) log.warn("El vídeo {} sigue sin poder borrarse en Bunny tras {} intentos", d.externalId(), d.attempts());
-            return false;
-        }
     }
 
     private boolean deleteFromVideoService(VideoServiceConfig c, RemoteDeletions.Due d) {
@@ -158,15 +122,15 @@ public class MediaJobs {
             deletions.done(d.id());
             return true;
         } catch (VideoServiceException e) {
-            deletions.failed(d.id(), e.status() + " " + e.code());      // nunca el mensaje del SDK (puede llevar el host)
+            deletions.failed(d.id(), e.status() + " " + e.code());      // never the SDK message (it may carry the host)
             if (d.attempts() >= 10) log.warn("El vídeo {} sigue sin poder borrarse en el servicio de vídeo tras {} intentos", d.externalId(), d.attempts());
             return false;
         }
     }
 
     /**
-     * Borrar algo que ya no existe cuenta como hecho (la cola reintenta sin miedo): true si el servicio lo borró ahora, false si ya no lo
-     * conocía ({@code 404}: vacío en el SDK).
+     * Deleting something that no longer exists counts as done (the queue retries without fear): true if the service deleted it now, false
+     * if it no longer knew it ({@code 404}: empty in the SDK).
      */
     private boolean deleteRemote(VideoServiceConfig c, String externalId) {
         return videoService.call(c, client -> client.deleteVideoIfPresent(externalId, true)).isPresent();

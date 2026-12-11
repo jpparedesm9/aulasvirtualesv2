@@ -1,27 +1,27 @@
 import type { Ref } from 'react';
 import { cn } from '@/lib/utils/cn';
 
-/** Solo se incrusta por https: un `javascript:`, `data:` o `http:` (o una URL ilegible) nunca llega a un iframe. */
+/** Only https is embedded: a `javascript:`, `data:` or `http:` (or unreadable) URL never reaches an iframe. */
 export function isHttpsUrl(src: string): boolean {
   try { return new URL(src).protocol === 'https:'; } catch { return false; }
 }
 
 export interface VideoFrameProps {
   src: string; title: string; className?: string;
-  /** Ref del <iframe>: quien lo usa filtra los `message` por `contentWindow`. */
+  /** Ref of the <iframe>: its user filters `message` events by `contentWindow`. */
   iframeRef?: Ref<HTMLIFrameElement>;
   onLoad?: () => void;
-  /** Permisos del iframe; por defecto los de YouTube/Bunny. El servicio de vídeo pide «fullscreen; autoplay». */
+  /** Iframe permissions; by default those of YouTube. The video service asks for «fullscreen; autoplay». */
   allow?: string;
 }
 
 const DEFAULT_ALLOW = 'accelerometer; gyroscope; encrypted-media; picture-in-picture; fullscreen';
 
 /**
- * Reproductor incrustado 16:9 (YouTube sin cookies, Bunny Stream o el servicio de vídeo). Sin autoplay; pantalla completa e imagen en imagen permitidas.
- * `strict-origin-when-cross-origin`: YouTube rechaza embeds sin Referer (error 153) y a Bunny no le perjudica.
- * No renderiza nada si `src` no es https.
- * Sin `sandbox`: los reproductores de YouTube y Bunny necesitan scripts y su propio origen a la vez, y con él dejan de funcionar.
+ * Embedded 16:9 player (cookieless YouTube or the video service). No autoplay; fullscreen and picture-in-picture allowed.
+ * `strict-origin-when-cross-origin`: YouTube rejects embeds without Referer (error 153).
+ * Renders nothing if `src` is not https.
+ * No `sandbox`: the embedded players need scripts and their own origin at the same time, and stop working with it.
  */
 export function VideoFrame({ src, title, className, iframeRef, onLoad, allow = DEFAULT_ALLOW }: VideoFrameProps) {
   if (!isHttpsUrl(src)) return null;

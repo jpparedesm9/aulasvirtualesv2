@@ -24,15 +24,15 @@ const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 export interface ItemRowProps {
   courseId: string;
   item: MaterialItemDto;
-  /** Unidad del ítem (para traducir «final del apartado» a su posición en la unidad). */
+  /** Unit of the item (to turn «end of the block» into its position in the unit). */
   section: MaterialSectionDto;
   sections: MaterialSectionDto[];
-  /** Asa de arrastre y botones Subir/Bajar de `SortableList` (`null` si no se puede reordenar). */
+  /** Drag handle and Up/Down buttons of `SortableList` (`null` if it cannot be reordered). */
   handle: ReactNode;
   moveButtons?: ReactNode;
   actions: MaterialActions;
   onError: (e: unknown) => void;
-  /** Sin permiso de edición: solo icono, título (texto) y datos, sin ningún control. */
+  /** Without edit permission: only icon, title (text) and data, no controls. */
   readOnly?: boolean;
 }
 
@@ -43,26 +43,26 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
   const { toast } = useToast();
   const [confirm, setConfirm] = useState(false);
   const [preview, setPreview] = useState(false);
-  // La configuración del cuestionario se descarga al pulsar «Configurar» por primera vez (un borrador aún no se ve en el aula).
+  // The quiz settings are downloaded on the first click on «Configurar» (a draft is not visible in the classroom yet).
   const [quizOpen, setQuizOpen] = useState<boolean | null>(null);
   const [scormOpen, setScormOpen] = useState<boolean | null>(null);
   const row = useRef<HTMLDivElement>(null);
-  // Si la fila desaparece al eliminarla, el foco pasa al ítem vecino o, sin vecinos, al botón «Agregar» de la sección.
+  // If the row disappears when deleted, focus moves to the neighbour item or, without neighbours, to the «Agregar» button of the section.
   const fallback = useRef<HTMLElement | null>(null);
   const deleted = useRef(false);
-  // Al elegir «Eliminar» el foco lo devuelve el diálogo; el cierre del menú (que puede llegar tarde) no debe robarlo.
+  // When «Eliminar» is chosen the dialog returns the focus; the menu closing (which may come late) must not steal it.
   const dialogOwnsFocus = useRef(false);
   const reveal = useRevealSection();
   const upload = useItemUpload(item.id);
   const hiddenBySection = item.status === 'PUBLISHED' && !item.visibleToStudents;
-  // Vídeos alojados por la plataforma (Bunny o S3): estado, «Ver vídeo» y «Publicar cuando esté listo». YouTube no.
+  // Videos hosted by the platform (S3 or video service): status, «Ver vídeo» and «Publicar cuando esté listo». Not YouTube.
   const hosted = item.video && item.video.provider !== 'YOUTUBE' ? item.video : null;
-  // Vídeo S3 o del servicio de vídeo que sigue CREATED sin ninguna subida en este navegador (se recargó o se cerró la pestaña a mitad
-  // del PUT): no va a terminar solo.
-  const interrupted = (hosted?.provider === 'S3' || hosted?.provider === 'VIDEO_SERVICE') && hosted.status === 'CREATED' && !upload;
-  // El backend solo acepta la marca en borradores (409 si no): vídeo aún en camino y ítem en DRAFT.
+  // A hosted video still CREATED with no upload in this browser (the tab was reloaded or closed halfway through the PUT): it will not
+  // finish by itself.
+  const interrupted = hosted?.status === 'CREATED' && !upload;
+  // The backend only accepts the mark on drafts (409 otherwise): video still on its way and item in DRAFT.
   const canAutoPublish = hosted !== null && !interrupted && hosted.status !== 'READY' && hosted.status !== 'FAILED' && item.status === 'DRAFT';
-  // Quitar la marca se acepta siempre (p. ej. si el vídeo falló): con la marca puesta el menú ofrece desactivarla.
+  // Removing the mark is always accepted (e.g. if the video failed): with the mark set the menu offers to turn it off.
   const showAutoPublishToggle = item.publishWhenReady || canAutoPublish;
   const togglePublishWhenReady = () => {
     const next = !item.publishWhenReady;
@@ -70,7 +70,7 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
       .then(() => toast({ title: t(next ? 'toastPublishWhenReady' : 'toastPublishWhenReadyOff'), tone: 'success' }))
       .catch(onError);
   };
-  // Las páginas no cuentan para el certificado; el resto es obligatorio salvo que se marque lo contrario.
+  // Pages do not count for the certificate; the rest is required unless marked otherwise.
   const countsForCertificate = item.kind !== 'PAGE';
   const required = item.requiredForCertificate !== false;
   const toggleRequired = () => {
@@ -80,12 +80,12 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
       .catch(onError);
   };
   const menuButton = (el: ParentNode | null) => el?.querySelector<HTMLElement>('button[aria-haspopup="menu"]') ?? null;
-  /** El menú de esta fila puede haberse recreado (p. ej. al moverla a otra sección): se busca por identificador. */
+  /** The menu of this row may have been recreated (e.g. when moved to another section): it is looked up by identifier. */
   const focusRow = () => {
     const mine = Array.from(document.querySelectorAll<HTMLElement>('[data-item-id]')).find((el) => el.dataset.itemId === item.id);
     menuButton(mine ?? null)?.focus();
   };
-  // Sin vecinos en el apartado, el foco va a su «Agregar» (y, si no lo hubiera, al primero de la unidad).
+  // Without neighbours in the block, focus goes to its «Agregar» (and, if there is none, to the first one of the unit).
   const rememberNeighbour = () => {
     const li = row.current?.closest('li');
     const block = li?.closest<HTMLElement>('[data-block]');
@@ -94,7 +94,7 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
     deleted.current = false;
     dialogOwnsFocus.current = true;
   };
-  /** Al final del apartado `block` de la unidad `target` (el mismo apartado al cambiar de unidad; la misma unidad al cambiar de apartado). */
+  /** To the end of block `block` of unit `target` (same block when changing unit; same unit when changing block). */
   const moveTo = (target: MaterialSectionDto, block: ItemBlock) =>
     actions.moveItem(item.id, target.id, toSectionPosition(target, item.id, block, Number.MAX_SAFE_INTEGER), block).catch(onError);
   const afterDialog = (e: Event) => {
@@ -117,7 +117,7 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
           )}
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
             <span className="sr-only">{t(`kind${item.kind}`)}</span>
-            {/* La duración de un vídeo alojado ya se ve en la miniatura (aria-hidden): aquí solo queda para lectores de pantalla. */}
+            {/* The duration of a hosted video already shows on the thumbnail (aria-hidden): here it is only for screen readers. */}
             <span className={hosted ? 'sr-only' : 'truncate'}>{itemMeta(item)}</span>
             {!readOnly && interrupted ? <Badge tone="warning" size="sm">{t('videoInterrupted')}</Badge> : !readOnly && hosted && !upload ? <VideoStatusBadge status={hosted.status} /> : null}
             <TranscribedBadge item={item} />
@@ -184,7 +184,7 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
                 confirmLabel={tc('delete')} cancelLabel={tc('cancel')} onError={onError} onCloseAutoFocus={afterDialog}
                 onConfirm={async () => {
                   await actions.deleteItem(item.id);
-                  upload?.cancel();                 // se detiene la subida del ítem ya borrado (su DELETE repetido se ignora)
+                  upload?.cancel();                 // stops the upload of the deleted item (its repeated DELETE is ignored)
                   deleted.current = true;
                   setConfirm(false);
                   toast({ title: t('deleted'), tone: 'success' });

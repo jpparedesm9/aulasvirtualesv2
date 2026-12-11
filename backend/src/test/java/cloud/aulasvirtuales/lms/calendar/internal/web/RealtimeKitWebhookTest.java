@@ -85,7 +85,7 @@ class RealtimeKitWebhookTest extends AbstractIntegrationTest {
     void seed() {
         rtk.reset();
         SeenAtPublish.STATUS_SEEN.clear();
-        rootId = cloud.aulasvirtuales.lms.support.BunnyTestSettings.rootId(dataSource);
+        rootId = cloud.aulasvirtuales.lms.support.PlatformRoot.rootId(dataSource);
         when(clock.now()).thenReturn(Instant.parse("2026-11-02T15:00:00Z"));
         t = fixtures.provision("rtkhook");
         api = new TenantApi(mvc, t.host());

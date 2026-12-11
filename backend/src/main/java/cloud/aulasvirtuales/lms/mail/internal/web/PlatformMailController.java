@@ -27,9 +27,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Pantalla «Correo» del portal superadmin, con el mismo patrón que /settings/bunny. En PUT un campo no secreto en blanco lo
- * borra y un secreto en blanco conserva el vigente; en POST /test lo propuesto no vacío se superpone a lo guardado y nada se
- * persiste. Un PUT que dejaría el proveedor elegido incompleto se rechaza (422 con las claves que faltan en {@code missing}).
+ * Class: PlatformMailController
+ *
+ * "Mail" screen of the superadmin portal. In PUT a blank non-secret field deletes it and a blank secret keeps the current one; in
+ * POST /test the non-empty proposed values are laid over the stored ones and nothing is persisted. A PUT that would leave the chosen
+ * provider incomplete is rejected (422 with the missing keys in {@code missing}).
  */
 @RestController
 @RequestMapping("/api/platform/settings/mail")

@@ -201,7 +201,7 @@ export const GALLERY: GalleryEntry[] = [
   { group: 'Formularios', name: 'InlineEditableText', render: () => <InlineEditDemo /> },
   { group: 'Formularios', name: 'RadioGroup', render: () => <RadioDemo /> },
   { group: 'Formularios', name: 'CopyField', render: () => (
-    <Stack><UI.CopyField label="URL del webhook" value="https://api.aulasvirtuales.cloud/api/webhooks/bunny-stream" copyLabel="Copiar" copiedLabel="Copiado" /></Stack>
+    <Stack><UI.CopyField label="URL del webhook" value="https://api.aulasvirtuales.cloud/api/webhooks/nexora" copyLabel="Copiar" copiedLabel="Copiado" /></Stack>
   ) },
   { group: 'Formularios', name: 'ColorField', render: () => <ColorDemo /> },
   { group: 'Formularios', name: 'FormMessage', render: () => (

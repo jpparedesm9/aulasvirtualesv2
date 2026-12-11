@@ -67,8 +67,6 @@ public class SecurityConfig {
                             "/api/auth/password-reset/request", "/api/auth/password-reset/confirm").permitAll();
                     // Sign-in with Google and Microsoft (start and redemption at the institution; the central return lands on /api/public/**).
                     a.requestMatchers(HttpMethod.POST, "/api/auth/sso/start", "/api/auth/sso/exchange").permitAll();
-                    // Bunny webhook: public; authenticates by HMAC of the body (BunnyWebhookController).
-                    a.requestMatchers(HttpMethod.POST, "/api/webhooks/bunny-stream").permitAll();
                     // Video service webhook: public; authenticates by HMAC of the raw bytes (VideoServiceWebhookController).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/video-service").permitAll();
                     // RealtimeKit webhook: public; authenticates by the RSA signature of the raw bytes (RealtimeKitWebhookController).
@@ -119,7 +117,6 @@ public class SecurityConfig {
                 paths.matcher(HttpMethod.POST, "/api/auth/sso/start"),
                 paths.matcher(HttpMethod.POST, "/api/auth/sso/exchange"),
                 paths.matcher("/api/public/**"),
-                paths.matcher(HttpMethod.POST, "/api/webhooks/bunny-stream"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/video-service"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/realtimekit"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/nexora"),

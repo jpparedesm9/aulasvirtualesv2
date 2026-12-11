@@ -27,9 +27,9 @@ beforeEach(() => {
   });
 });
 
-const item = (provider: 'S3' | 'BUNNY' | 'YOUTUBE'): MaterialItemDto => ({ id: 'i1', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES', title: 'Clase', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
+const item = (provider: 'S3' | 'YOUTUBE'): MaterialItemDto => ({ id: 'i1', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES', title: 'Clase', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
   video: { videoId: 'm1', provider, externalId: 'x', status: 'READY', durationSeconds: 600, thumbnailUrl: null, embedUrl: provider === 'YOUTUBE' ? 'https://www.youtube-nocookie.com/embed/abc' : null } });
-const viewer = (provider: 'S3' | 'BUNNY' | 'YOUTUBE') => render(<ItemContent courseId="c1" item={item(provider)} />);
+const viewer = (provider: 'S3' | 'YOUTUBE') => render(<ItemContent courseId="c1" item={item(provider)} />);
 const byItem = () => calls.filter((u) => u.includes('/forum/video/by-item/'));
 
 describe('VideoPlayer — panel de comentarios', () => {
@@ -40,20 +40,20 @@ describe('VideoPlayer — panel de comentarios', () => {
     expect(await screen.findByRole('button', { name: /^Comentar en/ })).toBeInTheDocument();
   });
 
-  it('panelNotShownForYoutubeBunnyOrWhenSpaceIs404', async () => {
-    // YouTube: ni siquiera usa el reproductor alojado.
+  it('panelNotShownForYoutubeOrWhenSpaceIs404', async () => {
+    // YouTube: it does not even use the hosted player.
     const yt = viewer('YOUTUBE');
     expect(await screen.findByTitle('Vídeo: Clase')).toBeInTheDocument();
     expect(byItem()).toHaveLength(0);
     yt.unmount();
-    // Bunny (iframe firmado): sin control, sin panel y sin consulta.
-    playback = { type: 'iframe', url: null, embedUrl: 'https://iframe.mediadelivery.net/embed/1/x?token=t', expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
-    const bunny = viewer('BUNNY');
+    // A YouTube iframe playback: no control, no panel and no request.
+    playback = { type: 'iframe', protocol: 'youtube', url: null, embedUrl: 'https://www.youtube-nocookie.com/embed/abc', expiresAt: null };
+    const iframe = viewer('S3');
     expect(await screen.findByTitle('Vídeo: Clase')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Comentarios del vídeo' })).not.toBeInTheDocument();
     expect(byItem()).toHaveLength(0);
-    bunny.unmount();
-    // S3 pero el servidor responde 404: no se pinta nada del panel.
+    iframe.unmount();
+    // S3 but the server answers 404: nothing of the panel is drawn.
     playback = { type: 'file', url: 'https://s3.test/clase.mp4?sig', embedUrl: null, expiresAt: null };
     space404 = true;
     viewer('S3');
@@ -73,7 +73,7 @@ describe('VideoPlayer — reanudación', () => {
   const progressWith = (items: Array<{ itemId: string; completed: boolean; position: number }>) => () =>
     Response.json({ tracked: true, course: { done: 0, total: 1, percent: 0 }, sections: [], items });
   const video = () => screen.findByLabelText('Vídeo: Clase') as Promise<HTMLVideoElement>;
-  /** El `loadedmetadata` del <video> fija la posición inicial una sola vez. */
+  /** The `loadedmetadata` of the <video> sets the initial position only once. */
   const loaded = (el: HTMLVideoElement) => { fireEvent.loadedMetadata(el); return el.currentTime; };
 
   it('esperaElProgresoAntesDeMontarElReproductorYReanudaEnLaPosicionGuardada', async () => {
@@ -81,7 +81,7 @@ describe('VideoPlayer — reanudación', () => {
     const gate = new Promise<void>((r) => { release = r; });
     progressResponse = async () => { await gate; return progressWith([{ itemId: 'i1', completed: false, position: 300 }])(); };
     render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" durationSeconds={600} />);
-    // Con el progreso pendiente, ni siquiera existe el <video> (el `start` llegaría tarde al primer loadedmetadata).
+    // With the progress pending, the <video> does not even exist (`start` would arrive late for the first loadedmetadata).
     await waitFor(() => expect(calls.some((u) => u.endsWith('/playback'))).toBe(true));
     expect(screen.queryByLabelText('Vídeo: Clase')).not.toBeInTheDocument();
     release();
@@ -131,7 +131,7 @@ describe('VideoPlayer — informe de reproducción', () => {
     expect(init.method).toBe('POST');
     expect(init.keepalive).toBe(true);
     const body = JSON.parse(String(init.body)) as { startupMs: number; stalls: number; playedSeconds: number };
-    // `startupMs` es reloj real entre `play` y `playing` (0 o 1 ms bajo carga): se acota, no se fija.
+    // `startupMs` is real clock between `play` and `playing` (0 or 1 ms under load): it is bounded, not fixed.
     expect(body.startupMs).toBeGreaterThanOrEqual(0);
     expect(body.startupMs).toBeLessThan(1000);
     expect(body).toMatchObject({ stalls: 0, playedSeconds: 0 });
@@ -155,12 +155,12 @@ describe('VideoPlayer — servicio de vídeo', () => {
     expect(el.getAttribute('src')).toBe(`${EMBED1}&start=300`);
     expect(el.getAttribute('allow')).toBe('fullscreen; autoplay');
     a.unmount();
-    // Cerca del final no se reanuda: sin `start`.
+    // Near the end it does not resume: no `start`.
     progressResponse = () => Response.json({ tracked: true, course: { done: 0, total: 1, percent: 0 }, sections: [], items: [{ itemId: 'i1', completed: false, position: 597 }] });
     const b = render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="VIDEO_SERVICE" durationSeconds={600} />);
     expect((await frame()).getAttribute('src')).toBe(EMBED1);
     b.unmount();
-    // Un `?t=` explícito (initialTime) gana.
+    // An explicit `?t=` (initialTime) wins.
     render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="VIDEO_SERVICE" initialTime={42} />);
     expect((await frame()).getAttribute('src')).toBe(`${EMBED1}&start=42`);
   });
@@ -170,7 +170,7 @@ describe('VideoPlayer — servicio de vídeo', () => {
     expect(await frame()).toBeInTheDocument();
     expect(screen.getByText(/Puedes verlo ya/)).toBeInTheDocument();
     a.unmount();
-    // S3 en PROCESSING: solo el aviso, sin pedir la reproducción.
+    // S3 in PROCESSING: only the notice, without asking for playback.
     calls = [];
     playback = { type: 'file', url: 'https://s3.test/clase.mp4?sig', embedUrl: null, expiresAt: null };
     render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="PROCESSING" provider="S3" />);
@@ -189,7 +189,7 @@ describe('VideoPlayer — servicio de vídeo', () => {
     window.dispatchEvent(new MessageEvent('message', { origin: ORIGIN, source: el.contentWindow, data: { source: 'vp-player', name: 'tokenexpired', detail: { currentTime: 61.5 } } }));
     await waitFor(() => expect(post).toHaveBeenCalledWith({ source: 'vp-host', name: 'setSource', base: `${ORIGIN}/p/prj_1/200/sig2/vid_1`, startAt: 61.5 }, ORIGIN));
     expect(playbackCalls()).toHaveLength(2);
-    // El iframe no se recarga: mismo elemento y mismo `src`.
+    // The iframe is not reloaded: same element and same `src`.
     expect(await frame()).toBe(el);
     expect(el.getAttribute('src')).toBe(EMBED1);
     expect(post.mock.calls.every((c) => (c[1] as unknown) === ORIGIN)).toBe(true);
@@ -204,7 +204,7 @@ describe('VideoPlayer — servicio de vídeo', () => {
     render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="VIDEO_SERVICE" />);
     expect(await screen.findByRole('heading', { name: 'Comentarios del vídeo' })).toBeInTheDocument();
     const el = await frame();
-    // El control del panel habla con el iframe: comentar ancla en el último timeupdate y pausa por postMessage al origen de entrega.
+    // The panel control talks to the iframe: commenting anchors at the last timeupdate and pauses via postMessage to the delivery origin.
     const post = vi.spyOn(el.contentWindow!, 'postMessage').mockImplementation(() => {});
     window.dispatchEvent(new MessageEvent('message', { origin: ORIGIN, source: el.contentWindow, data: { source: 'vp-player', name: 'timeupdate', detail: { currentTime: 125, duration: 600 } } }));
     fireEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
@@ -315,8 +315,8 @@ describe('VideoPlayer — ahorro de datos', () => {
     expect(document.querySelector('iframe')).not.toBeNull();
   });
 
-  it('con ahorro de datos el iframe de Bunny espera al clic', async () => {
-    playback = { type: 'iframe', url: null, embedUrl: 'https://iframe.mediadelivery.net/embed/1/x?token=t', expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+  it('con ahorro de datos el iframe de una reproducción de YouTube espera al clic', async () => {
+    playback = { type: 'iframe', protocol: 'youtube', url: null, embedUrl: 'https://www.youtube-nocookie.com/embed/abc', expiresAt: null };
     render(saver(ON));
     fireEvent.click(await screen.findByRole('button', { name: 'Cargar vídeo' }));
     expect(await screen.findByTitle('Vídeo: Clase')).toBeInTheDocument();

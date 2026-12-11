@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /** MaterialFlowSupport + VIDEO_SERVICE configurado contra FakeVideoService. Cada subclase lleva @Import(MaterialFlowSupport.MemoryStorage.class). */
@@ -35,7 +36,7 @@ abstract class VideoServiceFlowSupport extends MaterialFlowSupport {
     @BeforeEach
     void configureVideoService() {
         service.reset();
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         VideoServiceTestSettings.configure(settings, rootId, service.baseUrl());
         setVideoProvider(MediaProvider.VIDEO_SERVICE);   // las pruebas de VIDEO_SERVICE dan por hecho que la institución lo tiene asignado
     }
@@ -97,6 +98,16 @@ abstract class VideoServiceFlowSupport extends MaterialFlowSupport {
     String serviceIdOf(String itemId) { return videoField(itemId, "externalId"); }
 
     String videoStatusOf(String itemId) { return videoField(itemId, "status"); }
+
+    /** Our own id of the item's video. */
+    String ownVideoIdOf(String itemId) { return videoField(itemId, "videoId"); }
+
+    long videoBytesUsed() { return ((Number) quota("videoBytesUsed")).longValue(); }
+
+    boolean deletionQueued(String serviceId) {
+        return new JdbcTemplate(dataSource).queryForObject("SELECT count(*) FROM media_remote_deletion WHERE external_id = ?", Integer.class,
+                serviceId) == 1;
+    }
 
     private String videoField(String itemId, String field) {
         List<Object> values = TenantApi.json(getMaterial(teacher, false), "$.sections[*].items[?(@.id=='" + itemId + "')].video." + field);

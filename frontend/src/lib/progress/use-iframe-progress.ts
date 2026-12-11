@@ -1,19 +1,19 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  bunnyListenMessages, parseBunnyMessage, parseVideoServiceMessage, parseYouTubeMessage, youtubeListenMessage, YOUTUBE_ORIGIN, type VideoServiceSignal,
+  parseVideoServiceMessage, parseYouTubeMessage, youtubeListenMessage, YOUTUBE_ORIGIN, type VideoServiceSignal,
 } from './iframe-protocols';
 
 /**
  * Constant: IFRAME_ADAPTERS_ENABLED
  *
- * Single switch for the third-party iframe adapters (YouTube and Bunny; the in-house video service does not depend on it). Their postMessage protocols could not be verified against the
- * real players (see task-6-report): with `false` no iframe emits or listens to anything and the rest of the progress (native video,
+ * Single switch for the third-party iframe adapter (YouTube; the in-house video service does not depend on it). Its postMessage protocol could not be verified against the
+ * real player (see task-6-report): with `false` the YouTube iframe neither emits nor listens to anything and the rest of the progress (native video,
  * file and link) does not change.
  */
 export const IFRAME_ADAPTERS_ENABLED = true;
 
-export type IframeProtocol = 'youtube' | 'bunny' | 'video-service';
+export type IframeProtocol = 'youtube' | 'video-service';
 
 /**
  * Interface: IframeProgressOptions
@@ -29,21 +29,12 @@ export interface IframeProgressOptions {
 interface Beacon { onTick: (time: number, duration?: number) => void; onStop: (time?: number) => void }
 
 /**
- * Function: targetOrigin
- *
- * Target origin of the messages: never `'*'`. YouTube is fixed; Bunny, the iframe's own `src`.
- */
-function targetOrigin(protocol: IframeProtocol, src: string | undefined): string | null {
-  if (protocol === 'youtube') return YOUTUBE_ORIGIN;
-  try { return src ? new URL(src).origin : null; } catch { return null; }
-}
-
-/**
  * Function: useIframeProgress
  *
- * Connects a YouTube, Bunny or video-service iframe to the heartbeat: it listens to its `message` events (only those coming from its
- * `contentWindow`) and, on load, asks it for the events (the video service emits them without a subscription and they are only accepted from the
- * `playerOrigin`). With `active=false` it does nothing. It returns the `ref` and the `onLoad` that are passed to the `VideoFrame`.
+ * Connects a YouTube or video-service iframe to the heartbeat: it listens to its `message` events (only those coming from its
+ * `contentWindow`) and, on load, asks YouTube for the events, always targeting <YOUTUBE_ORIGIN>, never `'*'` (the video service emits them
+ * without a subscription and they are only accepted from the `playerOrigin`). With `active=false` it does nothing. It returns the `ref`
+ * and the `onLoad` that are passed to the `VideoFrame`.
  */
 export function useIframeProgress(protocol: IframeProtocol, src: string | undefined, beacon: Beacon, active: boolean, options: IframeProgressOptions = {}) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -58,7 +49,7 @@ export function useIframeProgress(protocol: IframeProtocol, src: string | undefi
       const win = frame.current?.contentWindow;
       if (!win || e.source !== win) return;
       const signal: VideoServiceSignal | null = protocol === 'youtube' ? parseYouTubeMessage(e.data, e.origin)
-        : protocol === 'bunny' ? parseBunnyMessage(e.data) : parseVideoServiceMessage(e.data, e.origin, playerOrigin);
+        : parseVideoServiceMessage(e.data, e.origin, playerOrigin);
       if (!signal) return;
       if (signal.type === 'tick') onTick(signal.time, signal.duration);
       else if (signal.type === 'stop') onStop(signal.time);
@@ -76,12 +67,8 @@ export function useIframeProgress(protocol: IframeProtocol, src: string | undefi
 
   useEffect(() => {
     if (!on || service || loads === 0) return;
-    const win = frame.current?.contentWindow;
-    const origin = targetOrigin(protocol, src);
-    if (!win || !origin) return;
-    const msgs = protocol === 'youtube' ? [youtubeListenMessage()] : bunnyListenMessages();
-    for (const m of msgs) win.postMessage(m, origin);
-  }, [on, service, loads, protocol, src]);
+    frame.current?.contentWindow?.postMessage(youtubeListenMessage(), YOUTUBE_ORIGIN);
+  }, [on, service, loads, src]);
 
   return { iframeRef: frame, onLoad };
 }

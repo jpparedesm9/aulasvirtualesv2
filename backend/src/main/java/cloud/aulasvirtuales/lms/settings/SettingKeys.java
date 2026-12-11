@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * Class: SettingKeys
  *
- * Keys of the hot-editable platform settings, grouped by integration (R2 storage, material quotas, Bunny,
+ * Keys of the hot-editable platform settings, grouped by integration (R2 storage, material quotas,
  * video service, AI, mail, PayPal, payments, PagoPlux, RealtimeKit, accessibility and SSO). Each group has a list
  * (e.g. {@link #STORAGE}) with all its keys. A new key must also be registered in {@code SettingRegistry}, which decides whether it is
  * secret and how it is validated: {@code PlatformSettings} rejects keys that are not there.
@@ -32,15 +32,6 @@ public final class SettingKeys {
 
     public static final List<String> MATERIAL_DEFAULTS = List.of(MATERIAL_DEFAULT_FILE_BYTES_LIMIT, MATERIAL_DEFAULT_MAX_FILE_BYTES,
             MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, MATERIAL_DEFAULT_MAX_VIDEO_BYTES);
-
-    // Bunny Stream (material spec §5): one library for the whole platform.
-    public static final String BUNNY_LIBRARY_ID = "media.bunny.library_id";
-    public static final String BUNNY_API_KEY = "media.bunny.api_key";          // API AccessKey and TUS signature
-    public static final String BUNNY_TOKEN_KEY = "media.bunny.token_key";      // player token authentication
-    public static final String BUNNY_READONLY_KEY = "media.bunny.readonly_key"; // webhook HMAC secret
-    public static final String BUNNY_CDN_HOST = "media.bunny.cdn_host";        // thumbnails
-
-    public static final List<String> BUNNY = List.of(BUNNY_LIBRARY_ID, BUNNY_API_KEY, BUNNY_TOKEN_KEY, BUNNY_READONLY_KEY, BUNNY_CDN_HOST);
 
     // Own video provider VIDEO_SERVICE (spec 2026-10-27 §3.1): one service project for the whole platform.
     public static final String VIDEO_SERVICE_API_BASE_URL = "media.videoservice.api_base_url";           // gateway

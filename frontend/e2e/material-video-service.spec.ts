@@ -9,13 +9,13 @@ const PLATFORM_PASSWORD = process.env.E2E_PLATFORM_PASSWORD;
 const PASSWORD = 'ClaveUser123!';
 
 test.skip(!PLATFORM_EMAIL || !PLATFORM_PASSWORD, 'Necesita E2E_PLATFORM_EMAIL/E2E_PLATFORM_PASSWORD para configurar el servicio de vídeo');
-// Con el servicio configurado es el destino por defecto de TODAS las instituciones: playwright.config lo corre en su propio proyecto,
-// después del resto de specs (que suben a S3/Bunny), y aquí en serie.
+// Once configured, the service is the default destination of ALL institutions: playwright.config runs this in its own project, after
+// the other specs (which upload to S3), and here in series.
 test.describe.configure({ mode: 'serial' });
 
 let service: FakeVideoServiceApi;
 
-/** API de plataforma del backend de desarrollo como el superadministrador (host localhost = plataforma). */
+/** Platform API of the development backend as the super administrator (host localhost = platform). */
 async function platform<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   const auth = await fetch(`${API}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ login: PLATFORM_EMAIL, password: PLATFORM_PASSWORD }) });
@@ -29,7 +29,7 @@ async function platform<T = unknown>(method: string, path: string, body?: unknow
 
 test.beforeAll(async () => {
   service = await startFakeVideoServiceApi();
-  // http solo vale en loopback (el validador lo admite); la entrega es https y el spec la sirve con page.route. Sin análisis.
+  // http is only valid on loopback (the validator accepts it); delivery is https and the spec serves it with page.route. No analysis.
   const view = await platform<{ configured: boolean; deliveryOrigin: string }>('PUT', '/api/platform/settings/video-service', {
     apiBaseUrl: service.url, apiKey: VIDEO_SERVICE.apiKey, analysis: 'off',
   });
@@ -39,8 +39,8 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   try {
-    // Sin URLs el servicio queda «sin configurar» y el destino por defecto vuelve a S3 para los demás specs. Los secretos en blanco se
-    // conservan (así es la API) y el project_id no se puede vaciar con vídeos VIDEO_SERVICE creados: se deja (es una constante de prueba).
+    // Without URLs the service becomes «not configured» and the default destination goes back to S3 for the other specs. Blank secrets are
+    // kept (that is how the API works) and project_id cannot be cleared once VIDEO_SERVICE videos exist: it stays (a test constant).
     const view = await platform<{ configured: boolean }>('PUT', '/api/platform/settings/video-service', { apiBaseUrl: '', analysis: '' });
     expect(view.configured).toBe(false);
   } finally {
@@ -57,7 +57,7 @@ async function call<T = unknown>(page: Page, method: string, path: string, body?
   }, { method, path, body });
 }
 
-/** El reproductor incrustado (https, origen de entrega) lo sirve el fake: `/embed/{vid}` → `fake/delivery/embed/{vid}`. */
+/** The embedded player (https, delivery origin) is served by the fake: `/embed/{vid}` → `fake/delivery/embed/{vid}`. */
 async function stubDelivery(page: Page, embeds?: string[]) {
   await page.route(`${VIDEO_SERVICE.deliveryOrigin}/**`, async (route) => {
     const u = new URL(route.request().url());
@@ -67,7 +67,7 @@ async function stubDelivery(page: Page, embeds?: string[]) {
   });
 }
 
-/** axe mide el contraste con el color ya compuesto: espera a que terminen los fundidos de entrada. */
+/** axe measures contrast with the composed colour: waits for the entry fades to finish. */
 async function settled(page: Page) {
   await page.evaluate(() => Promise.race([
     Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
@@ -90,7 +90,7 @@ async function loginAs(page: Page, t: Tenant, username: string) {
   await page.waitForURL(`http://${t.host}/`);
 }
 
-/** Aviso del servicio firmado como él: HMAC-SHA256 sobre `ts + "." + cuerpo` crudo con el secreto de webhooks. */
+/** Service notification signed like the service does: HMAC-SHA256 over the raw `ts + "." + body` with the webhook secret. */
 async function postWebhook(event: string, videoId: string) {
   const body = service.webhookBody(videoId, event);
   const ts = Math.floor(Date.now() / 1000);
@@ -99,13 +99,13 @@ async function postWebhook(event: string, videoId: string) {
 }
 
 
-/** «Editar contenido» abre el editor por apartados; el archivo entra por el «Agregar» de «Recursos de aprendizaje» de «Unidad 1». */
+/** «Editar contenido» opens the editor by blocks; the file goes in through the «Agregar» of «Recursos de aprendizaje» in «Unidad 1». */
 async function addToUnit1Resources(page: Page) {
   await page.getByRole('button', { name: 'Editar contenido' }).click();
   await page.getByRole('button', { name: 'Agregar a «Recursos de aprendizaje» de «Unidad 1»' }).click();
 }
 
-/** La portada de la ficha es la rejilla de Unidades: el estudiante entra en «Unidad 1» y abre el recurso `title`. */
+/** The course home is the grid of units: the student enters «Unidad 1» and opens the resource `title`. */
 async function openResource(page: Page, courseId: string, title: RegExp) {
   await page.getByRole('link', { name: /Unidad 1/ }).click();
   await page.waitForURL(new RegExp(`/courses/${courseId}/units/[^/?]+`));
@@ -120,7 +120,7 @@ test('a teacher uploads a video to the video service and a student plays it in t
   const student = await call<{ user: { id: string } }>(page, 'POST', 'tenant/users',
     { username: 'alumna-vs', email: `alumna-vs@${tenant.slug}.test`, displayName: 'Alumna servicio', password: PASSWORD, locale: 'es' });
   const course = await call<{ id: string }>(page, 'POST', 'tenant/courses', { shortName: 'VS101', fullName: 'Servicio de vídeo 101' });
-  // Destino por defecto con el servicio configurado y la institución sin proveedor asignado (spec §3.2).
+  // Default destination with the service configured and no provider assigned to the institution (spec §3.2).
   const quota = await call<{ videoProvider: string }>(page, 'GET', `tenant/courses/${course.id}/material/quota`);
   expect(quota.videoProvider).toBe('VIDEO_SERVICE');
   await call(page, 'POST', `tenant/courses/${course.id}/enrollments`, { userIds: [student.user.id], roleCode: 'student' });
@@ -131,29 +131,29 @@ test('a teacher uploads a video to the video service and a student plays it in t
   await page.getByRole('menuitem', { name: 'Archivo' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  // Los bytes van del navegador al «bucket» del fake (CSP connect-src por VIDEO_SERVICE_ORIGINS), nunca al backend.
+  // The bytes go from the browser to the fake «bucket» (CSP connect-src from VIDEO_SERVICE_ORIGINS), never to the backend.
   const putToBucket = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().startsWith(`${service.url}/bucket/`));
   await dialog.getByLabel(/^Archivo/).setInputFiles({ name: 'clase.webm', mimeType: 'video/webm', buffer: webm! });
   await dialog.getByRole('button', { name: 'Subir' }).click();
   const put = await putToBucket;
   expect(put.status()).toBe(200);
-  expect(put.request().headers()['content-type']).toBe('video/webm');  // exactamente el Content-Type firmado del ticket
+  expect(put.request().headers()['content-type']).toBe('video/webm');  // exactly the signed Content-Type of the ticket
   await expect(dialog).toHaveCount(0);
 
   const [video] = [...service.videos.values()];
   expect(video).toBeDefined();
   expect(video!.title).toBe('clase');
   expect(video!.uploadedBytes).toBe(webm!.length);
-  // complete → 202 processing: la fila muestra el procesado (subida terminada, el servicio transcodifica).
+  // complete → 202 processing: the row shows the processing (upload done, the service transcodes).
   await expect.poll(() => service.videos.get(video!.id)?.status, { timeout: 30_000 }).toBe('processing');
   await expect(page.getByRole('progressbar')).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText('Procesando', { exact: true }).or(page.getByText('Procesando el vídeo…')).first()).toBeVisible({ timeout: 30_000 });
   await settled(page);
   await expectAccessible(page);
 
-  // El servicio termina y avisa por webhook (el sondeo programado de PT2M es demasiado lento para el e2e): el backend relee el vídeo por API.
-  service.setStatus(video!.id, 'ready', 60, webm!.length);   // la misma duración que anuncia el reproductor simulado (el servidor acota la posición a ella)
-  // El backend ignora avisos de un vídeo leído hace < 10 s (WEBHOOK_DEBOUNCE, justo tras el complete): se reenvía hasta que relee READY.
+  // The service finishes and notifies by webhook (the scheduled PT2M poll is too slow for e2e): the backend rereads the video via API.
+  service.setStatus(video!.id, 'ready', 60, webm!.length);   // the same duration the fake player announces (the server clamps the position to it)
+  // The backend ignores notifications for a video read < 10 s ago (WEBHOOK_DEBOUNCE, right after complete): resent until it rereads READY.
   type Material = { sections: { items: { title: string; video?: { status: string } | null }[] }[] };
   const status = async () => (await call<Material>(page, 'GET', `tenant/courses/${course.id}/material`))
     .sections.flatMap((s) => s.items).find((i) => i.title === 'clase')?.video?.status;
@@ -182,7 +182,7 @@ test('a teacher uploads a video to the video service and a student plays it in t
   await expect(frame).toHaveAttribute('src', new RegExp(`^${escapedOrigin}/embed/${video!.id}\\?t=${VIDEO_SERVICE.projectId}\\.\\d+\\.[0-9a-f]{64}&progress=5`));
   expect(embeds).toHaveLength(1);
 
-  // El reproductor simulado arranca solo y emite `timeupdate` cada segundo; al pausarlo (dentro del iframe) se envía el latido.
+  // The fake player starts by itself and emits `timeupdate` every second; pausing it (inside the iframe) sends the heartbeat.
   const player = phone.frameLocator('iframe[title="Vídeo: clase"]');
   await expect.poll(async () => Number(await player.locator('#time').textContent()), { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
   await player.getByRole('button', { name: 'Pausar' }).click();
@@ -193,7 +193,7 @@ test('a teacher uploads a video to the video service and a student plays it in t
   expect(sent.deltaSeconds).toBeGreaterThan(0);
   expect(sent.duration).toBe(60);
   const saved = (await res.json()) as { position?: number };
-  expect(saved.position).toBe(sent.position);                          // progreso registrado en el servidor
+  expect(saved.position).toBe(sent.position);                          // progress recorded on the server
 
   await settled(phone);
   await expectAccessible(phone);
@@ -201,7 +201,7 @@ test('a teacher uploads a video to the video service and a student plays it in t
 });
 
 test('an editor requests the transcription of a video uploaded without analysis and sees «Transcribiendo…» then «Transcrito»', async ({ page, tenant }) => {
-  // Con `analysis: 'off'` (beforeAll) la subida no pide análisis: el vídeo queda READY con `analysisStatus = none`.
+  // With `analysis: 'off'` (beforeAll) the upload asks for no analysis: the video ends READY with `analysisStatus = none`.
   test.setTimeout(5 * 60_000);
   await login(page, tenant);
   await page.goto(`http://${tenant.host}/courses`);
@@ -231,7 +231,7 @@ test('an editor requests the transcription of a video uploaded without analysis 
   }).toPass({ intervals: [3_000], timeout: 40_000 });
   expect((await current())?.analysisStatus).toBe('none');
 
-  // «Transcribir»: pide el análisis (sin `reanalyze`) y la fila pasa a «Transcribiendo…» sin recargar.
+  // «Transcribir»: asks for the analysis (without `reanalyze`) and the row moves to «Transcribiendo…» without reloading.
   const row = page.locator('[data-item-id]').filter({ hasText: 'charla' });
   await row.getByRole('button', { name: 'Transcribir' }).click();
   await expect(row.getByText('Transcribiendo…')).toBeVisible();
@@ -239,7 +239,7 @@ test('an editor requests the transcription of a video uploaded without analysis 
   expect(video.analysisRequests).toEqual([{ reanalyze: false }]);
   expect(service.videos.get(video.id)?.analysis?.status).toBe('queued');
 
-  // El servicio termina y avisa; la ingesta periódica del backend (`app.media.videoservice.knowledge-delay`, 1 min por defecto) publica el conocimiento y la insignia cambia sola (sondeo de 10 s).
+  // The service finishes and notifies; the periodic backend ingestion (`app.media.videoservice.knowledge-delay`, 1 min by default) publishes the knowledge and the badge changes by itself (10 s poll).
   service.finishAnalysis(video.id);
   await expect(async () => {
     expect((await postWebhook('video.analysis_ready', video.id)).status).toBe(200);

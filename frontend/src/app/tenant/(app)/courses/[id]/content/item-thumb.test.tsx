@@ -7,7 +7,7 @@ import { ItemThumb } from './item-thumb';
 
 const base = { sectionId: 's1', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, block: 'RESOURCES', file: null, link: null, video: null } as const;
 const video = (thumbnailUrl: string | null, durationSeconds: number | null): MaterialItemDto => ({ ...base, id: 'v1', kind: 'VIDEO', title: 'Clase',
-  video: { videoId: 'mv1', provider: 'BUNNY', externalId: 'x', status: 'READY', durationSeconds, thumbnailUrl, embedUrl: null } });
+  video: { videoId: 'mv1', provider: 'YOUTUBE', externalId: 'x', status: 'READY', durationSeconds, thumbnailUrl, embedUrl: null } });
 
 describe('ItemThumb', () => {
   it('muestra la miniatura https y la duración', () => {
@@ -37,7 +37,7 @@ describe('ItemThumb', () => {
     expect(screen.getByText('1:30')).toBeInTheDocument();
   });
 
-  it('si falla la miniatura de YouTube/Bunny no se piden pósters nuevos', () => {
+  it('si falla la miniatura de YouTube no se piden pósters nuevos', () => {
     const qc = new QueryClient();
     const invalidate = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue();
     const { container } = render(<QueryClientProvider client={qc}><VideoPostersProvider courseId="c1" material={undefined}><ItemThumb item={video('https://i.ytimg.com/vi/x/hq.jpg', 90)} /></VideoPostersProvider></QueryClientProvider>);

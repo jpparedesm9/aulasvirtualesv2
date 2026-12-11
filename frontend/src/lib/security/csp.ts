@@ -15,7 +15,7 @@
  *    imgOrigins       - Extra `img-src` origins (platform S3, STORAGE_ORIGINS).
  *    connectOrigins   - Extra `connect-src` origins.
  *    frameOrigins     - Origins the page can embed in an <iframe> (presigned S3 PDFs) or play in <audio>/<video>. The players go in <MEDIA_FRAME_ORIGINS>.
- *    mediaImgOrigins  - Bunny CDN host for thumbnails (MEDIA_CDN_ORIGINS).
+ *    mediaImgOrigins  - Origins of video posters, `img-src` only (video service, VIDEO_SERVICE_ORIGINS).
  *    frameOnlyOrigins - Origins that can only be embedded in an <iframe> (video service player, VIDEO_SERVICE_ORIGINS): they never go to media-src.
  *    realtimeOrigins  - Meeting room network sources (REALTIMEKIT_ORIGINS and NEXORA_ORIGINS, e.g. `https://*.host`): only the meeting page (`/meet/*`) passes them. They never reach `script-src`. With them the policy adds `connect-src` (each one and its `wss://` twin), `blob:` in `media-src` and `worker-src 'self' blob:`; without them, none of that exists.
  *    paymentOrigins   - Origins of the PagoPlux Paybox and jQuery (DEFAULT_PAGOPLUX_ORIGINS + PAGOPLUX_ORIGINS): only the payment page (`/pagar`) passes them. With them the policy adds them to `script-src`, `style-src`, `font-src`, `img-src`, `connect-src`, `frame-src` and `form-action`, and adds `script-src-attr` with the hash of the Paybox's only inline handler and, to `frame-src` only, the Cardinal 3DS challenge; empty or absent, the policy is identical to the usual one. It never adds `'unsafe-eval'` or `'unsafe-inline'`.
@@ -54,21 +54,15 @@ export const PAYBOX_FRAME_ORIGINS = ['https://*.cardinalcommerce.com'] as const;
 /**
  * Constant: MEDIA_FRAME_ORIGINS
  *
- * Supported players (material spec §9): cookie-less YouTube and the Bunny Stream player. They always go in `frame-src`.
+ * Third-party players (material spec §9): cookie-less YouTube. It always goes in `frame-src`.
  */
-export const MEDIA_FRAME_ORIGINS = ['https://www.youtube-nocookie.com', 'https://player.mediadelivery.net'] as const;
+export const MEDIA_FRAME_ORIGINS = ['https://www.youtube-nocookie.com'] as const;
 /**
  * Constant: MEDIA_IMG_ORIGINS
  *
  * YouTube thumbnails; they always go in `img-src`.
  */
 export const MEDIA_IMG_ORIGINS = ['https://i.ytimg.com'] as const;
-/**
- * Constant: MEDIA_CONNECT_ORIGINS
- *
- * Direct TUS upload from the browser to Bunny (no video byte goes through the backend). It always goes in `connect-src`.
- */
-export const MEDIA_CONNECT_ORIGINS = ['https://video.bunnycdn.com'] as const;
 
 /**
  * Function: buildCsp
@@ -108,7 +102,7 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
   const withRealtime = realtime.length > 0;
   // Each https has its wss twin (the kit opens WebSockets to the same host); no duplicates if the list already carries both.
   const realtimeConnect = [...new Set(realtime.flatMap((o) => (o.startsWith('https://') ? [o, `wss://${o.slice('https://'.length)}`] : [o])))];
-  const connect = ["'self'", ...clean(origins.connectOrigins), ...MEDIA_CONNECT_ORIGINS, ...realtimeConnect].join(' ');
+  const connect = ["'self'", ...clean(origins.connectOrigins), ...realtimeConnect].join(' ');
   const media = ["'self'", ...clean(origins.frameOrigins ?? []), ...(withRealtime || opts.blobMedia ? ['blob:'] : [])].join(' ');
   // Payment page: the same origins in every directive the Paybox needs (empty string without them, so the policy does not change).
   const payment = [...new Set(clean(origins.paymentOrigins ?? []))];

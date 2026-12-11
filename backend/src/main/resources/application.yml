@@ -279,7 +279,7 @@ app:
     refresh-per-minute: 60
     registrations-per-minute: 5
     password-reset-per-minute: 5
-    # Each POST .../material/video-uploads creates an object in Bunny: per IP and minute
+    # Each POST .../material/video-uploads creates an object in the video service or in S3: per IP and minute
     video-uploads-per-minute: 30
     # GET reads of /api/public/site/* (landing page and maintenance) per IP and minute; generous because the BFF/Worker shares an IP
     public-site-per-minute: 300
@@ -366,6 +366,11 @@ app:
       # ignores app.scheduling.enabled; the test profile turns it off.
       retry: true
   media:
+    # Periodic video tasks (video service): backup polling of pending videos and the remote deletion queue.
+    # poll-min-age: a pending video is not reread until it has been this long without news.
+    poll-min-age: 3m
+    poll-delay: ${MEDIA_POLL_DELAY:PT2M}
+    deletion-delay: ${MEDIA_DELETION_DELAY:PT1M}
     documents:
       # Document conversions (app.media.documents): how often the collection task looks for due jobs and the total deadline of the
       # upload of one file to the signed URL. The credentials are platform settings, not here.
@@ -376,20 +381,6 @@ app:
       oembed-enabled: ${MEDIA_YOUTUBE_OEMBED_ENABLED:true}
       oembed-url: https://www.youtube.com/oembed
       timeout: 3s
-    bunny:
-      # Bunny Stream API (the tests point it to a local server). The credentials are portal settings, not variables.
-      api-base-url: ${MEDIA_BUNNY_API_BASE_URL:https://video.bunnycdn.com}
-      tus-endpoint: https://video.bunnycdn.com/tusupload
-      player-base-url: https://player.mediadelivery.net/embed
-      # Public base of the API for the webhook URL that is pasted into Bunny (Cloudflare topology: api.<domain>).
-      webhook-base-url: ${MEDIA_BUNNY_WEBHOOK_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
-      connect-timeout: 5s
-      request-timeout: 10s
-      upload-signature-ttl: 24h
-      playback-ttl: 15m
-      poll-min-age: 3m
-      poll-delay: ${MEDIA_BUNNY_POLL_DELAY:PT2M}
-      deletion-delay: ${MEDIA_BUNNY_DELETION_DELAY:PT1M}
     videoservice:
       # Own video service (VIDEO_SERVICE). The credentials and URLs of the service are portal settings, not variables.
       # Public base of the API for the webhook URL that is pasted into the service (Cloudflare topology: api.<domain>).

@@ -11,7 +11,7 @@ import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.DocumentsTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
@@ -59,7 +59,7 @@ class DocumentSubmitTest extends AbstractIntegrationTest {
         fake.reset();
         jdbc = new JdbcTemplate(dataSource);
         jdbc.update("DELETE FROM media_document_job");
-        actor = BunnyTestSettings.rootId(dataSource);
+        actor = PlatformRoot.rootId(dataSource);
         DocumentsTestSettings.configure(settings, actor, fake.baseUrl());
     }
 

@@ -16,9 +16,9 @@ import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * La función media_video_tenant debe resolver la institución de un vídeo de Bunny en producción, donde el dueño de las tablas
- * NO es superusuario y FORCE ROW LEVEL SECURITY también le aplica. Se reproduce con una base propia migrada por un dueño
- * NOSUPERUSER NOBYPASSRLS y consultada con el rol de runtime aulas_app.
+ * media_video_tenant_by_provider must resolve the institution of a video service video in production, where the table owner is NOT a
+ * superuser and FORCE ROW LEVEL SECURITY applies to it too. Reproduced with a database of its own migrated by a NOSUPERUSER NOBYPASSRLS
+ * owner and queried with the runtime role aulas_app.
  */
 class MediaVideoTenantLookupRlsTest extends AbstractIntegrationTest {
 
@@ -60,16 +60,7 @@ class MediaVideoTenantLookupRlsTest extends AbstractIntegrationTest {
         return id;
     }
 
-    /** El dueño también está sujeto a la RLS: inserta con su institución fijada en la transacción. */
-    void bunnyVideo(UUID tenant, String guid) {
-        JdbcTemplate o = new JdbcTemplate(owner);
-        new TransactionTemplate(new JdbcTransactionManager(owner)).executeWithoutResult(s -> {
-            o.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenant.toString());
-            o.update("INSERT INTO media_video(id, tenant_id, provider, external_id, title, status) VALUES (?, ?, 'BUNNY', ?, 'V', 'PROCESSING')",
-                    UUID.randomUUID(), tenant, guid);
-        });
-    }
-
+    /** The owner is also subject to RLS: it inserts with its institution set in the transaction. */
     void videoServiceVideo(UUID tenant, String externalId) {
         JdbcTemplate o = new JdbcTemplate(owner);
         new TransactionTemplate(new JdbcTransactionManager(owner)).executeWithoutResult(s -> {
@@ -93,32 +84,34 @@ class MediaVideoTenantLookupRlsTest extends AbstractIntegrationTest {
                 "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user", Boolean.class)).isFalse();
     }
 
+    static final String BY_PROVIDER = "SELECT media_video_tenant_by_provider('VIDEO_SERVICE', ?)";
+
     @Test
     void theRuntimeRoleResolvesTheInstitutionWithoutSeeingOtherRows() {
         UUID a = tenant("rls-a");
         UUID b = tenant("rls-b");
-        String guidA = UUID.randomUUID().toString();
-        String guidB = UUID.randomUUID().toString();
-        bunnyVideo(a, guidA);
-        bunnyVideo(b, guidB);
+        String vidA = "vid_01HZX3K9M2Q4R5S6T7V8W9XYZA";
+        String vidB = "vid_01HZX3K9M2Q4R5S6T7V8W9XYZB";
+        videoServiceVideo(a, vidA);
+        videoServiceVideo(b, vidB);
 
         JdbcTemplate runtime = new JdbcTemplate(app);
-        assertThat(runtime.queryForObject("SELECT media_video_tenant(?)", UUID.class, guidA)).isEqualTo(a);
-        assertThat(runtime.queryForObject("SELECT media_video_tenant(?)", UUID.class, guidB)).isEqualTo(b);
-        assertThat(runtime.queryForObject("SELECT media_video_tenant(?)", UUID.class, UUID.randomUUID().toString())).isNull();
+        assertThat(runtime.queryForObject(BY_PROVIDER, UUID.class, vidA)).isEqualTo(a);
+        assertThat(runtime.queryForObject(BY_PROVIDER, UUID.class, vidB)).isEqualTo(b);
+        assertThat(runtime.queryForObject(BY_PROVIDER, UUID.class, "vid_00000000000000000000000000")).isNull();
 
-        assertThat(countAs(null)).isZero();                 // sin institución, aulas_app no ve nada
-        assertThat(countAs(a)).isEqualTo(1);                // con la suya, solo lo suyo
+        assertThat(countAs(null)).isZero();                 // without an institution aulas_app sees nothing
+        assertThat(countAs(a)).isEqualTo(1);                // with its own, only its rows
         assertThat(countAs(b)).isEqualTo(1);
     }
 
     @Test
     void withoutTheDefinerPolicyASecurityDefinerAloneSeesNothing() {
         UUID a = tenant("rls-c");
-        String guid = UUID.randomUUID().toString();
-        bunnyVideo(a, guid);
+        String vid = "vid_01HZX3K9M2Q4R5S6T7V8W9XYZC";
+        videoServiceVideo(a, vid);
         new JdbcTemplate(owner).execute("DROP POLICY definer_lookup ON media_video");
-        assertThat(new JdbcTemplate(app).queryForObject("SELECT media_video_tenant(?)", UUID.class, guid)).isNull();
+        assertThat(new JdbcTemplate(app).queryForObject(BY_PROVIDER, UUID.class, vid)).isNull();
     }
 
     @Test
@@ -129,7 +122,7 @@ class MediaVideoTenantLookupRlsTest extends AbstractIntegrationTest {
 
         JdbcTemplate runtime = new JdbcTemplate(app);
         assertThat(runtime.queryForObject("SELECT media_video_tenant_by_provider('VIDEO_SERVICE', ?)", UUID.class, vid)).isEqualTo(a);
-        assertThat(runtime.queryForObject("SELECT media_video_tenant_by_provider('BUNNY', ?)", UUID.class, vid)).isNull();
+        assertThat(runtime.queryForObject("SELECT media_video_tenant_by_provider('S3', ?)", UUID.class, vid)).isNull();
         assertThat(runtime.queryForObject("SELECT media_video_tenant_by_provider('VIDEO_SERVICE', ?)", UUID.class, "vid_00000000000000000000000000")).isNull();
         assertThat(countAs(null)).isZero();                 // la función no abre la tabla al rol de runtime
     }

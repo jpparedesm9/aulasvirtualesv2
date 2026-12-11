@@ -15,7 +15,7 @@ import cloud.aulasvirtuales.lms.storage.internal.S3Clients;
 import cloud.aulasvirtuales.lms.storage.internal.StorageConfigProvider;
 import cloud.aulasvirtuales.lms.storage.internal.StorageProperties;
 import cloud.aulasvirtuales.lms.storage.internal.StorageService;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.TenantDomainTestData;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
@@ -62,7 +62,7 @@ class VideoServiceOriginsSyncTest extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         fake.reset();
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         VideoServiceTestSettings.configure(settings, rootId, fake.baseUrl());
         domains = new TenantDomainTestData(dataSource);
     }

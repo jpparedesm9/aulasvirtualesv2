@@ -7,9 +7,9 @@ import type { VideoProviderChoice, VideoProviderDto } from '@/lib/api/types';
 import { formatBytes } from '@/lib/utils/datetime';
 
 const DEFAULT = 'DEFAULT';
-const CHOICES: VideoProviderChoice[] = ['S3', 'BUNNY', 'VIDEO_SERVICE'];
+const CHOICES: VideoProviderChoice[] = ['S3', 'VIDEO_SERVICE'];
 
-/** Proveedor de vídeo de la institución (spec 2026-10-27 §3.2). `initial` es null si no se pudo cargar: la ficha sigue y la tarjeta avisa. */
+/** Video provider of the institution (spec 2026-10-27 §3.2). `initial` is null if it could not be loaded: the page goes on and the card says so. */
 export function TenantVideoCard({ tenantId, initial }: { tenantId: string; initial: VideoProviderDto | null }) {
   const t = useTranslations('platformVideo');
   const { toast } = useToast();
@@ -49,7 +49,6 @@ export function TenantVideoCard({ tenantId, initial }: { tenantId: string; initi
           <Select id={selectId} aria-describedby={helpId} disabled={pending} value={chosen ?? DEFAULT} options={options} onValueChange={(v) => void change(v)} />
           <p id={helpId} className="text-sm text-fg-muted">{t('selectHelp')}</p>
         </div>
-        {chosen === 'BUNNY' && !state.bunnyConfigured ? <Alert tone="warning">{t('notConfigured')}</Alert> : null}
         {chosen === 'VIDEO_SERVICE' && !state.videoServiceConfigured ? <Alert tone="warning">{t('notConfiguredVideoService')}</Alert> : null}
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-fg-muted">{t('destination')}</span>

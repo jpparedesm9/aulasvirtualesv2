@@ -41,9 +41,8 @@ public final class QuotaDtos {
     public record VideoProviderUpdate(MediaProvider videoProvider) { }
 
     /**
-     * {@code videoProvider}: lo asignado (nulo = defecto). {@code effectiveProvider}: destino real de los vídeos nuevos (spec §3.2).
-     * {@code s3MaxVideoBytes} / {@code videoServiceMaxVideoBytes}: tope por vídeo en cada destino.
+     * {@code videoProvider}: what was assigned (null = default). {@code effectiveProvider}: real destination of new videos (spec §3.2).
+     * {@code s3MaxVideoBytes} / {@code videoServiceMaxVideoBytes}: per-video cap on each destination.
      */
-    public record VideoProviderDto(UUID tenantId, MediaProvider videoProvider, MediaProvider effectiveProvider, boolean bunnyConfigured,
-                                   boolean videoServiceConfigured, long s3MaxVideoBytes, long videoServiceMaxVideoBytes) { }
+    public record VideoProviderDto(UUID tenantId, MediaProvider videoProvider, MediaProvider effectiveProvider, boolean videoServiceConfigured, long s3MaxVideoBytes, long videoServiceMaxVideoBytes) { }
 }

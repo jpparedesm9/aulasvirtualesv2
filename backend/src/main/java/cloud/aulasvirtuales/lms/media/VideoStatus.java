@@ -1,4 +1,4 @@
 package cloud.aulasvirtuales.lms.media;
 
-/** Estado del vídeo. Un vídeo de YouTube nace READY; los de Bunny recorren todos (fase 2, spec §5). */
+/** Video state. A YouTube video is born READY; uploaded ones start in CREATED and end in READY or FAILED. */
 public enum VideoStatus { CREATED, UPLOADING, PROCESSING, READY, FAILED }

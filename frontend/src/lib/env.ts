@@ -4,7 +4,7 @@ import { z } from 'zod';
  * File: env.ts
  *
  * Server environment variables validated with zod. Server only: never import from client components. The proxy
- * (<proxy>) does not use this module: it reads `process.env` directly (STORAGE_ORIGINS, MEDIA_CDN_ORIGINS, VIDEO_SERVICE_ORIGINS,
+ * (<proxy>) does not use this module: it reads `process.env` directly (STORAGE_ORIGINS, VIDEO_SERVICE_ORIGINS,
  * SCORM_CONTENT_ORIGIN, PAGOPLUX_ORIGINS, APP_MODE, APP_BASE_DOMAIN, COOKIE_SECURE).
  */
 
@@ -22,8 +22,6 @@ const shape = z.object({
   CLIENT_IP_HEADER: z.enum(['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip']).default('x-forwarded-for'),
   /** Origins of the external S3 (space-separated) allowed in img-src/connect-src of the CSP. */
   STORAGE_ORIGINS: z.string().default(''),
-  /** Origin of the Bunny CDN (video thumbnails) in img-src, space-separated; the portal shows it in «Vídeo (Bunny Stream)». */
-  MEDIA_CDN_ORIGINS: z.string().default(''),
   /** Own video service (comma- or space-separated): delivery origin (frame-src) and bucket endpoint of the PUT (connect-src). The proxy reads it from process.env. */
   VIDEO_SERVICE_ORIGINS: z.string().default(''),
   /** Origin of the SCORM content Worker (the player's container) in frame-src of the institution pages. The proxy reads it from process.env. */

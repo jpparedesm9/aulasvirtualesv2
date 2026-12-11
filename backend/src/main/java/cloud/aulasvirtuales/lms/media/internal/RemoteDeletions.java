@@ -9,8 +9,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Cola global de borrados remotos (tabla media_remote_deletion, sin RLS: solo proveedor, biblioteca/proyecto e id). La procesa MediaJobs.
- * Para Bunny library_id es la biblioteca; para VIDEO_SERVICE es el project_id (prj_…).
+ * Class: RemoteDeletions
+ *
+ * Global queue of remote deletions (table media_remote_deletion, without RLS: only provider, project and id). MediaJobs processes it.
+ * The {@code library_id} column holds the project_id of the video service (prj_…).
  */
 @Component
 public class RemoteDeletions {
@@ -21,7 +23,7 @@ public class RemoteDeletions {
         this.jdbc = jdbc;
     }
 
-    /** Idempotente; participa en la transacción en curso (si se deshace, no queda nada encolado). */
+    /** Idempotent; it joins the current transaction (if that rolls back, nothing stays enqueued). */
     public void enqueue(String provider, String libraryId, String externalId) {
         if (provider == null || provider.isBlank() || libraryId == null || libraryId.isBlank() || externalId == null || externalId.isBlank()) return;
         jdbc.update("INSERT INTO media_remote_deletion(id, provider, library_id, external_id) VALUES (?, ?, ?, ?) ON CONFLICT (library_id, external_id) DO NOTHING",
@@ -29,20 +31,21 @@ public class RemoteDeletions {
     }
 
     /**
-     * Marca de {@code last_error} de un borrado del servicio de vídeo que ya respondió 200 y espera su reintento de cortesía (spec
-     * VIDEO_SERVICE §3.6: un PUT tardío con una URL ya emitida podría dejar un huérfano). Se conserva como prefijo si ese reintento falla.
+     * {@code last_error} mark of a deletion the video service already answered with 200 and that waits for its courtesy retry (spec
+     * VIDEO_SERVICE §3.6: a late PUT with an already issued URL could leave an orphan). It is kept as a prefix if that retry fails.
      */
     static final String COURTESY = "cortesía";
 
-    /** {@code courtesy}: el servicio ya lo borró una vez; el siguiente 200/404 lo da por hecho. */
+    /** {@code courtesy}: the service already deleted it once; the next 200/404 counts it as done. */
     public record Due(UUID id, String provider, String libraryId, String externalId, int attempts, boolean courtesy) { }
 
     /**
-     * Reclama hasta {@code limit} borrados vencidos de {@code providers} (FOR UPDATE SKIP LOCKED: varias réplicas se los reparten) y
-     * programa ya el siguiente intento: min(6 h, 1 min · 2^intentos). Solo se reclaman los proveedores que el llamador sabe procesar
-     * (los configurados): los demás no gastan intentos ni esperas. Si el proceso muere a mitad, el borrado vuelve a vencer solo. El
-     * exponente se acota a 10 (2^9 min ya pasa de 6 h): least() evalúa ambos lados y con ~37 intentos {@code interval * double}
-     * desborda («interval out of range»), lo que tumbaría el UPDATE del lote entero y bloquearía la cola de todas las instituciones.
+     * Claims up to {@code limit} due deletions of {@code providers} (FOR UPDATE SKIP LOCKED: several replicas share them out) and
+     * schedules the next attempt right away: min(6 h, 1 min · 2^attempts). Only the providers the caller can process (the configured
+     * ones) are claimed: the rest spend neither attempts nor waits. If the process dies halfway, the deletion falls due again by itself.
+     * The exponent is capped at 10 (2^9 min is already over 6 h): least() evaluates both sides and with ~37 attempts
+     * {@code interval * double} overflows ("interval out of range"), which would fail the UPDATE of the whole batch and block the queue of
+     * every institution.
      */
     @Transactional
     public List<Due> claim(int limit, Collection<String> providers) {
@@ -60,15 +63,15 @@ public class RemoteDeletions {
 
     public void done(UUID id) { jdbc.update("DELETE FROM media_remote_deletion WHERE id = ?", id); }
 
-    /** El servicio respondió 200: un único reintento de cortesía dentro de {@code delay} (sustituye la espera que programó {@link #claim}). */
+    /** The service answered 200: a single courtesy retry within {@code delay} (replaces the wait that {@link #claim} scheduled). */
     public void courtesyRetry(UUID id, Duration delay) {
         jdbc.update("UPDATE media_remote_deletion SET next_attempt_at = now() + make_interval(secs => ?), last_error = ? WHERE id = ?",
                 (double) delay.toSeconds(), COURTESY, id);
     }
 
     /**
-     * Solo anota el error (recortado a 200 caracteres): el siguiente intento ya lo programó {@link #claim}. Un borrado que esperaba su
-     * reintento de cortesía conserva la marca delante del error.
+     * Only records the error (clipped to 200 characters): {@link #claim} already scheduled the next attempt. A deletion that was waiting
+     * for its courtesy retry keeps the mark before the error.
      */
     public void failed(UUID id, String error) {
         String e = error == null ? "" : error;
@@ -78,7 +81,7 @@ public class RemoteDeletions {
                  WHERE id = ?""", COURTESY, clip(COURTESY + ": " + e), clip(e), id);
     }
 
-    /** Recorta a 200 caracteres sin partir un par sustituto. */
+    /** Clips to 200 characters without splitting a surrogate pair. */
     private static String clip(String e) {
         if (e.length() <= 200) return e;
         return e.substring(0, Character.isHighSurrogate(e.charAt(199)) ? 199 : 200);

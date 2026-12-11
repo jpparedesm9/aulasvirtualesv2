@@ -11,7 +11,7 @@ function Player({ itemId }: { itemId: string }) {
 
 const at = (ms: number) => new Date(Date.now() + ms).toISOString();
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
-const url = (token: string, ms: number) => ({ embedUrl: `https://player.mediadelivery.net/embed/1/g?token=${token}&expires=1`, expiresAt: at(ms) });
+const url = (token: string, ms: number) => ({ embedUrl: `https://video.test/embed/vid_1?token=${token}&expires=1`, expiresAt: at(ms) });
 const problem = (status: number, code: string) =>
   new Response(JSON.stringify({ title: code, status, code }), { status, headers: { 'content-type': 'application/problem+json' } });
 

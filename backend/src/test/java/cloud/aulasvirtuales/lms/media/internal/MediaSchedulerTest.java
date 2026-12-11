@@ -38,32 +38,23 @@ class MediaSchedulerTest {
     static final Entitlement WITHOUT_AI = new Entitlement("FREE", PlanKind.FREE, 5, 1, false, false, null, null, false);
 
     @Test
-    void withoutBunnyThePollDoesNotEvenListTheInstitutions() {
-        when(jobs.bunnyConfigured()).thenReturn(false);
+    void withoutTheVideoServiceThePollDoesNotEvenListTheInstitutions() {
+        when(jobs.videoServiceConfigured()).thenReturn(false);
         scheduler.poll();
         verify(tenants, never()).activeTenantIds();
         verify(jobs, never()).pollPending();
     }
 
     @Test
-    void withOnlyTheVideoServiceThePollStillRuns() {
-        when(jobs.bunnyConfigured()).thenReturn(false);
-        when(jobs.videoServiceConfigured()).thenReturn(true);
-        when(tenants.activeTenantIds()).thenReturn(List.of(UUID.randomUUID()));
-        scheduler.poll();
-        verify(jobs, times(1)).pollPending();
-    }
-
-    @Test
     void aFailureListingTheInstitutionsNeverReachesTheScheduler() {
-        when(jobs.bunnyConfigured()).thenReturn(true);
+        when(jobs.videoServiceConfigured()).thenReturn(true);
         when(tenants.activeTenantIds()).thenThrow(new IllegalStateException("base de datos caída"));
         assertThatCode(scheduler::poll).doesNotThrowAnyException();
     }
 
     @Test
     void oneInstitutionFailingDoesNotStopTheOthers() {
-        when(jobs.bunnyConfigured()).thenReturn(true);
+        when(jobs.videoServiceConfigured()).thenReturn(true);
         when(tenants.activeTenantIds()).thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
         when(jobs.pollPending()).thenThrow(new IllegalStateException("fallo")).thenReturn(0);
         assertThatCode(scheduler::poll).doesNotThrowAnyException();

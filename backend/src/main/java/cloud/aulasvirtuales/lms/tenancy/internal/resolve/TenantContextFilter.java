@@ -62,7 +62,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String p = request.getRequestURI();
         // Webhooks arrive at the API host (api.<domain>), which is neither a platform host nor an institution one: they resolve the
-        // institution themselves (Bunny: media_video_tenant) instead of by host.
+        // institution themselves (video service: media_video_tenant_by_provider) instead of by host.
         return p.startsWith("/actuator") || p.startsWith("/internal/") || p.startsWith("/api/webhooks/") || isTenantless(p);
     }
 

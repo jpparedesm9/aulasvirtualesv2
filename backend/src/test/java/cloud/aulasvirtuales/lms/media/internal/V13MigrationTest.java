@@ -13,7 +13,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** V13 sobre una base con datos de V12 (como producción): los vídeos, assets y cuotas existentes sobreviven con los valores por defecto. */
+/** V13 on a database with V12 data (like production): the existing videos, assets and quotas survive with the default values. */
 class V13MigrationTest extends AbstractIntegrationTest {
 
     @Autowired Environment env;
@@ -44,8 +44,6 @@ class V13MigrationTest extends AbstractIntegrationTest {
         JdbcTemplate j = new JdbcTemplate(db);
         UUID tenant = UUID.randomUUID();
         j.update("INSERT INTO tenant(id, slug, name, status) VALUES (?, 'v13', 'V13', 'ACTIVE')", tenant);
-        j.update("INSERT INTO media_video(id, tenant_id, provider, external_id, title, status, size_bytes) VALUES (?, ?, 'BUNNY', ?, 'B', 'READY', 500)",
-                UUID.randomUUID(), tenant, UUID.randomUUID().toString());
         j.update("INSERT INTO media_video(id, tenant_id, provider, external_id, title, status) VALUES (?, ?, 'YOUTUBE', 'dQw4w9WgXcQ', 'Y', 'READY')",
                 UUID.randomUUID(), tenant);
         j.update("INSERT INTO tenant_quota(tenant_id, video_bytes_limit) VALUES (?, 1000)", tenant);
@@ -58,9 +56,8 @@ class V13MigrationTest extends AbstractIntegrationTest {
 
         assertThat(j.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1", String.class))
                 .isEqualTo("13");
-        assertThat(j.queryForList("SELECT provider FROM media_video ORDER BY provider", String.class)).containsExactly("BUNNY", "YOUTUBE");
+        assertThat(j.queryForList("SELECT provider FROM media_video ORDER BY provider", String.class)).containsExactly("YOUTUBE");
         assertThat(j.queryForObject("SELECT count(*) FROM media_video WHERE asset_id IS NOT NULL", Integer.class)).isZero();
-        assertThat(j.queryForObject("SELECT bunny_enabled FROM tenant_quota WHERE tenant_id = ?", Boolean.class, tenant)).isFalse();
         assertThat(j.queryForObject("SELECT video_bytes_limit FROM tenant_quota WHERE tenant_id = ?", Long.class, tenant)).isEqualTo(1000L);
         assertThat(j.queryForObject("SELECT purpose FROM asset", String.class)).isEqualTo("COURSE_MATERIAL");
     }

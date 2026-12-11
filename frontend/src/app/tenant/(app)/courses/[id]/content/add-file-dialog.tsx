@@ -13,14 +13,14 @@ import { formatBytes } from '@/lib/utils/datetime';
 
 export type AddFileMode = 'file' | 'video';
 
-/** La preparación del MP4 (moov, códec, sonda; camino S3) y la lectura de la duración (servicio de vídeo) se descargan al elegir un vídeo, no con el diálogo. */
+/** The MP4 preparation (moov, codec, probe; S3 path) and the duration reading (video service) are downloaded when a video is picked, not with the dialog. */
 const loadVideoPrep = () => import('@/lib/material/mp4');
 
-/** Lo que ofrece el selector en modo vídeo: por S3 solo los formatos directos (ADR-0028); con Bunny, cualquier vídeo. */
+/** What the picker offers in video mode: with S3 only the direct formats (ADR-0028); with the video service, any video. */
 const S3_VIDEO_ACCEPT = [...DIRECT_VIDEO_TYPES, '.mp4', '.webm'].join(',');
 
-/** `mode="video"` es la entrada «Vídeo» del menú: mismo diálogo, con el selector y los textos de vídeo desde el principio. */
-/** `block`: apartado donde se crea (el del menú «Agregar» que lo abrió); ausente = el que decide el backend. */
+/** `mode="video"` is the «Vídeo» menu entry: same dialog, with the video picker and texts from the start. */
+/** `block`: where the item is created (that of the «Agregar» menu that opened it); absent = the backend decides. */
 export function AddFileDialog({ open, onOpenChange, courseId, sectionId, block, actions, onCloseAutoFocus, mode = 'file' }: { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; sectionId: string; block?: ItemBlock; actions: MaterialActions; onCloseAutoFocus?: (e: Event) => void; mode?: AddFileMode }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
@@ -28,7 +28,7 @@ export function AddFileDialog({ open, onOpenChange, courseId, sectionId, block, 
   const abortRef = useRef<AbortController | null>(null);
   const [uploading, setUploading] = useState(false);
   const [video, setVideo] = useState(false);
-  // Con un vídeo elegido, el máximo que importa es el de vídeo, no el de archivos.
+  // With a video picked, the maximum that matters is the video one, not the file one.
   const description = video || mode === 'video'
     ? t(quota?.videoProvider === 'S3' ? 'fileBodyVideoS3' : 'fileBodyVideo', { max: quota ? formatBytes(quota.maxVideoBytes) : '…' })
     : t('fileBody', { max: quota ? formatBytes(quota.maxFileBytes) : '…' });
@@ -36,7 +36,7 @@ export function AddFileDialog({ open, onOpenChange, courseId, sectionId, block, 
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogContent title={t(mode === 'video' ? 'videoUploadTitle' : 'fileTitle')} description={description} closeLabel={tc('close')} onCloseAutoFocus={onCloseAutoFocus}
-        // Una subida en curso no se cancela en silencio con un clic fuera o Escape; Cancelar y la X siguen abortándola a propósito.
+        // An upload in progress is not silently canceled by an outside click or Escape; Cancel and the X still abort it on purpose.
         onInteractOutside={(e) => { if (uploading) e.preventDefault(); }} onEscapeKeyDown={(e) => { if (uploading) e.preventDefault(); }}>
         <FileForm mode={mode} sectionId={sectionId} block={block} actions={actions} quota={quota} abortRef={abortRef} onBusyChange={setUploading} onVideoChange={setVideo} onClose={() => change(false)} />
       </DialogContent>
@@ -44,7 +44,7 @@ export function AddFileDialog({ open, onOpenChange, courseId, sectionId, block, 
   );
 }
 
-/** La subida de vídeo pide permiso al backend antes de enviar un byte: espera a que salga de «en cola» (subiendo o fallida). */
+/** A video upload asks the backend for permission before sending a byte: waits until it leaves «queued» (uploading or failed). */
 function started(task: UploadTask): Promise<UploadTask> {
   return new Promise((resolve) => {
     if (task.state !== 'queued') { resolve(task); return; }
@@ -68,10 +68,10 @@ function FileForm({ mode, sectionId, block, actions, quota, abortRef, onBusyChan
   const [preparing, setPreparing] = useState(false);
   const isVideo = file ? isVideoFile(file) : false;
 
-  /** Comprobación antes de subir (spec §6: «comprobación antes de subir»; §7 para el vídeo); el backend vuelve a comprobarlo todo. */
+  /** Check before uploading (spec §6; §7 for video); the backend checks everything again. */
   const problem = (f: File): string | null => {
     if (isVideoFile(f)) {
-      // Camino S3 (ADR-0028): solo MP4/WebM. Con Bunny (permiso de la institución) se aceptan los demás formatos.
+      // S3 path (ADR-0028): MP4/WebM only. The video service accepts the other formats.
       if (quota?.videoProvider === 'S3' && !isDirectVideoFile(f)) return t('videoFormatUnsupported');
       if (quota && f.size > quota.maxVideoBytes) return t('videoTooLarge', { max: formatBytes(quota.maxVideoBytes) });
       if (quota && quota.videoBytesUsed + f.size > quota.videoBytesLimit) {
@@ -92,19 +92,19 @@ function FileForm({ mode, sectionId, block, actions, quota, abortRef, onBusyChan
     setFile(f);
     setNotice(null);
     setError(f ? problem(f) : null);
-    // No se pisa un título que la persona ya escribió.
+    // A title the person already typed is not overwritten.
     if (f && !titleTouched) setTitle(titleFromFilename(f.name));
-    if (f && isVideoFile(f) && (quota?.videoProvider === 'S3' || quota?.videoProvider === 'VIDEO_SERVICE')) void loadVideoPrep().catch(() => undefined);   // adelanta la descarga
+    if (f && isVideoFile(f) && (quota?.videoProvider === 'S3' || quota?.videoProvider === 'VIDEO_SERVICE')) void loadVideoPrep().catch(() => undefined);   // starts the download early
   };
 
   /**
-   * El vídeo va directo a Bunny (TUS) o a S3 (PUT) y sigue subiendo con el diálogo cerrado; su progreso se ve en la fila del ítem.
-   * En el camino S3 se prepara antes en el navegador (spec 2026-10-14 preparación): `moov` al principio, códec, bitrate y duración.
-   * Con el servicio de vídeo no hay preparación (transcodifica cualquier formato): solo se lee la duración, si el navegador la sabe.
+   * The video goes straight to storage (PUT) and keeps uploading with the dialog closed; its progress shows in the item row.
+   * On the S3 path it is first prepared in the browser (spec 2026-10-14 preparation): `moov` at the start, codec, bitrate and duration.
+   * With the video service there is no preparation (it transcodes any format): only the duration is read, if the browser knows it.
    */
   const submitVideo = async (f: File) => {
     const controller = new AbortController();
-    abortRef.current = controller;                            // Cancelar o la X mientras se prepara o se pide permiso: no se sube nada
+    abortRef.current = controller;                            // Cancel or the X while preparing or asking permission: nothing is uploaded
     let upload = f;
     let durationSeconds: number | undefined;
     let description: string | undefined;
@@ -115,7 +115,7 @@ function FileForm({ mode, sectionId, block, actions, quota, abortRef, onBusyChan
       try {
         durationSeconds = await (await loadVideoPrep()).readDuration(f);
       } catch {
-        durationSeconds = undefined;                          // mejor esfuerzo: sin duración también se sube
+        durationSeconds = undefined;                          // best effort: it also uploads without a duration
       } finally {
         setPreparing(false);
       }
@@ -127,7 +127,7 @@ function FileForm({ mode, sectionId, block, actions, quota, abortRef, onBusyChan
       try {
         prepared = await (await loadVideoPrep()).prepareVideoUpload(f);
       } catch {
-        prepared = { file: f, warnings: [], remuxed: false };   // la preparación nunca impide subir
+        prepared = { file: f, warnings: [], remuxed: false };   // preparation never prevents the upload
       } finally {
         setPreparing(false);
       }
@@ -144,12 +144,12 @@ function FileForm({ mode, sectionId, block, actions, quota, abortRef, onBusyChan
     setStarting(false);
     if (controller.signal.aborted) { task.cancel(); return; }
     if (task.state === 'failed') {
-      task.cancel();                                          // fuera del registro de subidas (y sin ítem a medio crear)
+      task.cancel();                                          // out of the upload registry (and no half-created item)
       if (task.error === 'MEDIA_NOT_CONFIGURED') setNotice(t('videoUnavailable'));
       else setError(uploadErrorText(task.error, t));
       return;
     }
-    // El diálogo se cierra al arrancar la subida: el aviso (bitrate, arranque lento) o la confirmación del reordenado van en el toast.
+    // The dialog closes when the upload starts: the warning (bitrate, slow start) or the reordering confirmation go in the toast.
     toast({ title: t('videoUploadStarted'), description, tone: description && !description.startsWith(t('videoOptimized')) ? 'info' : 'success' });
     onClose();
   };

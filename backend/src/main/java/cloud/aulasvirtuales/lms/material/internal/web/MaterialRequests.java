@@ -54,9 +54,9 @@ public final class MaterialRequests {
     public record PlaybackReport(@Min(0) @Max(600_000) int startupMs, @Min(0) @Max(1000) int stalls, @Min(0) @Max(86_400) int playedSeconds) { }
 
     /**
-     * Subida de vídeo: solo metadatos; el archivo va directo del navegador al proveedor (S3, Bunny por TUS o el servicio de vídeo).
-     * {@code durationSeconds} (opcional, si el navegador la conoce) solo la usa VIDEO_SERVICE al crear el vídeo remoto. {@code block}:
-     * apartado de la unidad, opcional (nulo ⇒ RESOURCES).
+     * Video upload: metadata only; the file goes straight from the browser to the provider (S3 or the video service).
+     * {@code durationSeconds} (optional, if the browser knows it) is only used by VIDEO_SERVICE when creating the remote video.
+     * {@code block}: block of the unit, optional (null ⇒ RESOURCES).
      */
     public record CreateVideoUpload(@NotNull UUID sectionId,
                                     @Size(max = 255) String title,

@@ -24,35 +24,42 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 
 @Import(MaterialFlowSupport.MemoryStorage.class)
 @RecordApplicationEvents
-class VideoStatusFlowTest extends VideoFlowSupport {
+class VideoStatusFlowTest extends VideoServiceFlowSupport {
 
     @Autowired Videos videos;
     @Autowired ApplicationEvents events;
     @Autowired MaterialService material;
 
     void refresh(String itemId) {
-        UUID videoId = UUID.fromString(videoIdOf(itemId));
+        UUID videoId = UUID.fromString(ownVideoIdOf(itemId));
         TenantContext.runAs(t.tenantId(), () -> videos.refreshFromProvider(videoId));
     }
 
+    /** The service reports the video as ready: 30 s and 500 bytes of renditions, no analysis. */
+    void readyInService(String itemId) { serviceReports(itemId, "ready", 30.0, 500L); }
+
+    void serviceReports(String itemId, String status, Double durationSec, Long bytes) {
+        String vid = serviceIdOf(itemId);
+        service.setStatus(vid, status, durationSec, bytes);
+        service.setAnalysis(vid, null, null);
+    }
+
     @Test
-    void refreshReadsTheApiAndMapsItsStatusCodes() {
+    void refreshReadsTheServiceAndMapsItsStatuses() {
         String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", 1_000);
-        bunny.setStatus(guidOf(item), 3, 0, 0);                  // API 3 = Transcoding
+        String item = serviceVideoItem(s, "clase.mp4", 1_000);
+        serviceReports(item, "processing", null, null);
         refresh(item);
         assertThat(videoStatusOf(item)).isEqualTo("PROCESSING");
 
-        bunny.setStatus(guidOf(item), 4, 125, 9_000);            // API 4 = Finished
+        serviceReports(item, "ready", 125.0, 9_000L);
         refresh(item);
         var view = getMaterial(teacher, false);
         assertThat(view).bodyJson().extractingPath("$.sections[0].items[0].video.status").isEqualTo("READY");
         assertThat(view).bodyJson().extractingPath("$.sections[0].items[0].video.durationSeconds").isEqualTo(125);
-        assertThat(view).bodyJson().extractingPath("$.sections[0].items[0].video.thumbnailUrl")
-                .isEqualTo("https://vz-test.b-cdn.net/" + guidOf(item) + "/thumbnail.jpg");
 
-        String other = videoItem(s, "otra.mp4", 10);
-        bunny.setStatus(guidOf(other), 6, 0, 0);                 // API 6 = UploadFailed
+        String other = serviceVideoItem(s, "otra.mp4", 10);
+        serviceReports(other, "failed", null, null);
         refresh(other);
         assertThat(videoStatusOf(other)).isEqualTo("FAILED");
     }
@@ -60,150 +67,67 @@ class VideoStatusFlowTest extends VideoFlowSupport {
     @Test
     void failedVideosReleaseTheirReservation() {
         String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", 600);
+        String item = serviceVideoItem(s, "clase.mp4", 600);
         assertThat(videoBytesUsed()).isEqualTo(600);
-        bunny.setStatus(guidOf(item), 5, 0, 0);                  // API 5 = Error
+        serviceReports(item, "failed", null, null);
         refresh(item);
         assertThat(videoStatusOf(item)).isEqualTo("FAILED");
         assertThat(videoBytesUsed()).isZero();
 
-        String ready = videoItem(s, "lista.mp4", 600);
-        bunny.setStatus(guidOf(ready), 4, 60, 9_000);
+        String ready = serviceVideoItem(s, "lista.mp4", 600);
+        serviceReports(ready, "ready", 60.0, 9_000L);
         refresh(ready);
-        assertThat(videoBytesUsed()).isEqualTo(9_000);           // tamaño real de Bunny, no el declarado
+        assertThat(videoBytesUsed()).isEqualTo(9_600);           // the declared source plus the renditions the service reports
     }
 
-    static final long MIB = 1024L * 1024;
-    static final long GIB = 1024L * MIB;
-
-    /** I-1: la firma TUS no fija el tamaño; quien declara 1 byte y sube 100 GiB queda en FAILED y el vídeo se borra en Bunny. */
     @Test
-    void aVideoFarLargerThanDeclaredIsFailedAndQueuedForDeletion() {
-        String s = section("Vídeos");
-        String item = videoItem(s, "trampa.mp4", 1);
-        String guid = guidOf(item);
-        bunny.setStatus(guid, 3, 0, 100 * GIB);                  // aún codificando, pero Bunny ya informa el tamaño
+    void aVideoTheServiceNoLongerKnowsBecomesFailed() {
+        String item = serviceVideoItem(section("Vídeos"), "clase.mp4", 10);
+        service.reset();
         refresh(item);
         assertThat(videoStatusOf(item)).isEqualTo("FAILED");
-        assertThat(stored(videoIdOf(item), "error")).isEqualTo("over-quota");
-        assertThat(deletionQueued(guid)).isTrue();
-        assertThat(videoBytesUsed()).isZero();                    // FAILED no cuenta
-
-        String ready = videoItem(s, "lista.mp4", 1);
-        bunny.setStatus(guidOf(ready), 4, 60, 100 * MIB + 4);    // 3 × 1 + 100 MiB + 1: justo por encima del margen
-        refresh(ready);
-        assertThat(videoStatusOf(ready)).isEqualTo("FAILED");
-        assertThat(deletionQueued(guidOf(ready))).isTrue();
-    }
-
-    /** I-1: también por encima de 3 × el máximo por vídeo efectivo (aquí el de la institución), aunque lo declarado fuera grande. */
-    @Test
-    void aVideoOverThreeTimesTheEffectiveMaximumIsFailed() {
-        setVideoQuota(50 * GIB, 10 * MIB);
-        String s = section("Vídeos");
-        String item = videoItem(s, "grande.mp4", 10 * MIB);
-        bunny.setStatus(guidOf(item), 4, 60, 30 * MIB + 1);      // < 3 × 10 MiB + 100 MiB, pero > 3 × 10 MiB
-        refresh(item);
-        assertThat(videoStatusOf(item)).isEqualTo("FAILED");
-        assertThat(stored(videoIdOf(item), "error")).isEqualTo("over-quota");
-        assertThat(deletionQueued(guidOf(item))).isTrue();
-    }
-
-    /**
-     * ADR-0028: el máximo por vídeo de fábrica baja de 5 GiB a 1 GiB (S3). El corte anti-coste de Bunny no puede bajar con él: un vídeo creado
-     * cuando el máximo era 5 GiB y que sigue codificándose al desplegar no debe borrarse (declarado 4 GiB, Bunny informa 8 GiB ≈ 2 ×).
-     */
-    @Test
-    void theAntiCostCutDoesNotShrinkWithTheLowerFactoryDefault() {
-        setVideoQuota(50 * GIB, 5 * GIB);                          // como estaba antes de V13
-        String s = section("Vídeos");
-        String item = videoItem(s, "larga.mp4", 4 * GIB);
-        setVideoQuota(null, null);                                 // ahora rige el valor de fábrica nuevo (1 GiB)
-        bunny.setStatus(guidOf(item), 3, 30, 8 * GIB);
-        refresh(item);
-        assertThat(videoStatusOf(item)).isNotEqualTo("FAILED");
-        assertThat(deletionQueued(guidOf(item))).isFalse();
-    }
-
-    /** I-1: el tamaño de Bunny suma todas las resoluciones (≈ 2 × el original): eso no es abuso. */
-    @Test
-    void aLegitimateVideoWithAllItsResolutionsStaysReady() {
-        String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", GIB);
-        bunny.setStatus(guidOf(item), 3, 0, GIB);
-        refresh(item);
-        assertThat(videoStatusOf(item)).isEqualTo("PROCESSING");
-        bunny.setStatus(guidOf(item), 4, 3_600, 2 * GIB);
-        refresh(item);
-        assertThat(videoStatusOf(item)).isEqualTo("READY");
-        assertThat(deletionQueued(guidOf(item))).isFalse();
-        assertThat(videoBytesUsed()).isEqualTo(2 * GIB);
+        assertThat(stored(ownVideoIdOf(item), "error")).isEqualTo("remote-not-found");
     }
 
     @Test
-    void aVideoDeletedInBunnyBecomesFailed() {
-        String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", 10);
-        bunny.reset();                                           // Bunny ya no lo conoce
-        refresh(item);
-        assertThat(videoStatusOf(item)).isEqualTo("FAILED");
-        assertThat(stored(videoIdOf(item), "error")).isEqualTo("bunny-not-found");
-    }
-
-    @Test
-    void anUnknownApiCodeChangesNothing() {
-        String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", 10);
-        bunny.setStatus(guidOf(item), 99, 30, 500);
+    void anUnknownServiceStatusChangesNothing() {
+        String item = serviceVideoItem(section("Vídeos"), "clase.mp4", 10);
+        serviceReports(item, "something-new", 30.0, 500L);
         refresh(item);
         assertThat(videoStatusOf(item)).isEqualTo("CREATED");
-        assertThat(stored(videoIdOf(item), "error")).isNull();
+        assertThat(stored(ownVideoIdOf(item), "error")).isNull();
         assertThat(events.stream(VideoStatusChanged.class).count()).isZero();
     }
 
     @Test
-    void anUnsafeThumbnailFileNameIsNotTurnedIntoAUrl() {
-        String s = section("Vídeos");
-        for (String unsafe : new String[] {"../x", "a/b"}) {
-            String item = videoItem(s, "clase.mp4", 10);
-            bunny.setThumbnailFileName(guidOf(item), unsafe);
-            bunny.setStatus(guidOf(item), 4, 30, 500);
-            refresh(item);
-            assertThat(videoStatusOf(item)).isEqualTo("READY");
-            assertThat(stored(videoIdOf(item), "thumbnail_url")).as(unsafe).isNull();
-        }
-    }
-
-    @Test
     void aReadyVideoIsNeverDowngraded() {
-        String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", 10);
-        bunny.setStatus(guidOf(item), 4, 30, 500);
+        String item = serviceVideoItem(section("Vídeos"), "clase.mp4", 10);
+        readyInService(item);
         refresh(item);
-        String readyAt = stored(videoIdOf(item), "updated_at");
-        bunny.setStatus(guidOf(item), 3, 0, 0);                  // re-codificación (o aviso tardío): sigue listo
-        refresh(item);
-        assertThat(videoStatusOf(item)).isEqualTo("READY");
-        assertThat(stored(videoIdOf(item), "updated_at")).isEqualTo(readyAt);   // ni siquiera se toca
-        bunny.setStatus(guidOf(item), 5, 0, 0);
+        String readyAt = stored(ownVideoIdOf(item), "updated_at");
+        serviceReports(item, "processing", null, null);          // re-encoding (or a late notice): still ready
         refresh(item);
         assertThat(videoStatusOf(item)).isEqualTo("READY");
-        bunny.reset();                                           // 404 (p. ej. otra biblioteca configurada): sigue listo
+        assertThat(stored(ownVideoIdOf(item), "updated_at")).isEqualTo(readyAt);   // not even touched
+        serviceReports(item, "failed", null, null);
         refresh(item);
         assertThat(videoStatusOf(item)).isEqualTo("READY");
-        assertThat(videoBytesUsed()).isEqualTo(500);
+        service.reset();                                         // 404 (e.g. another project configured): still ready
+        refresh(item);
+        assertThat(videoStatusOf(item)).isEqualTo("READY");
+        assertThat(videoBytesUsed()).isEqualTo(510);
         assertThat(events.stream(VideoStatusChanged.class).count()).isEqualTo(1);
     }
 
     @Test
     void publishWhenReadyPublishesTheItemOnceTheVideoIsReady() {
         String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", 10);
+        String item = serviceVideoItem(s, "clase.mp4", 10);
         var on = api.put(teacher, "/api/tenant/items/" + item + "/publish-when-ready", "{\"enabled\":true}");
         assertThat(on).hasStatusOk().bodyJson().extractingPath("$.publishWhenReady").isEqualTo(true);
         assertThat(on).bodyJson().extractingPath("$.status").isEqualTo("DRAFT");
 
-        bunny.setStatus(guidOf(item), 4, 30, 500);
+        readyInService(item);
         refresh(item);
         refresh(item);                                           // segundo aviso idéntico: sin efecto
         var view = getMaterial(teacher, false);
@@ -216,11 +140,11 @@ class VideoStatusFlowTest extends VideoFlowSupport {
     @Test
     void aVideoThatBecomesReadyDoesNotPublishItsItemInAClosedCourse() {
         String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", 10);
+        String item = serviceVideoItem(s, "clase.mp4", 10);
         assertThat(api.put(teacher, "/api/tenant/items/" + item + "/publish-when-ready", "{\"enabled\":true}")).hasStatusOk();
         String period = closeCourse();
 
-        bunny.setStatus(guidOf(item), 4, 30, 500);
+        readyInService(item);
         refresh(item);
 
         assertThat(videoStatusOf(item)).as("el vídeo sí queda listo").isEqualTo("READY");
@@ -238,14 +162,14 @@ class VideoStatusFlowTest extends VideoFlowSupport {
     @Test
     void publishWhenReadyRulesForReadyFailedAndOtherKinds() {
         String s = section("Vídeos");
-        String ready = videoItem(s, "lista.mp4", 10);
-        bunny.setStatus(guidOf(ready), 4, 30, 500);
+        String ready = serviceVideoItem(s, "lista.mp4", 10);
+        readyInService(ready);
         refresh(ready);
         assertThat(api.put(teacher, "/api/tenant/items/" + ready + "/publish-when-ready", "{\"enabled\":true}"))
                 .hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("PUBLISHED");      // ya estaba listo: se publica ahora
 
-        String failed = videoItem(s, "rota.mp4", 10);
-        bunny.setStatus(guidOf(failed), 5, 0, 0);
+        String failed = serviceVideoItem(s, "rota.mp4", 10);
+        serviceReports(failed, "failed", null, null);
         refresh(failed);
         assertThat(api.put(teacher, "/api/tenant/items/" + failed + "/publish-when-ready", "{\"enabled\":true}")).hasStatus(409);
 
@@ -257,15 +181,15 @@ class VideoStatusFlowTest extends VideoFlowSupport {
     @Test
     void publishWhenReadyOnlyAppliesToDrafts() {
         String s = section("Vídeos");
-        String published = videoItem(s, "publicada.mp4", 10);                                  // vídeo aún procesándose
+        String published = serviceVideoItem(s, "publicada.mp4", 10);                                  // vídeo aún procesándose
         api.put(teacher, "/api/tenant/items/" + published + "/publication", "{\"status\":\"PUBLISHED\"}");
         assertThat(api.put(teacher, "/api/tenant/items/" + published + "/publish-when-ready", "{\"enabled\":true}")).hasStatus(409);
         assertThat(itemField(published, "publishWhenReady")).isEqualTo(false);
 
-        String scheduled = videoItem(s, "programada.mp4", 10);
+        String scheduled = serviceVideoItem(s, "programada.mp4", 10);
         String at = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
         api.put(teacher, "/api/tenant/items/" + scheduled + "/publication", "{\"status\":\"SCHEDULED\",\"publishAt\":\"" + at + "\"}");
-        bunny.setStatus(guidOf(scheduled), 4, 30, 500);
+        readyInService(scheduled);
         refresh(scheduled);                                                                     // listo: no debe saltarse la programación
         assertThat(api.put(teacher, "/api/tenant/items/" + scheduled + "/publish-when-ready", "{\"enabled\":true}")).hasStatus(409);
         assertThat(itemField(scheduled, "status")).isEqualTo("SCHEDULED");
@@ -278,7 +202,7 @@ class VideoStatusFlowTest extends VideoFlowSupport {
         assertThat(off).hasStatusOk().bodyJson().extractingPath("$.publishWhenReady").isEqualTo(false);
         assertThat(off).bodyJson().extractingPath("$.status").isEqualTo("PUBLISHED");
 
-        String draft = videoItem(s, "borrador.mp4", 10);
+        String draft = serviceVideoItem(s, "borrador.mp4", 10);
         api.put(teacher, "/api/tenant/items/" + draft + "/publish-when-ready", "{\"enabled\":true}");
         assertThat(api.put(teacher, "/api/tenant/items/" + draft + "/publish-when-ready", "{\"enabled\":false}"))
                 .hasStatusOk().bodyJson().extractingPath("$.publishWhenReady").isEqualTo(false);
@@ -288,10 +212,10 @@ class VideoStatusFlowTest extends VideoFlowSupport {
     @Test
     void theListenerPublishesDirectlyWithoutAnActiveTransaction() {
         String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", 10);
+        String item = serviceVideoItem(s, "clase.mp4", 10);
         api.put(teacher, "/api/tenant/items/" + item + "/publish-when-ready", "{\"enabled\":true}");
         MaterialService target = AopTestUtils.getTargetObject(material);                        // sin el proxy transaccional
-        UUID videoId = UUID.fromString(videoIdOf(item));
+        UUID videoId = UUID.fromString(ownVideoIdOf(item));
         TenantContext.runAs(t.tenantId(), () -> target.onVideoStatusChanged(new VideoStatusChanged(videoId, VideoStatus.READY)));
         assertThat(itemField(item, "status")).isEqualTo("PUBLISHED");
     }
@@ -299,12 +223,12 @@ class VideoStatusFlowTest extends VideoFlowSupport {
     @Test
     void aManualPublicationDecisionClearsPublishWhenReady() {
         String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", 10);
+        String item = serviceVideoItem(s, "clase.mp4", 10);
         api.put(teacher, "/api/tenant/items/" + item + "/publish-when-ready", "{\"enabled\":true}");
         var manual = api.put(teacher, "/api/tenant/items/" + item + "/publication", "{\"status\":\"DRAFT\"}");
         assertThat(manual).hasStatusOk().bodyJson().extractingPath("$.publishWhenReady").isEqualTo(false);
 
-        bunny.setStatus(guidOf(item), 4, 30, 500);
+        readyInService(item);
         refresh(item);
         assertThat(getMaterial(teacher, false)).bodyJson().extractingPath("$.sections[0].items[0].status").isEqualTo("DRAFT");
         assertThat(events.stream(ItemPublished.class).count()).isZero();
@@ -317,10 +241,10 @@ class VideoStatusFlowTest extends VideoFlowSupport {
     @Test
     void theVideoStatusIsCommittedBeforeWaitingForTheCourseLock() throws Exception {
         String s = section("Vídeos");
-        String item = videoItem(s, "clase.mp4", 10);
+        String item = serviceVideoItem(s, "clase.mp4", 10);
         api.put(teacher, "/api/tenant/items/" + item + "/publish-when-ready", "{\"enabled\":true}");
-        bunny.setStatus(guidOf(item), 4, 30, 500);
-        UUID videoId = UUID.fromString(videoIdOf(item));
+        readyInService(item);
+        UUID videoId = UUID.fromString(ownVideoIdOf(item));
 
         CompletableFuture<Void> refresh;
         try (Connection editor = dataSource.getConnection()) {

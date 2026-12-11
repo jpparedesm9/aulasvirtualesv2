@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
-import cloud.aulasvirtuales.lms.support.FakeBunny;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -48,7 +46,7 @@ class PlatformVideoProviderControllerTest extends AbstractIntegrationTest {
     }
 
     @AfterEach
-    void clearProviders() { BunnyTestSettings.clear(settings, rootId); VideoServiceTestSettings.clear(settings, rootId); }
+    void clearProviders() { VideoServiceTestSettings.clear(settings, rootId); }
 
     MvcTestResult get(String u) { return mvc.get().uri(u).header("Host", HOST).header("Authorization", "Bearer " + root).exchange(); }
 
@@ -59,11 +57,11 @@ class PlatformVideoProviderControllerTest extends AbstractIntegrationTest {
     @Test
     void onlyPlatformAdminsChangeTheVideoProvider() {
         assertThat(mvc.get().uri(uri).header("Host", HOST)).hasStatus(401);
-        assertThat(mvc.put().uri(uri).header("Host", HOST).contentType(MediaType.APPLICATION_JSON).content("{\"videoProvider\":\"BUNNY\"}")).hasStatus(401);
+        assertThat(mvc.put().uri(uri).header("Host", HOST).contentType(MediaType.APPLICATION_JSON).content("{\"videoProvider\":\"VIDEO_SERVICE\"}")).hasStatus(401);
         TenantApi api = new TenantApi(mvc, t.host());
         String tenantAdmin = api.login(t.adminEmail(), t.adminPassword());
         assertThat(api.get(tenantAdmin, uri)).hasStatus(403);
-        assertThat(api.put(tenantAdmin, uri, "{\"videoProvider\":\"BUNNY\"}")).hasStatus(403);
+        assertThat(api.put(tenantAdmin, uri, "{\"videoProvider\":\"VIDEO_SERVICE\"}")).hasStatus(403);
     }
 
     @Test
@@ -71,21 +69,21 @@ class PlatformVideoProviderControllerTest extends AbstractIntegrationTest {
         var r = get(uri);
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.videoProvider").isNull();
         assertThat(r).bodyJson().extractingPath("$.effectiveProvider").isEqualTo("S3");
-        assertThat(r).bodyJson().extractingPath("$.bunnyConfigured").isEqualTo(false);
         assertThat(r).bodyJson().extractingPath("$.videoServiceConfigured").isEqualTo(false);
         assertThat(r).bodyJson().extractingPath("$.s3MaxVideoBytes").isEqualTo(1_073_741_824);
         assertThat(r).bodyJson().extractingPath("$.videoServiceMaxVideoBytes").isEqualTo(1_073_741_824);
 
-        var on = put(uri, "{\"videoProvider\":\"BUNNY\"}");
-        assertThat(on).hasStatusOk().bodyJson().extractingPath("$.videoProvider").isEqualTo("BUNNY");
-        assertThat(on).bodyJson().extractingPath("$.effectiveProvider").isEqualTo("S3");   // asignado sin Bunny configurado: S3
+        var on = put(uri, "{\"videoProvider\":\"VIDEO_SERVICE\"}");
+        assertThat(on).hasStatusOk().bodyJson().extractingPath("$.videoProvider").isEqualTo("VIDEO_SERVICE");
+        assertThat(on).bodyJson().extractingPath("$.effectiveProvider").isEqualTo("S3");   // assigned without the service configured: S3
         assertThat(settings.recentAudit(20)).anyMatch(e -> "material.video_provider.update".equals(e.action())
-                && e.detail().contains("tenant=" + t.tenantId()) && e.detail().contains("provider=BUNNY"));
+                && e.detail().contains("tenant=" + t.tenantId()) && e.detail().contains("provider=VIDEO_SERVICE"));
 
-        BunnyTestSettings.configure(settings, rootId);
+        FakeVideoService.get().reset();
+        VideoServiceTestSettings.configure(settings, rootId, FakeVideoService.get().baseUrl());
         var configured = get(uri);
-        assertThat(configured).bodyJson().extractingPath("$.bunnyConfigured").isEqualTo(true);
-        assertThat(configured).bodyJson().extractingPath("$.effectiveProvider").isEqualTo("BUNNY");
+        assertThat(configured).bodyJson().extractingPath("$.videoServiceConfigured").isEqualTo(true);
+        assertThat(configured).bodyJson().extractingPath("$.effectiveProvider").isEqualTo("VIDEO_SERVICE");
     }
 
     @Test
@@ -110,10 +108,10 @@ class PlatformVideoProviderControllerTest extends AbstractIntegrationTest {
 
     @Test
     void theQuotaPutNeverTouchesTheProvider() {
-        assertThat(put(uri, "{\"videoProvider\":\"BUNNY\"}")).hasStatusOk();
+        assertThat(put(uri, "{\"videoProvider\":\"VIDEO_SERVICE\"}")).hasStatusOk();
         assertThat(put("/api/platform/tenants/" + t.tenantId() + "/quota",
                 "{\"fileBytesLimit\":1000,\"maxFileBytes\":500,\"videoBytesLimit\":2000,\"maxVideoBytes\":700}")).hasStatusOk();
-        assertThat(get(uri)).bodyJson().extractingPath("$.videoProvider").isEqualTo("BUNNY");
+        assertThat(get(uri)).bodyJson().extractingPath("$.videoProvider").isEqualTo("VIDEO_SERVICE");
     }
 
     @Test

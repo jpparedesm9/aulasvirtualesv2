@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 
-/** Sin permiso de Bunny (por defecto) los vídeos van directos a S3: ticket, PUT del navegador y «completar» con HEAD (ADR-0028). */
+/** Without the video service videos go straight to S3: ticket, browser PUT and "complete" with HEAD (ADR-0028). */
 @Import(MaterialFlowSupport.MemoryStorage.class)
 class S3VideoUploadFlowTest extends MaterialFlowSupport {
 

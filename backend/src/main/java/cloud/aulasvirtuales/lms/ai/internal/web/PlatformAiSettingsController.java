@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Pantalla «Inteligencia artificial → Proveedores» del portal (spec §8), mismo contrato que /settings/bunny. */
+/** Portal screen "Artificial intelligence → Providers" (spec §8), same contract as the other settings screens. */
 @RestController
 @RequestMapping("/api/platform/settings/ai")
 @PreAuthorize("hasAuthority('PLATFORM_ADMIN')")

@@ -7,7 +7,7 @@ import cloud.aulasvirtuales.lms.mail.internal.RoutingEmailSender;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeBrevo;
 import cloud.aulasvirtuales.lms.support.FakeCloudflare;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -48,7 +48,7 @@ class PlatformMailControllerTest extends AbstractIntegrationTest {
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
                 "$.accessToken");
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
     }
 
     @AfterEach

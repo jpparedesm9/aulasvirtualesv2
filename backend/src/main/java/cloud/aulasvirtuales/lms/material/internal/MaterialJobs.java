@@ -37,8 +37,8 @@ public class MaterialJobs {
     }
 
     /**
-     * Limpieza de lo abandonado (subidas de vídeo, assets PENDING y material huérfano). Sin transacción aquí: la relectura en Bunny
-     * va fuera de toda transacción y el bloqueo de una sola instancia por institución lo toma {@link MaterialService#cleanup}.
+     * Cleanup of what was abandoned (video uploads, PENDING assets and orphan material). No transaction here: the re-read in the video
+     * service goes outside any transaction and {@link MaterialService#cleanup} takes the single-instance lock per institution.
      */
     public MaterialService.CleanupResult cleanup() {
         return material.cleanup(Instant.now(), staleUploadAge, orphanAssetAge);

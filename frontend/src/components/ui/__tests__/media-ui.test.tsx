@@ -9,7 +9,7 @@ const labels = { state: 'Subiendo', progress: 'Progreso de la subida de «clase.
 
 describe('VideoFrame', () => {
   it('embeds a titled, lazy, non-autoplaying player with only the allowed features', async () => {
-    const { container } = render(<VideoFrame src="https://player.mediadelivery.net/embed/1/g?token=t&expires=1" title="Vídeo: Clase 1" />);
+    const { container } = render(<VideoFrame src="https://player.example.test/embed/1/g?token=t&expires=1" title="Vídeo: Clase 1" />);
     const frame = screen.getByTitle('Vídeo: Clase 1');
     expect(frame).toHaveAttribute('loading', 'lazy');
     expect(frame).toHaveAttribute('allowfullscreen');
@@ -20,12 +20,12 @@ describe('VideoFrame', () => {
     expect(frame).not.toHaveAttribute('sandbox');
     expect(frame.parentElement!.className).toContain('animate-in');
     expect(frame.parentElement!.className).toContain('motion-reduce:animate-none');
-    await expectNoA11yViolations(container, { iframes: false }); // axe no puede hablar con marcos de jsdom; el marco se audita por su title
+    await expectNoA11yViolations(container, { iframes: false }); // axe cannot talk to jsdom frames; the frame is audited by its title
   });
 });
 
 describe('VideoFrame — scheme', () => {
-  it.each(['javascript:alert(1)', 'data:text/html,x', 'http://player.mediadelivery.net/embed/1/g', '/relative', 'not a url'])('does not render an iframe for %s', (src) => {
+  it.each(['javascript:alert(1)', 'data:text/html,x', 'http://player.example.test/embed/1/g', '/relative', 'not a url'])('does not render an iframe for %s', (src) => {
     render(<VideoFrame src={src} title="Vídeo: X" />);
     expect(screen.queryByTitle('Vídeo: X')).toBeNull();
   });
@@ -35,11 +35,11 @@ describe('CopyField', () => {
   it('copies the value and announces it', async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    const { container } = render(<CopyField label="URL del webhook" value="https://api.example/api/webhooks/bunny-stream" copyLabel="Copiar" copiedLabel="Copiado" />);
+    const { container } = render(<CopyField label="URL del webhook" value="https://api.example/api/webhooks/nexora" copyLabel="Copiar" copiedLabel="Copiado" />);
     expect(screen.getByRole('group', { name: 'URL del webhook' })).toBeInTheDocument();
     expect(screen.getAllByRole('status')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Copiar' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://api.example/api/webhooks/bunny-stream'));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://api.example/api/webhooks/nexora'));
     expect(await screen.findByRole('status')).toHaveTextContent('Copiado');
     await expectNoA11yViolations(container);
   });
@@ -192,14 +192,14 @@ describe('NativeVideo', () => {
     const play = vi.spyOn(video, 'play').mockRejectedValue(new Error('NotAllowedError'));
     control.current!.seek(30, true);
     expect(video.currentTime).toBe(30);
-    expect(play).toHaveBeenCalledTimes(1);   // un rechazo del navegador no revienta
+    expect(play).toHaveBeenCalledTimes(1);   // a browser rejection does not blow up
   });
 
   it('initialTimeAppliesAfterLoadedMetadataWithoutAutoplay', () => {
     render(<NativeVideo src="https://s3.test/v?1" title="Vídeo: Clase 1" unsupportedLabel="x" onExpired={() => {}} initialTime={222} />);
     const video = screen.getByLabelText('Vídeo: Clase 1') as HTMLVideoElement;
     const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
-    expect(video.currentTime).toBe(0);                    // antes de los metadatos no se toca
+    expect(video.currentTime).toBe(0);                    // not touched before the metadata
     fireEvent.loadedMetadata(video);
     expect(video.currentTime).toBe(222);
     expect(play).not.toHaveBeenCalled();
@@ -211,7 +211,7 @@ describe('NativeVideo', () => {
     const props = { title: 'Vídeo: Clase 1', unsupportedLabel: 'x', onExpired, initialTime: 10 };
     const { rerender } = render(<NativeVideo src="https://s3.test/v?1" {...props} />);
     const video = screen.getByLabelText('Vídeo: Clase 1') as HTMLVideoElement;
-    fireEvent.loadedMetadata(video);                      // posición inicial (10)
+    fireEvent.loadedMetadata(video);                      // initial position (10)
     expect(video.currentTime).toBe(10);
     Object.defineProperty(video, 'currentTime', { value: 754, writable: true, configurable: true });
     Object.defineProperty(video, 'paused', { value: true, configurable: true });
@@ -219,8 +219,8 @@ describe('NativeVideo', () => {
     fireEvent.error(video);
     rerender(<NativeVideo src="https://s3.test/v?2" {...props} />);
     fireEvent.loadedMetadata(video);
-    expect(video.currentTime).toBe(754);                  // el segundo real gana a initialTime, que no se reaplica
-    expect(play).not.toHaveBeenCalled();                  // estaba en pausa: sigue en pausa
+    expect(video.currentTime).toBe(754);                  // the actual second wins over initialTime, which is not reapplied
+    expect(play).not.toHaveBeenCalled();                  // it was paused: stays paused
   });
 
   it('seekAndInitialTimeIgnoreNonFiniteAndClamp', () => {
@@ -230,14 +230,14 @@ describe('NativeVideo', () => {
     video.currentTime = 7;
     control.current!.seek(Number.NaN);
     control.current!.seek(Number.POSITIVE_INFINITY, true);
-    expect(video.currentTime).toBe(7);                   // ignorados, sin excepción
+    expect(video.currentTime).toBe(7);                   // ignored, no exception
     control.current!.seek(-5);
-    expect(video.currentTime).toBe(0);                   // negativo -> 0
-    control.current!.seek(40);                           // antes de los metadatos (duración desconocida): se asigna
+    expect(video.currentTime).toBe(0);                   // negative -> 0
+    control.current!.seek(40);                           // before the metadata (unknown duration): assigned
     expect(video.currentTime).toBe(40);
     Object.defineProperty(video, 'duration', { value: 100, configurable: true });
     control.current!.seek(500);
-    expect(video.currentTime).toBe(100);                 // sin pasar de la duración conocida
+    expect(video.currentTime).toBe(100);                 // not past the known duration
     unmount();
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
       render(<NativeVideo src="https://s3.test/v?1" title="Vídeo: Otra" unsupportedLabel="x" onExpired={() => {}} initialTime={bad} />);
@@ -257,7 +257,7 @@ describe('NativeVideo', () => {
     const props = { title: 'Vídeo: Clase 1', unsupportedLabel: 'x', onExpired, initialTime: 222 };
     const { rerender } = render(<NativeVideo src="https://s3.test/v?1" {...props} />);
     const video = screen.getByLabelText('Vídeo: Clase 1') as HTMLVideoElement;
-    fireEvent.error(video);                              // aún sin metadatos: currentTime 0
+    fireEvent.error(video);                              // no metadata yet: currentTime 0
     rerender(<NativeVideo src="https://s3.test/v?2" {...props} />);
     fireEvent.loadedMetadata(video);
     expect(video.currentTime).toBe(222);
@@ -267,7 +267,7 @@ describe('NativeVideo', () => {
     const { onExpired } = setup();
     const video = screen.getByLabelText('Vídeo: Clase 1');
     fireEvent.error(video);
-    fireEvent.error(video);                                   // < 30 s después: no es caducidad, es el formato
+    fireEvent.error(video);                                   // < 30 s later: not expiry, it is the format
     expect(onExpired).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('alert')).toHaveTextContent('No se puede reproducir');
   });

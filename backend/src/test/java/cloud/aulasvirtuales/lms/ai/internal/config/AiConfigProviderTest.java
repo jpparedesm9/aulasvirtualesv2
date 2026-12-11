@@ -7,7 +7,7 @@ import cloud.aulasvirtuales.lms.ai.AiProvider;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.AiTestSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -23,7 +23,7 @@ class AiConfigProviderTest extends AbstractIntegrationTest {
     @Autowired DataSource dataSource;
 
     @AfterEach
-    void clear() { AiTestSettings.clear(settings, BunnyTestSettings.rootId(dataSource)); }
+    void clear() { AiTestSettings.clear(settings, PlatformRoot.rootId(dataSource)); }
 
     @Test
     void defaultsWhenNothingIsSaved() {
@@ -42,7 +42,7 @@ class AiConfigProviderTest extends AbstractIntegrationTest {
 
     @Test
     void readsSavedSettings() {
-        UUID root = BunnyTestSettings.rootId(dataSource);
+        UUID root = PlatformRoot.rootId(dataSource);
         AiTestSettings.configure(settings, root);
         settings.update(root, Map.of(SettingKeys.AI_QUEUE_MAX_WAIT_MS, "2000", SettingKeys.AI_CACHE_CHAT_TTL_HOURS, "0"));
         AiConfig c = provider.current();
@@ -56,7 +56,7 @@ class AiConfigProviderTest extends AbstractIntegrationTest {
 
     @Test
     void anthropicKeyAndDefaultBaseUrlAreRead() {
-        UUID root = BunnyTestSettings.rootId(dataSource);
+        UUID root = PlatformRoot.rootId(dataSource);
         assertThat(provider.current().isConfigured(AiProvider.ANTHROPIC)).isFalse();
         settings.update(root, Map.of(SettingKeys.AI_ANTHROPIC_API_KEY, "sk-ant-test-0000000000"));
         AiConfig c = provider.current();

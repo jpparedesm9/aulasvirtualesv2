@@ -13,7 +13,7 @@ import { startVideoUpload } from './video-uploads';
 
 export type MaterialView = 'editor' | 'student';
 const enc = encodeURIComponent;
-/** El apartado solo viaja en el cuerpo si se indica (ausente = lo decide el backend o se conserva). */
+/** The block only goes in the body if given (absent = the backend decides, or it is kept). */
 const withBlock = (block: ItemBlock | undefined) => (block ? { block } : {});
 
 export const materialKey = (courseId: string, view: MaterialView) => ['material', courseId, view] as const;
@@ -21,35 +21,33 @@ export const materialQuotaKey = (courseId: string) => ['material-quota', courseI
 
 const PENDING_VIDEO: ReadonlySet<VideoStatus> = new Set<VideoStatus>(['CREATED', 'UPLOADING', 'PROCESSING']);
 
-/** Proveedores que codifican fuera (Bunny y el servicio de vídeo): el estado cambia sin que el navegador haga nada. S3 queda READY al completar. */
-const ASYNC_PROVIDERS: ReadonlySet<string> = new Set(['BUNNY', 'VIDEO_SERVICE']);
-
-/** Cuánto se espera, como mucho, a que la ingesta del conocimiento termine tras un análisis `ready` antes de dejar de sondear (y de decir «Transcribiendo…»). */
+/** How long, at most, to wait for the knowledge ingestion to finish after a `ready` analysis before giving up polling (and saying «Transcribiendo…»). */
 export const INGEST_WAIT_MS = 10 * 60_000;
 
+/** Video service videos are encoded elsewhere: their state changes without the browser doing anything. S3 is READY on completion. */
 const isService = (i: MaterialItemDto) => i.video != null && i.video.provider === 'VIDEO_SERVICE';
 
-/** ¿Algún vídeo del servicio tiene el análisis `ready` pero la ingesta del conocimiento aún no ha llegado? */
+/** Does any service video have a `ready` analysis whose knowledge ingestion has not arrived yet? */
 function waitingForIngest(m: CourseMaterialDto | undefined): boolean {
   return Boolean(m?.sections.some((s) => s.items.some((i) => isService(i) && i.video!.analysisStatus === 'ready' && i.video!.hasKnowledge !== true)));
 }
 
 /**
- * ¿Algún vídeo de Bunny o del servicio de vídeo sigue subiéndose o procesándose, o uno del servicio se está transcribiendo? La transcripción
- * (`queued`/`running`, o `ready` con la ingesta del conocimiento aún pendiente hasta `ingestExpired`) solo se sondea en la vista del editor:
- * el estado del análisis ni siquiera llega al alumno. Mientras tanto la lista se refresca sola.
+ * Is any video-service video still uploading or processing, or being transcribed? The transcription (`queued`/`running`, or `ready`
+ * with the knowledge ingestion still pending until `ingestExpired`) is only polled in the editor view: the analysis status does not
+ * even reach the student. Meanwhile the list refreshes by itself.
  */
 export function hasPendingVideos(m: CourseMaterialDto | undefined, view: MaterialView = 'editor', ingestExpired = false): boolean {
   const editor = view === 'editor';
-  return Boolean(m?.sections.some((s) => s.items.some((i) => i.video != null && ASYNC_PROVIDERS.has(i.video.provider)
-    && (PENDING_VIDEO.has(i.video.status) || (editor && isService(i) && (i.video.analysisStatus === 'queued' || i.video.analysisStatus === 'running'
-      || (!ingestExpired && i.video.analysisStatus === 'ready' && i.video.hasKnowledge !== true)))))));
+  return Boolean(m?.sections.some((s) => s.items.some((i) => isService(i)
+    && (PENDING_VIDEO.has(i.video!.status) || (editor && (i.video!.analysisStatus === 'queued' || i.video!.analysisStatus === 'running'
+      || (!ingestExpired && i.video!.analysisStatus === 'ready' && i.video!.hasKnowledge !== true)))))));
 }
 
-/** `initialData`: el material ya leído en el servidor (página de la unidad), que siembra la caché con la misma clave. */
+/** `initialData`: the material already read on the server (unit page), which seeds the cache with the same key. */
 export function useCourseMaterial(courseId: string, view: MaterialView, enabled = true, initialData?: CourseMaterialDto) {
-  const ingestSince = useRef<number | null>(null);   // desde cuándo se espera una ingesta (acota el sondeo)
-  const { active } = useDataSaver();   // con el ahorro de datos el sondeo se espacia (×5)
+  const ingestSince = useRef<number | null>(null);   // since when an ingestion is awaited (bounds the polling)
+  const { active } = useDataSaver();   // with data saver the polling is spaced out (×5)
   return useApiQuery<CourseMaterialDto>(materialKey(courseId, view), `tenant/courses/${enc(courseId)}/material${view === 'student' ? '?view=student' : ''}`,
     { enabled, initialData, refetchInterval: (m) => {
       if (!waitingForIngest(m)) ingestSince.current = null;
@@ -63,26 +61,27 @@ export function useMaterialQuota(courseId: string, enabled = true) {
   return useApiQuery<MaterialQuotaDto>(materialQuotaKey(courseId), `tenant/courses/${enc(courseId)}/material/quota`, { enabled });
 }
 
-/** URL firmada (10 min) del archivo de un ítem; `inline` solo se respeta para tipos seguros. */
+/** Signed URL (10 min) of an item's file; `inline` is only honoured for safe types. */
 export function fetchFileUrl(itemId: string, disposition: 'inline' | 'attachment'): Promise<string> {
   return api.get<{ url: string }>(`tenant/items/${enc(itemId)}/file?disposition=${disposition}`).then((r) => r.url);
 }
 
-// Estado por curso: mutaciones en vuelo, cola de movimientos y si alguna cambió lo obligatorio para el certificado. Es de módulo porque
-// varias instancias del hook comparten el curso.
+// State per course: mutations in flight, queue of moves and whether any of them changed what is required for the certificate. It is
+// module-level because several instances of the hook share the course.
 const inflight = new Map<string, { count: number; moves: Promise<unknown>; certificates: boolean }>();
 
 /**
- * Lo del certificado del curso (`certificatesKey` de `@/lib/certificates/hooks`, escrita aquí para no arrastrar ese módulo al código de la
- * ficha). Publicar, despublicar, borrar o cambiar la marca «obligatorio» cambia los obligatorios vivos: resumen, lista y «Tu certificado».
+ * The course certificate data (`certificatesKey` of `@/lib/certificates/hooks`, written here to avoid dragging that module into the
+ * course page code). Publishing, unpublishing, deleting or changing the «required» mark changes the live required items: summary, list
+ * and «Tu certificado».
  */
 const certificatesKey = (courseId: string) => ['certificates', courseId] as const;
 
 /**
- * Mutaciones del editor. Reordenar es optimista. El refresco (invalidate de material y cuota, y del certificado si alguna cambió lo
- * obligatorio) ocurre SOLO cuando termina la última mutación en vuelo del curso, también si falla (así se revierte al estado del servidor
- * sin parpadeos intermedios). Los POST de mover
- * de un mismo curso salen en orden de emisión: las posiciones son absolutas y el estado final del servidor debe coincidir con el optimista.
+ * Editor mutations. Reordering is optimistic. The refresh (invalidation of material and quota, and of the certificate if any of them
+ * changed what is required) happens ONLY when the last mutation in flight for the course finishes, also if it fails (so it goes back to
+ * the server state without intermediate flicker). The move POSTs of one course are sent in the order they were issued: positions are
+ * absolute and the final server state must match the optimistic one.
  */
 export function useMaterialActions(courseId: string) {
   const qc = useQueryClient();
@@ -104,16 +103,16 @@ export function useMaterialActions(courseId: string) {
         }
       }
     }
-    /** Cambia los obligatorios vivos del curso: al terminar refresca también el certificado. */
+    /** Changes the live required items of the course: when done it also refreshes the certificate. */
     const required = { certificates: true };
-    // Las subidas pueden durar minutos: no retienen el refresco de las demás mutaciones. Si hay otras en vuelo, la última se encarga de refrescar.
+    // Uploads can take minutes: they do not hold back the refresh of other mutations. If others are in flight, the last one refreshes.
     async function runUpload<T>(work: () => Promise<T>): Promise<T> {
       try { return await work(); } finally { if (!inflight.has(courseId)) await refresh(); }
     }
-    /** Mueve de forma optimista y encola el POST tras los movimientos anteriores del curso. */
+    /** Moves optimistically and queues the POST after the previous moves of the course. */
     function move<T>(update: (m: CourseMaterialDto) => CourseMaterialDto, send: () => Promise<T>, options?: { certificates?: boolean }): Promise<T> {
       return run(async () => {
-        // Cancela las consultas en vuelo para que una respuesta vieja no pise la vista optimista.
+        // Cancels queries in flight so an old response does not overwrite the optimistic view.
         await qc.cancelQueries({ queryKey: ['material', courseId] });
         qc.setQueryData<CourseMaterialDto>(materialKey(courseId, 'editor'), (m) => (m ? update(m) : m));
         const state = inflight.get(courseId)!;
@@ -137,14 +136,14 @@ export function useMaterialActions(courseId: string) {
       createYouTube: (sectionId: string, url: string, title?: string, block?: ItemBlock) =>
         run(() => api.post<MaterialItemDto>(`${section(sectionId)}/items`, { kind: 'VIDEO', url, title: title?.trim() || null, ...withBlock(block) })),
       uploadFile: (sectionId: string, file: File, options: UploadOptions = {}) => runUpload(() => uploadMaterialFile({ courseId, sectionId, file, ...options })),
-      /** Subida directa a Bunny (TUS). Devuelve la tarea al instante; la lista se refresca cuando el ítem existe y al terminar. */
+      /** Direct video upload. Returns the task at once; the list refreshes when the item exists and when it finishes. */
       uploadVideo: (sectionId: string, file: File, title?: string, options?: { durationSeconds?: number; block?: ItemBlock }): UploadTask => {
         const task = startVideoUpload({ courseId, sectionId, file, title, durationSeconds: options?.durationSeconds, ...withBlock(options?.block) });
         let last = task.state;
         task.subscribe((t) => {
           if (t.state === last) return;
           last = t.state;
-          if (t.state !== 'paused' && t.state !== 'queued' && !inflight.has(courseId)) void refresh();
+          if (t.state !== 'queued' && !inflight.has(courseId)) void refresh();
         });
         return task;
       },
@@ -153,7 +152,7 @@ export function useMaterialActions(courseId: string) {
         run(() => api.put<MaterialItemDto>(`${item(id)}/required-for-certificate`, { required: value }), required),
       renameItem: (id: string, title: string) => run(() => api.patch<MaterialItemDto>(item(id), { title: title.trim() })),
       deleteItem: (id: string) => run(() => api.delete<void>(item(id)), required),
-      /** Sin `block` el ítem conserva su apartado. */
+      /** Without `block` the item keeps its block. */
       moveItem: (id: string, sectionId: string, position: number, block?: ItemBlock) =>
         move((m) => applyItemMove(m, id, sectionId, position, block), () => api.post<MaterialItemDto>(`${item(id)}/move`, { sectionId, position, ...withBlock(block) }), required),
       setItemPublication: (id: string, status: PublicationStatus, publishAt: string | null = null) =>

@@ -4,12 +4,25 @@ import java.util.List;
 import org.springframework.core.Ordered;
 
 /**
- * Cada módulo declara las tablas que forman parte del respaldo nativo de la institución. Es el equivalente al
- * {@code backup/moodle2} de cada plugin de Moodle: un módulo nuevo con datos propios debe registrar aquí sus tablas
- * (el test de cobertura de respaldos falla si una tabla con {@code tenant_id} no está registrada ni excluida).
+ * Interface: BackupContributor
  *
- * <p>{@link #getOrder()} fija el orden de inserción (padres primero); el borrado previo a restaurar usa el orden inverso.
+ * Each module declares the tables that are part of the institution's native backup. It is the equivalent of the {@code backup/moodle2}
+ * folder of each Moodle plugin: a new module with its own data must register its tables here (the backup coverage test fails if a table
+ * with {@code tenant_id} is neither registered nor excluded).
+ *
+ * {@link #getOrder()} sets the insertion order (parents first); the deletion that precedes a restore uses the reverse order.
  */
 public interface BackupContributor extends Ordered {
     List<BackupTable> tables();
+
+    /**
+     * Function: afterRestore
+     *
+     * Fix-up that needs every table already restored. It runs inside the restore transaction, in contributor order.
+     *
+     * Returns:
+     *
+     *    Warnings to include in the restore report.
+     */
+    default List<String> afterRestore() { return List.of(); }
 }

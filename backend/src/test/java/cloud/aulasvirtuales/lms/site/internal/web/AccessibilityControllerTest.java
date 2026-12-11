@@ -9,7 +9,7 @@ import static org.mockito.Mockito.when;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
@@ -42,12 +42,12 @@ class AccessibilityControllerTest extends AbstractIntegrationTest {
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
                 "$.accessToken");
-        settings.clear(BunnyTestSettings.rootId(dataSource), SettingKeys.ACCESSIBILITY_CONTACT_EMAIL);
+        settings.clear(PlatformRoot.rootId(dataSource), SettingKeys.ACCESSIBILITY_CONTACT_EMAIL);
     }
 
     @AfterEach
     void clear() {
-        settings.clear(BunnyTestSettings.rootId(dataSource), SettingKeys.ACCESSIBILITY_CONTACT_EMAIL);
+        settings.clear(PlatformRoot.rootId(dataSource), SettingKeys.ACCESSIBILITY_CONTACT_EMAIL);
     }
 
     MvcTestResult publicGet() { return mvc.get().uri(PUBLIC).header("Host", HOST).exchange(); }

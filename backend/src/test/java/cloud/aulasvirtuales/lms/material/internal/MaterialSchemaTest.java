@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +63,12 @@ class MaterialSchemaTest extends AbstractIntegrationTest {
                 UUID.randomUUID(), t.tenantId(), course, section, kind, "Ítem", position, linkUrl);
     }
 
+    /** The video service console refuses to change project while any institution has its videos: leave none behind. */
+    @AfterEach
+    void deleteServiceVideos() {
+        owner.update("DELETE FROM media_video WHERE provider = 'VIDEO_SERVICE'");
+    }
+
     private void video(UUID tenant, String provider, String externalId) {
         owner.update("INSERT INTO media_video(id, tenant_id, provider, external_id, title, status) VALUES (?,?,?,?,?,'READY')",
                 UUID.randomUUID(), tenant, provider, externalId, "Vídeo");
@@ -107,14 +114,14 @@ class MaterialSchemaTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void bunnyIdsAreGloballyUniqueWhileYouTubeIdsMayRepeat() {
+    void videoServiceIdsAreGloballyUniqueWhileYouTubeIdsMayRepeat() {
         TestFixtures.ProvisionedTenant other = fixtures.provision("msch2");
         video(t.tenantId(), "YOUTUBE", "dQw4w9WgXcQ");
         video(other.tenantId(), "YOUTUBE", "dQw4w9WgXcQ");
         video(t.tenantId(), "YOUTUBE", "dQw4w9WgXcQ");
-        String guid = UUID.randomUUID().toString();
-        video(t.tenantId(), "BUNNY", guid);
-        assertThatThrownBy(() -> video(other.tenantId(), "BUNNY", guid)).isInstanceOf(DataIntegrityViolationException.class);
+        String id = "vid_" + UUID.randomUUID();
+        video(t.tenantId(), "VIDEO_SERVICE", id);
+        assertThatThrownBy(() -> video(other.tenantId(), "VIDEO_SERVICE", id)).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> video(t.tenantId(), "YOUTUBE", "corto")).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> video(t.tenantId(), "VIMEO", "dQw4w9WgXcQ")).isInstanceOf(DataIntegrityViolationException.class);
     }

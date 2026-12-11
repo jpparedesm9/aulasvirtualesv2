@@ -34,7 +34,6 @@ import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
 import cloud.aulasvirtuales.lms.media.AnalysisRequested;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.RemoteUpload;
-import cloud.aulasvirtuales.lms.media.RemoteVideo;
 import cloud.aulasvirtuales.lms.media.VideoKnowledge;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
@@ -625,7 +624,7 @@ public class MaterialService implements Materials {
         return assets.downloadUrl(a.id(), inline);
     }
 
-    // ------------------------------------------------------------------ video (Bunny, direct TUS upload from the browser)
+    // ------------------------------------------------------------------ video (direct upload from the browser)
 
     record VisibleVideo(CourseItem item, VideoView video) { }
 
@@ -645,7 +644,7 @@ public class MaterialService implements Materials {
     /**
      * Function: playback
      *
-     * Playback URL with the same visibility rule for Bunny, YouTube and S3.
+     * Playback URL with the same visibility rule for the video service, YouTube and S3.
      */
     @Transactional(readOnly = true)
     public PlaybackView playback(UUID itemId) {
@@ -839,12 +838,12 @@ public class MaterialService implements Materials {
     /**
      * Function: createVideoUpload
      *
-     * Registration of an uploaded video. Sequence: permission, destination (S3, Bunny or the video service), quota (fast, no network), remote video (no
-     * transaction), registration with the quota rechecked under lock (course and then institution), and a 24 h TUS signature (Bunny) or a
-     * presigned PUT (video service).
+     * Registration of an uploaded video. Sequence: permission, destination (S3 or the video service), quota (fast, no network) and then
+     * the registration of the chosen destination, which rechecks the quota under lock (course and then institution) and answers with a
+     * presigned PUT.
      *
-     * The remote video comes only from this same request (never from the client). If registration fails, the remote video is deleted (or
-     * its deletion is queued in Bunny): neither reserved quota nor an orphan video is ever left. {@code durationSeconds} only travels to the video service.
+     * The remote video comes only from this same request (never from the client). If registration fails, the remote video is deleted:
+     * neither reserved quota nor an orphan video is ever left. {@code durationSeconds} only travels to the video service.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public VideoUploadTicket createVideoUpload(UUID courseId, UUID sectionId, String title, String filename, long sizeBytes, String contentType,
@@ -861,33 +860,12 @@ public class MaterialService implements Materials {
             quotas.checkVideoUpload(sizeBytes);
             return d;
         });
-        if (destination == MediaProvider.S3) {
-            return createS3VideoUpload(courseId, sectionId, name, filename, directVideoType(contentType), sizeBytes, me, block);
-        }
         if (destination == MediaProvider.VIDEO_SERVICE) {
             return createServiceVideoUpload(courseId, sectionId, name, filename, videoContentTypeForService(contentType), sizeBytes,
                     durationSeconds, me, block);
         }
-        RemoteVideo remote = videos.createRemote(name);
-        Registered created;
-        try {
-            created = tx.execute(st -> {
-                CourseSection s = lockedEditableSection(sectionId);
-                if (!s.getCourseId().equals(courseId)) throw new DomainException(ErrorCode.NOT_FOUND);
-                quotas.lockInstitution();
-                quotas.checkVideoUpload(sizeBytes);
-                VideoView v = videos.registerBunny(remote, name, sizeBytes, me);
-                CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me, block));
-                return new Registered(i.getId(), v.id());
-            });
-        } catch (RuntimeException e) {
-            discardRemote(remote, e);
-            throw e;
-        }
-        return VideoUploadTicket.of(created.itemId(), videos.signUpload(created.videoId()));
+        return createS3VideoUpload(courseId, sectionId, name, filename, directVideoType(contentType), sizeBytes, me, block);
     }
-
-    private record Registered(UUID itemId, UUID videoId) { }
 
     /**
      * VIDEO_SERVICE path (spec §3.3.1): the ids of the video ({@code media_video.id} = remote {@code externalId}) and of the item are fixed before
@@ -1148,27 +1126,16 @@ public class MaterialService implements Materials {
         events.publishEvent(new ItemPublished(i.getCourseId(), i.getSectionId(), i.getId()));
     }
 
-    private void discardRemote(RemoteVideo remote, RuntimeException cause) {
-        try {
-            tx.executeWithoutResult(st -> videos.discardRemote(remote));
-        } catch (RuntimeException e) {
-            // best effort: the original error is propagated, but a trace remains (the video would remain in Bunny without a record)
-            cause.addSuppressed(e);
-            log.warn("No se pudo encolar el borrado del vídeo remoto {}: {}", remote.guid(), e.toString());
-        }
-    }
-
     public record CleanupResult(int staleVideos, int pendingAssets, int orphanAssets, int staleS3Videos) { }
 
     /**
      * Cleanup of what was abandoned (spec §5 and reserved point of Plan 1), in the current institution:
      * <ul>
-     *   <li>Bunny videos still in CREATED/UPLOADING {@code staleUploadAge} after being created, with their item (the remote deletion
-     *       goes to the queue, which only acts after the commit). Before deleting, each candidate is re-read in Bunny WITHOUT a transaction
-     *       ({@link Videos#confirmAbandoned}, I-2): a restored backup or an upload that finished without notice is not lost; only what
-     *       Bunny still sees as not uploaded or no longer knows (404) is deleted. Same with the video service (spec VIDEO_SERVICE §3.4):
-     *       CREATED uploads or already FAILED ones due to an expired reservation that the service reports as {@code failed}/{@code deleted} or does not know. With
-     *       no provider configured this phase is skipped (M-4);</li>
+     *   <li>video service uploads never finished {@code staleUploadAge} after being created, with their item (the remote deletion goes to
+     *       the queue, which only acts after the commit): CREATED ones or already FAILED ones due to an expired reservation. Before
+     *       deleting, each candidate is re-read in the service WITHOUT a transaction ({@link Videos#confirmAbandoned}, I-2; spec
+     *       VIDEO_SERVICE §3.4): a restored backup or an upload that finished without notice is not lost; only what the service reports as
+     *       {@code failed}/{@code deleted} or does not know is deleted. Without the service configured this phase is skipped (M-4);</li>
      *   <li>S3 videos still CREATED {@code orphanAge} after being created (upload never completed), with their item, their asset and their
      *       object; the PENDING sweep no longer touches COURSE_VIDEO;</li>
      *   <li>PENDING assets created more than {@code orphanAge} ago (the PUT signature lasts 10 min);</li>
@@ -1181,7 +1148,7 @@ public class MaterialService implements Materials {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CleanupResult cleanup(Instant now, Duration staleUploadAge, Duration orphanAge) {
         Set<UUID> abandoned = Set.of();
-        if (videos.bunnyConfigured() || videos.videoServiceConfigured()) {
+        if (videos.videoServiceConfigured()) {
             List<UUID> stale = videos.staleUploads(now.minus(staleUploadAge));
             if (!stale.isEmpty()) abandoned = videos.confirmAbandoned(stale);          // GET to the provider, with no connection held
         }
@@ -1249,17 +1216,37 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * New signature to resume a pending upload: Bunny (the previous one expires at 24 h) or a new PUT URL of the video service (the
-     * call goes without a transaction; 410 VIDEO_UPLOAD_EXPIRED / 409 VIDEO_UPLOAD_NOT_PENDING). 404 if the item is neither a Bunny video nor one of the
-     * video service.
+     * New PUT URL to resume a pending upload of the video service (the call goes without a transaction; 410 VIDEO_UPLOAD_EXPIRED / 409
+     * VIDEO_UPLOAD_NOT_PENDING). 404 if the item is not a video of the service (an S3 upload is never renewed).
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public VideoUploadTicket renewVideoUpload(UUID itemId) {
-        VideoView v = editableVideoOf(itemId, Set.of(MediaProvider.BUNNY, MediaProvider.VIDEO_SERVICE, MediaProvider.S3));
-        if (v.provider() == MediaProvider.VIDEO_SERVICE) {
-            return VideoUploadTicket.videoService(itemId, v.externalId(), videos.renewVideoServiceUpload(v.id()));
+        VideoView v = editableVideoOf(itemId, Set.of(MediaProvider.VIDEO_SERVICE));
+        return VideoUploadTicket.videoService(itemId, v.externalId(), videos.renewVideoServiceUpload(v.id()));
+    }
+
+    /**
+     * Function: removeRetiredVideos
+     *
+     * Removes, with their items, the videos a restore brought from a provider that is no longer supported
+     * ({@link Videos#retiredVideos}). It runs inside the restore transaction; the item events clean up what hangs from each item (the
+     * comment space of the video among them).
+     *
+     * Returns:
+     *
+     *    Number of videos removed.
+     */
+    public int removeRetiredVideos() {
+        List<UUID> retired = videos.retiredVideos();
+        for (UUID videoId : retired) {
+            for (CourseItem i : items.findByVideoId(videoId)) {
+                UUID sectionId = i.getSectionId();
+                removeItemRow(i);
+                applyItemPositions(items.findBySectionIdOrderByPositionAsc(sectionId));
+            }
+            videos.delete(videoId);
         }
-        return VideoUploadTicket.of(itemId, videos.signUpload(v.id()));   // S3: 404 (never signed)
+        return retired.size();
     }
 
     /** The catalog warns before deleting the course: the S3 objects and the videos are deleted (the rows would fall by cascade). */

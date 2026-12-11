@@ -33,8 +33,6 @@ class VideoServiceUploadFlowTest extends VideoServiceFlowSupport {
 
     MvcTestResult renew(String token, String itemId) { return api.post(token, "/api/tenant/items/" + itemId + "/video-upload/renew", "{}"); }
 
-    long videoBytesUsed() { return ((Number) quota("videoBytesUsed")).longValue(); }
-
     String videoColumn(String itemId, String column) {
         String videoId = itemVideo(itemId, "videoId").toString();
         AtomicReference<String> out = new AtomicReference<>();
@@ -55,9 +53,7 @@ class VideoServiceUploadFlowTest extends VideoServiceFlowSupport {
         assertThat((String) TenantApi.json(r, "$.uploadUrl")).isEqualTo(service.baseUrl() + "/bucket/" + vid);
         assertThat(r).bodyJson().extractingPath("$.headers['content-type']").isEqualTo("video/mp4");
         assertThat(Instant.parse(TenantApi.json(r, "$.expiresAt"))).isAfter(Instant.now());
-        for (String nullField : List.of("libraryId", "endpoint", "signature", "expire", "collectionId", "assetId")) {
-            assertThat(r).bodyJson().extractingPath("$." + nullField).isNull();
-        }
+        assertThat(r).bodyJson().extractingPath("$.assetId").isNull();
         assertThat(r.getResponse().getContentAsString()).doesNotContain(FakeVideoService.API_KEY);
 
         assertThat(itemTitles(teacher, s)).containsExactly("Clase 1");
@@ -265,6 +261,45 @@ class VideoServiceUploadFlowTest extends VideoServiceFlowSupport {
         assertThat(done).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("QUOTA_EXCEEDED");
         assertThat(itemTitles(teacher, s)).isEmpty();
         assertThat(videoBytesUsed()).isZero();
+    }
+
+    @Test
+    void onlySectionsOfThatCourseAndOnlyVideos() {
+        String s = section("Vídeos");
+        String otherCourse = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"OTV\",\"fullName\":\"Otro\"}"), "$.id");
+        String foreign = TenantApi.json(api.post(admin, "/api/tenant/courses/" + otherCourse + "/sections", "{\"title\":\"Ajena\"}"), "$.id");
+        assertThat(requestTyped(admin, foreign, "a.mp4", "video/mp4", 10)).hasStatus(404);
+        assertThat(requestTyped(teacher, s, "a.pdf", "application/pdf", 10)).hasStatus(422);
+        assertThat(service.count("POST", "/v1/videos")).isZero();
+    }
+
+    /** M-7: the quota messages talk about video, not about files. */
+    @Test
+    void quotaMessagesTalkAboutVideo() {
+        setVideoQuota(1_000L, 600L);
+        String s = section("Vídeos");
+        var big = requestServiceVideo(teacher, s, "grande.mp4", 601);
+        assertThat(big).hasStatus(422).bodyJson().extractingPath("$.quota").isEqualTo("video");
+        assertThat(big).bodyJson().extractingPath("$.detail").asString().contains("vídeo").doesNotContain("archivo");
+        assertThat(requestServiceVideo(teacher, s, "uno.mp4", 600)).hasStatus(201);
+        var over = requestServiceVideo(teacher, s, "dos.mp4", 500);
+        assertThat(over).hasStatus(409).bodyJson().extractingPath("$.availableBytes").isEqualTo(400);
+        assertThat(over).bodyJson().extractingPath("$.detail").asString().contains("vídeo").doesNotContain("archivos");
+    }
+
+    @Test
+    void deletingAPendingVideoItemQueuesTheRemoteDeletionAndReleasesQuota() {
+        String itemId = serviceVideoItem(section("Vídeos"), "clase.mp4", 800);
+        String vid = serviceIdOf(itemId);
+        assertThat(api.delete(teacher, "/api/tenant/items/" + itemId)).hasStatus(204);
+        assertThat(deletionQueued(vid)).isTrue();
+        assertThat(videoBytesUsed()).isZero();
+    }
+
+    @Test
+    void aYouTubeVideoHasNoUploadToRenew() {
+        String yt = youtube(section("Vídeos"), "https://youtu.be/dQw4w9WgXcQ");
+        assertThat(renew(teacher, yt)).hasStatus(404);
     }
 
     @Test

@@ -1,5 +1,5 @@
 'use client';
-import { Accessibility, Banknote, Building2, CircleSlash, Clapperboard, Film, CreditCard, Gauge, HardDrive, Inbox, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket, Video, KeyRound, ScanText } from 'lucide-react';
+import { Accessibility, Banknote, Building2, CircleSlash, Film, CreditCard, Gauge, HardDrive, Inbox, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket, Video, KeyRound, ScanText } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -48,7 +48,6 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
       ]),
       ...group('platform.services', t('groupServices'), Server, [
         { href: '/console/settings/storage', label: t('storage'), icon: HardDrive },
-        { href: '/console/settings/bunny', label: t('bunny'), icon: Clapperboard },
         { href: '/console/settings/video-service', label: t('videoService'), icon: Film },
         { href: '/console/settings/ocr-test', label: t('ocrTest'), icon: ScanText },
         { href: '/console/settings/realtimekit', label: t('realtimekit'), icon: Video },

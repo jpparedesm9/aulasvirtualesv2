@@ -7,7 +7,6 @@ import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.PlaybackUrl;
-import cloud.aulasvirtuales.lms.media.TusUpload;
 import cloud.aulasvirtuales.lms.media.UploadGrant;
 import cloud.aulasvirtuales.lms.media.VideoKnowledge;
 import cloud.aulasvirtuales.lms.media.VideoKnowledgeView;
@@ -46,40 +45,35 @@ public class MaterialViews {
     public record CourseMaterialView(UUID courseId, boolean canEdit, List<SectionView> sections) { }
 
     /**
-     * Respuesta de POST …/video-uploads (contrato con el frontend), discriminada por {@code provider}. BUNNY: {@code videoId} es el GUID de
-     * Bunny (cabecera TUS VideoId) y {@code expire} está en segundos. S3: PUT prefirmado ({@code uploadUrl} + {@code headers}) hasta
-     * {@code expiresAt}, y luego POST …/video-upload/complete. VIDEO_SERVICE: igual que S3 (PUT prefirmado al bucket del servicio), con
-     * {@code videoId} = id remoto y sin {@code assetId}. Los campos del otro proveedor van nulos.
+     * Response of POST …/video-uploads (contract with the frontend), discriminated by {@code provider}. S3: presigned PUT
+     * ({@code uploadUrl} + {@code headers}) until {@code expiresAt}, then POST …/video-upload/complete. VIDEO_SERVICE: same as S3
+     * (presigned PUT to the service's bucket), with {@code videoId} = remote id and no {@code assetId}. The other provider's fields are
+     * null.
      */
-    public record VideoUploadTicket(String provider, UUID itemId, String videoId, String libraryId, String endpoint, String signature, Long expire,
-                                    String collectionId, UUID assetId, String uploadUrl, Map<String, String> headers, Instant expiresAt) {
-        public static VideoUploadTicket of(UUID itemId, TusUpload t) {
-            return new VideoUploadTicket("BUNNY", itemId, t.videoId(), t.libraryId(), t.endpoint(), t.signature(), t.expire(), t.collectionId(),
-                    null, null, null, null);
-        }
-
+    public record VideoUploadTicket(String provider, UUID itemId, String videoId, UUID assetId, String uploadUrl, Map<String, String> headers,
+                                    Instant expiresAt) {
         public static VideoUploadTicket s3(UUID itemId, UploadTicket u) {
-            return new VideoUploadTicket("S3", itemId, null, null, null, null, null, null, u.assetId(), u.uploadUrl(), u.headers(), u.expiresAt());
+            return new VideoUploadTicket("S3", itemId, null, u.assetId(), u.uploadUrl(), u.headers(), u.expiresAt());
         }
 
-        /** VIDEO_SERVICE: {@code videoId} es el id remoto ({@code vid_…}); PUT a {@code uploadUrl} con {@code headers} exactas hasta {@code expiresAt}. */
+        /** VIDEO_SERVICE: {@code videoId} is the remote id ({@code vid_…}); PUT to {@code uploadUrl} with exactly {@code headers} until {@code expiresAt}. */
         public static VideoUploadTicket videoService(UUID itemId, String videoId, UploadGrant g) {
-            return new VideoUploadTicket("VIDEO_SERVICE", itemId, videoId, null, null, null, null, null, null, g.url(), g.headers(), g.expiresAt());
+            return new VideoUploadTicket("VIDEO_SERVICE", itemId, videoId, null, g.url(), g.headers(), g.expiresAt());
         }
 
-        /** La URL prefirmada y la firma TUS nunca acaban en un log. */
+        /** The presigned URL never ends up in a log. */
         @Override
         public String toString() {
             return "VideoUploadTicket[provider=" + provider + ", itemId=" + itemId + ", videoId=" + videoId + ", uploadUrl="
-                    + (uploadUrl == null ? null : "****") + ", signature=" + (signature == null ? null : "****") + ", expiresAt=" + expiresAt + "]";
+                    + (uploadUrl == null ? null : "****") + ", expiresAt=" + expiresAt + "]";
         }
     }
 
     /**
-     * Reproducción: {@code iframe} (Bunny firmado 15 min, YouTube y el servicio de vídeo, en {@code embedUrl}) o {@code file} (S3: GET
-     * prefirmado de 1 h en {@code url}, para un {@code <video>} nativo). {@code embedUrl} se conserva para los clientes anteriores.
-     * {@code protocol} ({@code bunny|youtube|video-service}) lo fija el iframe; {@code base} y {@code playerOrigin} solo con
-     * {@code video-service}. Los campos nulos se omiten o llegan como null: los clientes anteriores los ignoran.
+     * Playback: {@code iframe} (YouTube and the video service, in {@code embedUrl}) or {@code file} (S3: 1 h presigned GET in
+     * {@code url}, for a native {@code <video>}). {@code embedUrl} is kept for earlier clients. {@code protocol}
+     * ({@code youtube|video-service}) is set by the iframe; {@code base} and {@code playerOrigin} only with {@code video-service}. Null
+     * fields are omitted or arrive as null: earlier clients ignore them.
      */
     public record PlaybackView(String type, String protocol, String embedUrl, String base, String playerOrigin, String url, Instant expiresAt) {
         public static PlaybackView iframe(PlaybackUrl p) {

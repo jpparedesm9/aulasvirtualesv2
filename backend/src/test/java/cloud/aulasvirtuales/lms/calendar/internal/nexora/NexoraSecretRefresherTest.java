@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeNexora;
 import java.util.Map;
 import java.util.UUID;
@@ -36,7 +36,7 @@ class NexoraSecretRefresherTest extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         fake.reset();
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
     }
 
     @AfterEach

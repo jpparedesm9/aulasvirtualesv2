@@ -18,8 +18,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Sondeo de respaldo del estado de los vídeos, cola de borrados remotos (Bunny y servicio de vídeo), sincronización de los orígenes permitidos
- * del servicio de vídeo e ingesta del conocimiento de sus análisis (apagado con app.scheduling.enabled=false, es decir, en platform-app).
+ * Class: MediaScheduler
+ *
+ * Backup polling of video states, remote deletion queue, sync of the video service's allowed origins and ingestion of the knowledge of
+ * its analyses (off with app.scheduling.enabled=false, i.e. in platform-app).
  */
 @Component
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)
@@ -34,7 +36,7 @@ class MediaScheduler {
     private final Entitlements entitlements;
     private final SessionTryLock locks;
 
-    /** Sin candado entre réplicas: para las pruebas que lo construyen a mano. */
+    /** Without a lock between replicas: for the tests that build it by hand. */
     MediaScheduler(TenantLookup tenants, MediaJobs jobs, OriginsSync origins, VideoKnowledgeJobs knowledge, VideoChunkIndexJobs index,
                    Entitlements entitlements) {
         this(tenants, jobs, origins, knowledge, index, entitlements, SessionTryLock.UNLOCKED);
@@ -52,12 +54,12 @@ class MediaScheduler {
         this.entitlements = entitlements;
     }
 
-    @Scheduled(fixedDelayString = "${app.media.bunny.poll-delay:PT2M}", initialDelayString = "${app.media.bunny.poll-initial-delay:PT1M}")
+    @Scheduled(fixedDelayString = "${app.media.poll-delay:PT2M}", initialDelayString = "${app.media.poll-initial-delay:PT1M}")
     void poll() {
         List<UUID> active;
         try {
-            // sin Bunny ni servicio de vídeo no hay nada que sondear en ninguna institución
-            if (!jobs.bunnyConfigured() && !jobs.videoServiceConfigured()) return;
+            // without the video service there is nothing to poll in any institution
+            if (!jobs.videoServiceConfigured()) return;
             active = tenants.activeTenantIds();
         } catch (RuntimeException e) {
             log.warn("Sondeo de vídeos fallido al listar las instituciones: {}", VideoServiceClients.safeDescription(e));
@@ -72,7 +74,7 @@ class MediaScheduler {
         }
     }
 
-    @Scheduled(fixedDelayString = "${app.media.bunny.deletion-delay:PT1M}", initialDelayString = "${app.media.bunny.deletion-initial-delay:PT1M}")
+    @Scheduled(fixedDelayString = "${app.media.deletion-delay:PT1M}", initialDelayString = "${app.media.deletion-initial-delay:PT1M}")
     void deletions() {
         try {
             jobs.processDeletions();
@@ -81,7 +83,7 @@ class MediaScheduler {
         }
     }
 
-    /** Un dominio propio recién verificado puede reproducir como mucho un ciclo después (spec §3.8). Dos instancias a la vez: el PUT idéntico es no-op. */
+    /** A freshly verified custom domain can play at most one cycle later (spec §3.8). Two instances at once: the identical PUT is a no-op. */
     @Scheduled(fixedDelayString = "${app.media.videoservice.origins-sync-delay:PT10M}", initialDelayString = "PT2M")
     void syncOrigins() {
         try {
@@ -92,7 +94,7 @@ class MediaScheduler {
         }
     }
 
-    /** Spec VIDEO_SERVICE §3.9: conocimiento (resumen, capítulos, transcripción, chunks) de los análisis listos, institución por institución. */
+    /** Spec VIDEO_SERVICE §3.9: knowledge (summary, chapters, transcript, chunks) of the ready analyses, institution by institution. */
     @Scheduled(fixedDelayString = "${app.media.videoservice.knowledge-delay:PT1M}", initialDelayString = "${app.media.videoservice.knowledge-initial-delay:PT1M}")
     void ingestKnowledge() {
         List<UUID> active;
@@ -113,8 +115,9 @@ class MediaScheduler {
     }
 
     /**
-     * Spec VIDEO_SERVICE §3.9: embeddings de los chunks del conocimiento, institución por institución y en serie (apagado con
-     * app.media.videoservice.index.enabled=false). Se omiten las instituciones cuyo plan no incluye IA (spec cobros A §8). Sin depender de la configuración del servicio: los chunks ya ingeridos se indexan igual.
+     * Spec VIDEO_SERVICE §3.9: embeddings of the knowledge chunks, institution by institution and in series (off with
+     * app.media.videoservice.index.enabled=false). Institutions whose plan does not include AI are skipped (billing spec A §8). It does not
+     * depend on the service's configuration: chunks already ingested are indexed anyway.
      */
     @Scheduled(fixedDelayString = "${app.media.videoservice.index-delay:PT2M}", initialDelayString = "${app.media.videoservice.index-initial-delay:PT2M}")
     void indexChunks() {
@@ -128,8 +131,8 @@ class MediaScheduler {
         }
         for (UUID tenantId : active) {
             try {
-                if (!entitlements.current(tenantId).aiEnabled()) continue;   // sin plan de pago no se gasta IA (spec cobros A §8)
-                // una sola réplica por institución: sin el candado, las dos mandaban los mismos fragmentos al proveedor de embeddings
+                if (!entitlements.current(tenantId).aiEnabled()) continue;   // without a paid plan no AI is spent (billing spec A §8)
+                // a single replica per institution: without the lock both sent the same chunks to the embeddings provider
                 locks.runWithTryLock("media-chunk-index:" + tenantId, () -> TenantContext.runAs(tenantId, () -> index.tick()));
             } catch (RuntimeException e) {
                 log.warn("Embeddings de los vídeos fallidos para el tenant {}: {}", tenantId, e.getClass().getName());

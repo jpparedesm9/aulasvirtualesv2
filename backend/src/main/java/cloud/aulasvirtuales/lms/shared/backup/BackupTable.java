@@ -1,60 +1,85 @@
 package cloud.aulasvirtuales.lms.shared.backup;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Tabla de un módulo incluida en los respaldos del tenant.
+ * Class: BackupTable
  *
- * @param name              nombre de la tabla (tiene {@code tenant_id} y RLS)
- * @param orderBy           ORDER BY determinista del volcado (alias de la tabla: {@code t})
- * @param nodeColumns       columnas {@code bigint} que apuntan a {@code scope_node.id}; se reasignan al restaurar
- * @param storageKeyColumns columnas con una clave S3 del tenant ({@code t/<tenant>/...}); se revalidan y reescriben
- * @param scopeNode         true solo para {@code scope_node}: los ids son identidad global y los paths se recalculan
- * @param rowFilter         predicado SQL opcional (alias {@code t}) que limita las filas respaldadas, o null para todas. Es
- *                          constante del código (nunca entrada de usuario). Se aplica al volcado de la tabla y, en el caso de
- *                          {@code asset}, también a los archivos incluidos; la restauración sigue vaciando la tabla completa
- * @param credentialHashColumns columnas con un hash de credencial (contraseña, clave): al restaurar, un valor no nulo debe
- *                          ser un hash de coste acotado ({@code PasswordHasher.costWithinLimits}) o se rechaza el paquete
- * @param rowValidator      comprobación opcional de cada fila al restaurar, o null; si no la acepta se rechaza el paquete
+ * A module's table included in the tenant backups.
+ *
+ * Parameters:
+ *
+ *    name                  - Table name (it has {@code tenant_id} and RLS).
+ *    orderBy               - Deterministic ORDER BY of the dump (table alias: {@code t}).
+ *    nodeColumns           - {@code bigint} columns pointing to {@code scope_node.id}; reassigned on restore.
+ *    storageKeyColumns     - Columns with an S3 key of the tenant ({@code t/<tenant>/...}); revalidated and rewritten.
+ *    scopeNode             - True only for {@code scope_node}: the ids are global identity and the paths are recomputed.
+ *    rowFilter             - Optional SQL predicate (alias {@code t}) that limits the rows backed up, or null for all. It is a code
+ *                            constant (never user input). It applies to the dump of the table and, for {@code asset}, also to the
+ *                            included files; the restore still empties the whole table.
+ *    credentialHashColumns - Columns with a credential hash (password, key): on restore a non-null value must be a hash of bounded cost
+ *                            ({@code PasswordHasher.costWithinLimits}) or the package is rejected.
+ *    rowValidator          - Optional check of each row on restore, or null; if it does not accept it the package is rejected.
+ *    rowRewriter           - Optional adaptation of each row on restore (after validating it), or null.
  */
 public record BackupTable(String name, String orderBy, List<String> nodeColumns, List<String> storageKeyColumns, boolean scopeNode,
-                          String rowFilter, List<String> credentialHashColumns, RowValidator rowValidator) {
+                          String rowFilter, List<String> credentialHashColumns, RowValidator rowValidator, RowRewriter rowRewriter) {
 
     /**
-     * Valida una fila del paquete antes de insertarla. Recibe un lector de columnas de texto: devuelve el valor, o null si la
-     * columna falta, es nula o no es una cadena JSON.
+     * Validates a row of the package before inserting it. It receives a reader of text columns: it returns the value, or null if the
+     * column is missing, null or not a JSON string.
      */
     @FunctionalInterface
     public interface RowValidator {
         boolean accepts(Function<String, String> text);
     }
 
+    /**
+     * Adapts a row written by an earlier version to the current schema. It receives the same reader as {@link RowValidator} and returns
+     * the text columns to overwrite (a null value sets the column to NULL); an empty map leaves the row as it is.
+     */
+    @FunctionalInterface
+    public interface RowRewriter {
+        Map<String, String> rewrite(Function<String, String> text);
+    }
+
     public static BackupTable of(String name, String orderBy) {
-        return new BackupTable(name, orderBy, List.of(), List.of(), false, null, List.of(), null);
+        return new BackupTable(name, orderBy, List.of(), List.of(), false, null, List.of(), null, null);
     }
 
     public BackupTable withNodeColumns(String... columns) {
-        return new BackupTable(name, orderBy, List.of(columns), storageKeyColumns, scopeNode, rowFilter, credentialHashColumns, rowValidator);
+        return new BackupTable(name, orderBy, List.of(columns), storageKeyColumns, scopeNode, rowFilter, credentialHashColumns, rowValidator,
+                rowRewriter);
     }
 
     public BackupTable withStorageKeyColumns(String... columns) {
-        return new BackupTable(name, orderBy, nodeColumns, List.of(columns), scopeNode, rowFilter, credentialHashColumns, rowValidator);
+        return new BackupTable(name, orderBy, nodeColumns, List.of(columns), scopeNode, rowFilter, credentialHashColumns, rowValidator,
+                rowRewriter);
     }
 
     public BackupTable withRowFilter(String predicate) {
-        return new BackupTable(name, orderBy, nodeColumns, storageKeyColumns, scopeNode, predicate, credentialHashColumns, rowValidator);
+        return new BackupTable(name, orderBy, nodeColumns, storageKeyColumns, scopeNode, predicate, credentialHashColumns, rowValidator,
+                rowRewriter);
     }
 
     public BackupTable withCredentialHashColumns(String... columns) {
-        return new BackupTable(name, orderBy, nodeColumns, storageKeyColumns, scopeNode, rowFilter, List.of(columns), rowValidator);
+        return new BackupTable(name, orderBy, nodeColumns, storageKeyColumns, scopeNode, rowFilter, List.of(columns), rowValidator,
+                rowRewriter);
     }
 
     public BackupTable withRowValidator(RowValidator validator) {
-        return new BackupTable(name, orderBy, nodeColumns, storageKeyColumns, scopeNode, rowFilter, credentialHashColumns, validator);
+        return new BackupTable(name, orderBy, nodeColumns, storageKeyColumns, scopeNode, rowFilter, credentialHashColumns, validator,
+                rowRewriter);
+    }
+
+    public BackupTable withRowRewriter(RowRewriter rewriter) {
+        return new BackupTable(name, orderBy, nodeColumns, storageKeyColumns, scopeNode, rowFilter, credentialHashColumns, rowValidator,
+                rewriter);
     }
 
     public static BackupTable scopeNodes() {
-        return new BackupTable("scope_node", "nlevel(t.path), t.id", List.of(), List.of(), true, null, List.of(), null);
+        return new BackupTable("scope_node", "nlevel(t.path), t.id", List.of(), List.of(), true, null, List.of(), null, null);
     }
 }

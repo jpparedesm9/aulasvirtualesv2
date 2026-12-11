@@ -119,12 +119,12 @@ export interface BackupPolicy { enabled: boolean; intervalHours: number; keepLas
 export interface BackupUploadTicket { jobId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
 export interface BackupDownload { url: string; expiresAt: string; filename: string }
 
-// ---- course material (spec 2026-10-07 material-de-curso-y-bunny)
+// ---- course material (spec 2026-10-07)
 export type ItemKind = 'PAGE' | 'FILE' | 'LINK' | 'VIDEO' | 'FORUM' | 'ASSIGNMENT' | 'QUIZ' | 'SCORM';
 /** Section of the item within its unit (spec 2026-11-04 course by units). */
 export type ItemBlock = 'RESOURCES' | 'ACTIVITIES' | 'ASSESSMENT' | 'PROJECT' | 'LIVE';
 export type PublicationStatus = 'DRAFT' | 'PUBLISHED' | 'SCHEDULED';
-export type MediaProvider = 'BUNNY' | 'YOUTUBE' | 'S3' | 'VIDEO_SERVICE';
+export type MediaProvider = 'YOUTUBE' | 'S3' | 'VIDEO_SERVICE';
 export type VideoStatus = 'CREATED' | 'UPLOADING' | 'PROCESSING' | 'READY' | 'FAILED';
 export interface MaterialFileInfo { assetId: string; filename: string; contentType: string; sizeBytes: number }
 export interface MaterialVideoInfo { videoId: string; provider: MediaProvider; externalId: string; status: VideoStatus; durationSeconds: number | null; thumbnailUrl: string | null; embedUrl: string | null;
@@ -166,28 +166,24 @@ export interface VideoSearchHit { itemId: string; itemTitle: string; chunkId: st
 export interface MaterialSectionDto { id: string; title: string; summary: string; position: number; status: PublicationStatus; publishAt: string | null; visibleToStudents: boolean; items: MaterialItemDto[] }
 export interface CourseMaterialDto { courseId: string; canEdit: boolean; sections: MaterialSectionDto[] }
 export interface MaterialQuotaDto { fileBytesUsed: number; fileBytesLimit: number; maxFileBytes: number; videoBytesUsed: number; videoBytesLimit: number; maxVideoBytes: number;
-  /** Destination of new videos (S3 by default; BUNNY with permission and Bunny configured). */ videoProvider?: 'S3' | 'BUNNY' | 'VIDEO_SERVICE' }
+  /** Destination of new videos. */ videoProvider?: 'S3' | 'VIDEO_SERVICE' }
 export interface QuotaDefaultsDto { fileBytesLimit: number; maxFileBytes: number; videoBytesLimit: number; maxVideoBytes: number }
 export interface TenantQuotaDto { tenantId: string; fileBytesLimit: number | null; maxFileBytes: number | null; effectiveFileBytesLimit: number; effectiveMaxFileBytes: number; fileBytesUsed: number;
   videoBytesLimit: number | null; maxVideoBytes: number | null; effectiveVideoBytesLimit: number; effectiveMaxVideoBytes: number; videoBytesUsed: number }
-/** Bunny (TUS) ticket of POST …/material/video-uploads and of …/video-upload/renew: `videoId` is Bunny's GUID; `expire` in Unix seconds. */
-export interface VideoUploadTicket { provider?: 'BUNNY'; itemId: string; videoId: string; libraryId: string; endpoint: string; signature: string; expire: number; collectionId: string }
-/** S3 ticket (ADR-0028): presigned PUT (10 min) with `headers` and then POST …/items/{itemId}/video-upload/complete. */
+/** S3 ticket (ADR-0028) of POST …/material/video-uploads: presigned PUT (10 min) with `headers` and then POST …/items/{itemId}/video-upload/complete. */
 export interface S3VideoUploadTicket { provider: 'S3'; itemId: string; assetId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
 /** Own video service ticket (spec 2026-10-27 §6): presigned PUT with exact `headers` and then …/video-upload/complete. */
 export interface VideoServiceVideoUploadTicket { provider: 'VIDEO_SERVICE'; itemId: string; videoId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
-export type VideoUploadResponse = VideoUploadTicket | S3VideoUploadTicket | VideoServiceVideoUploadTicket;
-/** Player: `iframe` (signed Bunny / YouTube, in `embedUrl`) or `file` (S3, 1 h presigned `url`). Without `type` (previous backend) = iframe. */
+export type VideoUploadResponse = S3VideoUploadTicket | VideoServiceVideoUploadTicket;
+/** Player: `iframe` (YouTube or the video service, in `embedUrl`) or `file` (S3, 1 h presigned `url`). Without `type` (previous backend) = iframe. */
 export interface PlaybackDto { type?: 'iframe' | 'file'; embedUrl: string | null; url?: string | null; expiresAt: string | null;
   /** iframe only: who talks over postMessage; the backend sets `base` and `playerOrigin` for the video service (null for the rest). */
-  protocol?: 'bunny' | 'youtube' | 'video-service' | null; base?: string | null; playerOrigin?: string | null }
+  protocol?: 'youtube' | 'video-service' | null; base?: string | null; playerOrigin?: string | null }
 /** Video provider of an institution (portal). `videoProvider` = explicit choice (null = platform default); `effectiveProvider` = actual destination of new videos. */
-export type VideoProviderChoice = 'S3' | 'BUNNY' | 'VIDEO_SERVICE';
+export type VideoProviderChoice = 'S3' | 'VIDEO_SERVICE';
 export interface VideoProviderDto {
-  tenantId: string; videoProvider: VideoProviderChoice | null; effectiveProvider: VideoProviderChoice; bunnyConfigured: boolean; videoServiceConfigured: boolean;
+  tenantId: string; videoProvider: VideoProviderChoice | null; effectiveProvider: VideoProviderChoice; videoServiceConfigured: boolean;
   /** Technical caps of a video (bytes) in S3 and in the video service. */ s3MaxVideoBytes: number; videoServiceMaxVideoBytes: number }
-export interface BunnySettings { fields: SettingView[]; configured: boolean; webhookUrl: string; cdnOrigin: string; playbackReady: boolean; webhookReady: boolean }
-export type BunnyTestResult = StorageTestResult
 /** Google and Microsoft credentials (GET/PUT /api/platform/settings/sso). The secrets never travel: only `secretSet`. */
 export interface SsoSettings {
   google: { clientId: string; secretSet: boolean };

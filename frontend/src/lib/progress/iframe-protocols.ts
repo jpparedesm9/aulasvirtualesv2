@@ -1,7 +1,7 @@
 /**
  * File: progress/iframe-protocols.ts
  *
- * Interpretation of the `postMessage` messages from iframe players (YouTube, Bunny and the in-house video service) as normalized playback
+ * Interpretation of the `postMessage` messages from iframe players (YouTube and the in-house video service) as normalized playback
  * signals.
  */
 
@@ -56,26 +56,6 @@ export function parseYouTubeMessage(raw: unknown, origin: string): PlayerSignal 
     return { type: 'tick', time, duration: num(info.duration) };
   }
   if (m.event === 'onStateChange' && (m.info === 0 || m.info === 2)) return { type: 'stop' };
-  return null;
-}
-
-export const bunnyListenMessages = () => ['timeupdate', 'pause', 'ended']
-  .map((value) => JSON.stringify({ context: 'player.js', version: '0.0.11', method: 'addEventListener', value }));
-
-/**
- * Function: parseBunnyMessage
- *
- * Signal from a Bunny message (player.js protocol): `timeupdate` advances; `pause` and `ended` stop.
- */
-export function parseBunnyMessage(raw: unknown): PlayerSignal | null {
-  const m = json(raw);
-  if (!m || m.context !== 'player.js') return null;
-  if (m.event === 'timeupdate' && m.value && typeof m.value === 'object') {
-    const v = m.value as Record<string, unknown>;
-    const time = num(v.seconds);
-    return time === undefined ? null : { type: 'tick', time, duration: num(v.duration) };
-  }
-  if (m.event === 'pause' || m.event === 'ended') return { type: 'stop' };
   return null;
 }
 

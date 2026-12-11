@@ -8,7 +8,7 @@ import cloud.aulasvirtuales.lms.ai.internal.config.AiConfig;
 import cloud.aulasvirtuales.lms.ai.internal.config.AiConfigProvider;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.AiTestSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeAnthropic;
 import cloud.aulasvirtuales.lms.support.FakeBedrock;
 import cloud.aulasvirtuales.lms.support.FakeDeepInfra;
@@ -52,7 +52,7 @@ class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
                 "$.accessToken");
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
     }
 
     @AfterEach

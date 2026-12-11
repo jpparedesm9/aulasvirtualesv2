@@ -3,7 +3,6 @@ package cloud.aulasvirtuales.lms;
 import cloud.aulasvirtuales.lms.support.FakeBedrock;
 import cloud.aulasvirtuales.lms.support.FakeBrevo;
 import cloud.aulasvirtuales.lms.support.FakeCloudflare;
-import cloud.aulasvirtuales.lms.support.FakeBunny;
 import cloud.aulasvirtuales.lms.support.FakeNexora;
 import cloud.aulasvirtuales.lms.support.FakeOidc;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
@@ -51,7 +50,6 @@ public abstract class AbstractIntegrationTest {
 
     @DynamicPropertySource
     static void containerProps(DynamicPropertyRegistry r) {
-        r.add("app.media.bunny.api-base-url", () -> FakeBunny.get().baseUrl());   // nunca la API real de Bunny
         r.add("app.mail.brevo.api-base-url", () -> FakeBrevo.get().baseUrl());   // nunca la API real de Brevo
         r.add("app.mail.cloudflare.api-base-url", () -> FakeCloudflare.get().baseUrl());   // nunca la API real de Cloudflare
         r.add("app.calendar.realtimekit.api-base-url", () -> FakeRealtimeKit.get().baseUrl());   // nunca la API real de RealtimeKit

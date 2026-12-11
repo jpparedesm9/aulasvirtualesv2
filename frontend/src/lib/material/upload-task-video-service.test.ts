@@ -4,9 +4,8 @@ import { UploadNetworkError, UploadRejectedError } from './upload-errors';
 
 const { put } = vi.hoisted(() => ({ put: vi.fn() }));
 vi.mock('./upload', () => ({ putWithProgress: put }));
-vi.mock('tus-js-client', () => ({ Upload: class { constructor() { throw new Error('TUS no se usa con el servicio de vídeo'); } } }));
 
-const SIGNED = 'https://bucket.example.test/put/obj?X-Amz-Signature=secreto';
+const SIGNED = 'https://bucket.example.test/put/obj?X-Amz-Signature=secret';
 const ticket = (opts: { itemId?: string; url?: string; expiresInMs?: number; type?: string } = {}): VideoServiceVideoUploadTicket => ({
   provider: 'VIDEO_SERVICE', itemId: opts.itemId ?? 'i1', videoId: `v-${opts.itemId ?? 'i1'}`, uploadUrl: opts.url ?? SIGNED,
   headers: { 'Content-Type': opts.type ?? 'video/mp4' }, expiresAt: new Date(Date.now() + (opts.expiresInMs ?? 3_600_000)).toISOString(),
@@ -49,7 +48,6 @@ describe('createVideoUploadTask — VIDEO_SERVICE', () => {
     const seen = track(task);
     await settle();
     expect(task.state).toBe('processing');
-    expect(task.resumable).toBe(false);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(task.state).toBe('processing');
     await vi.advanceTimersByTimeAsync(5_000);
@@ -61,7 +59,7 @@ describe('createVideoUploadTask — VIDEO_SERVICE', () => {
 
   it('renewsBeforePutWhenExpiring', async () => {
     put.mockResolvedValue(undefined);
-    const renewed = 'https://bucket.example.test/put/obj?X-Amz-Signature=nueva';
+    const renewed = 'https://bucket.example.test/put/obj?X-Amz-Signature=renewed';
     const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(ticket({ expiresInMs: 60_000 }), { status: 201 })
       : url.endsWith('/video-upload/renew') ? Response.json(ticket({ url: renewed }))
         : url.endsWith('/video-upload/complete') ? Response.json(itemView('PROCESSING')) : undefined));
@@ -107,11 +105,11 @@ describe('createVideoUploadTask — VIDEO_SERVICE', () => {
     expect(completes(calls)).toHaveLength(5);
     expect(task.state).toBe('uploading');
     await vi.advanceTimersByTimeAsync(3_000);
-    expect(completes(calls)).toHaveLength(6);                       // 1 intento + 5 reintentos, 3 s entre cada uno
-    expect(task.state).toBe('processing');                          // el cron del servicio completará y llegará el webhook
+    expect(completes(calls)).toHaveLength(6);                       // 1 attempt + 5 retries, 3 s apart
+    expect(task.state).toBe('processing');                          // the service cron will complete it and the webhook will arrive
     expect(task.error).toBeUndefined();
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(completes(calls)).toHaveLength(6);                       // no se insiste más: solo se sondea el material
+    expect(completes(calls)).toHaveLength(6);                       // no more attempts: only the material is polled
     expect(calls.some((c) => c.method === 'GET' && c.url.endsWith('/material'))).toBe(true);
   });
 
@@ -137,7 +135,7 @@ describe('createVideoUploadTask — VIDEO_SERVICE', () => {
     expect(task.state).toBe('failed');
     expect(task.error).toBe('PROCESSING_FAILED');
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(calls.some((c) => c.method === 'GET')).toBe(false);      // sin sondeo
+    expect(calls.some((c) => c.method === 'GET')).toBe(false);      // no polling
   });
 
   it('putSendsExactHeaders', async () => {
@@ -217,7 +215,7 @@ describe('createVideoUploadTask — VIDEO_SERVICE', () => {
     for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(3_000);
     expect(task.state).toBe('failed');
     expect(task.error).toBe('UPLOAD_FAILED');
-    expect(completes(calls).length).toBeGreaterThanOrEqual(2);       // verificó antes de mostrar el error
+    expect(completes(calls).length).toBeGreaterThanOrEqual(2);       // it verified before showing the error
     task.retry();
     await settle();
     expect(task.state).toBe('processing');

@@ -55,11 +55,11 @@ class MaterialBackupTest extends MaterialFlowSupport {
     }
 
     @Test
-    void restoringABackupBringsBackS3VideosWithTheirObjectButNotTheBunnyPermission() {
+    void restoringABackupBringsBackS3VideosWithTheirObjectButNotTheAssignedProvider() {
         String s = section("Vídeos");
         String item = s3VideoItem(s, "clase.mp4", new byte[]{1, 2, 3, 4, 5});
         String assetId = (String) itemVideo(item, "externalId");
-        setVideoProvider(MediaProvider.BUNNY);                                                         // tenant_quota queda fuera del respaldo
+        setVideoProvider(MediaProvider.VIDEO_SERVICE);                                                 // tenant_quota is not part of the backup
 
         var job = api.post(admin, "/api/tenant/backups", "{\"includeFiles\":true}");
         assertThat(job).hasStatus(202).bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");

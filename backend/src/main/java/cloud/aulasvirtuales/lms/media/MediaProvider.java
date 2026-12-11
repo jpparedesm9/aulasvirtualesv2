@@ -1,7 +1,9 @@
 package cloud.aulasvirtuales.lms.media;
 
 /**
- * Proveedor del vídeo: S3/R2 (subida directa), Bunny Stream (solo con permiso de la institución), YouTube o VIDEO_SERVICE
- * (servicio de vídeo propio, destino por defecto cuando está configurado).
+ * Enum: MediaProvider
+ *
+ * Video provider: S3/R2 (direct upload), YouTube or VIDEO_SERVICE (the in-house video service, the default destination when it is
+ * configured).
  */
-public enum MediaProvider { BUNNY, YOUTUBE, S3, VIDEO_SERVICE }
+public enum MediaProvider { YOUTUBE, S3, VIDEO_SERVICE }

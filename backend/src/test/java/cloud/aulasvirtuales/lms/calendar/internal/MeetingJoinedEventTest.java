@@ -7,7 +7,7 @@ import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.calendar.MeetingJoined;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeRealtimeKit;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
@@ -50,7 +50,7 @@ class MeetingJoinedEventTest extends AbstractIntegrationTest {
     void seed() {
         rtk.reset();
         when(clock.now()).thenReturn(Instant.parse("2026-11-02T15:00:00Z"));
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         settings.update(rootId, Map.of(
                 SettingKeys.REALTIMEKIT_ACCOUNT_ID, "0123456789abcdef0123456789abcdef",
                 SettingKeys.REALTIMEKIT_APP_ID, "11111111-2222-3333-4444-555555555555",

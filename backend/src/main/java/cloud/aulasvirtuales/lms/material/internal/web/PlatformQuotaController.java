@@ -149,7 +149,7 @@ public class PlatformQuotaController {
     }
 
     private VideoProviderDto videoProviderView(UUID tenantId) {
-        return new VideoProviderDto(tenantId, quotas.videoProviderOverride().orElse(null), quotas.videoDestination(), quotas.bunnyConfigured(),
+        return new VideoProviderDto(tenantId, quotas.videoProviderOverride().orElse(null), quotas.videoDestination(),
                 quotas.videoServiceConfigured(), quotas.s3MaxVideoBytes(), quotas.videoServiceMaxVideoBytes());
     }
 

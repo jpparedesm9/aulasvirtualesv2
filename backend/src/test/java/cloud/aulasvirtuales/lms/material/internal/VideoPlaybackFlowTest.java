@@ -6,39 +6,34 @@ import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
-import cloud.aulasvirtuales.lms.support.FakeBunny;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.time.Instant;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 
 @Import(MaterialFlowSupport.MemoryStorage.class)
-class VideoPlaybackFlowTest extends VideoFlowSupport {
-
-    static final Pattern EMBED = Pattern.compile("^https://player\\.mediadelivery\\.net/embed/12345/([0-9a-f-]{36})\\?token=([0-9a-f]{64})&expires=(\\d+)$");
+class VideoPlaybackFlowTest extends VideoServiceFlowSupport {
 
     @Autowired Videos videos;
 
     String playback(String itemId) { return "/api/tenant/items/" + itemId + "/playback"; }
 
     String readyVideo(String sectionId) {
-        String item = videoItem(sectionId, "clase.mp4", 10);
-        bunny.setStatus(guidOf(item), 4, 60, 500);
-        UUID videoId = UUID.fromString(videoIdOf(item));
+        String item = serviceVideoItem(sectionId, "clase.mp4", 10);
+        service.setStatus(serviceIdOf(item), "ready", 60.0, 500L);
+        UUID videoId = UUID.fromString(ownVideoIdOf(item));
         TenantContext.runAs(t.tenantId(), () -> videos.refreshFromProvider(videoId));
         return item;
     }
 
     @Test
-    void studentsGetASignedFifteenMinuteUrlOnlyForPublishedItems() {
+    void studentsGetASignedUrlOnlyForPublishedItems() {
         String s = section("Vídeos");
         String item = readyVideo(s);
-        assertThat(api.get(student, playback(item))).hasStatus(404);       // borrador: ni siquiera existe para la alumna
+        assertThat(api.get(student, playback(item))).hasStatus(404);       // draft: it does not even exist for the student
         publishSection(s);
         publishItem(item);
 
@@ -46,18 +41,10 @@ class VideoPlaybackFlowTest extends VideoFlowSupport {
         assertThat(r).hasStatusOk();
         assertThat(r).bodyJson().extractingPath("$.type").isEqualTo("iframe");
         assertThat(r).bodyJson().extractingPath("$.url").isNull();
-        assertThat(r).bodyJson().extractingPath("$.protocol").isEqualTo("bunny");
-        assertThat(r).bodyJson().extractingPath("$.base").isNull();
+        assertThat(r).bodyJson().extractingPath("$.protocol").isEqualTo("video-service");
         assertThat(r.getResponse().getHeader("Cache-Control")).contains("no-store");
-        String url = TenantApi.json(r, "$.embedUrl");
-        Matcher m = EMBED.matcher(url);
-        assertThat(m.matches()).as(url).isTrue();
-        assertThat(m.group(1)).isEqualTo(guidOf(item));
-        long expires = Long.parseLong(m.group(3));
-        long now = Instant.now().getEpochSecond();
-        assertThat(expires).isBetween(now + 900 - 60, now + 900 + 60);
-        assertThat(m.group(2)).isEqualTo(sha256(FakeBunny.TOKEN_KEY + guidOf(item) + expires));
-        assertThat(Instant.parse(TenantApi.json(r, "$.expiresAt")).getEpochSecond()).isEqualTo(expires);
+        assertThat((String) TenantApi.json(r, "$.embedUrl")).contains("/delivery/embed/" + serviceIdOf(item) + "?t=");
+        assertThat(Instant.parse(TenantApi.json(r, "$.expiresAt"))).isAfter(Instant.now());
         assertThat(api.get(outsider, playback(item))).hasStatus(403);
     }
 
@@ -68,12 +55,12 @@ class VideoPlaybackFlowTest extends VideoFlowSupport {
     }
 
     @Test
-    void notReadyAndMissingTokenKeyAreConflicts() {
+    void notReadyAndMissingPlaybackSecretAreConflicts() {
         String s = section("Vídeos");
-        String pending = videoItem(s, "pendiente.mp4", 10);
+        String pending = serviceVideoItem(s, "pendiente.mp4", 10);
         assertThat(api.get(teacher, playback(pending))).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("VIDEO_NOT_READY");
         String ready = readyVideo(s);
-        settings.clear(rootId, SettingKeys.BUNNY_TOKEN_KEY);
+        settings.clear(rootId, SettingKeys.VIDEO_SERVICE_PLAYBACK_SECRET);
         assertThat(api.get(teacher, playback(ready))).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEDIA_NOT_CONFIGURED");
     }
 
@@ -120,13 +107,12 @@ class VideoPlaybackFlowTest extends VideoFlowSupport {
     }
 
     @Test
-    void turningThePermissionOffKeepsBunnyVideosPlayable() {
+    void switchingToS3KeepsTheServiceVideosPlayable() {
         String s = section("Vídeos");
         String item = readyVideo(s);
-        setVideoProvider(null);
+        setVideoProvider(MediaProvider.S3);
         var r = api.get(teacher, playback(item));
-        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.type").isEqualTo("iframe");
-        assertThat(EMBED.matcher(TenantApi.json(r, "$.embedUrl")).matches()).isTrue();
-        assertThat(requestVideoUpload(teacher, s, "nuevo.mp4", 10)).bodyJson().extractingPath("$.provider").isEqualTo("S3");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.protocol").isEqualTo("video-service");
+        assertThat(requestServiceVideo(teacher, s, "nuevo.mp4", 10)).bodyJson().extractingPath("$.provider").isEqualTo("S3");
     }
 }

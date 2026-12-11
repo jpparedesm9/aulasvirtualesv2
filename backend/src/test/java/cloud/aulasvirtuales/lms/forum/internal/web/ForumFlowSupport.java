@@ -99,7 +99,7 @@ abstract class ForumFlowSupport extends AbstractIntegrationTest {
 
     /**
      * Ítem de vídeo S3 en estado READY, publicado en una sección publicada (visible para las alumnas), creado por la docente: ticket
-     * de subida con Bunny desactivado, PUT en el almacenamiento en memoria y {@code complete}. Devuelve el id del ítem.
+     * de subida a S3, PUT en el almacenamiento en memoria y {@code complete}. Devuelve el id del ítem.
      */
     String visibleS3Video() {
         tenantSql(j -> j.update("""

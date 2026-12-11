@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +40,12 @@ class VideoS3SchemaTest extends AbstractIntegrationTest {
         return id;
     }
 
+    /** The video service console refuses to change project while any institution has its videos: leave none behind. */
+    @AfterEach
+    void deleteServiceVideos() {
+        owner.update("DELETE FROM media_video WHERE provider = 'VIDEO_SERVICE'");
+    }
+
     private void video(String provider, String externalId, UUID assetId) {
         owner.update("INSERT INTO media_video(id, tenant_id, provider, external_id, title, status, asset_id) VALUES (?, ?, ?, ?, 'Vídeo', 'CREATED', ?)",
                 UUID.randomUUID(), tenant, provider, externalId, assetId);
@@ -57,9 +64,9 @@ class VideoS3SchemaTest extends AbstractIntegrationTest {
         assertThatThrownBy(() -> video("S3", UUID.randomUUID().toString(), null)).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> video("S3", UUID.randomUUID().toString(), a)).isInstanceOf(DataIntegrityViolationException.class);
         UUID b = asset("COURSE_VIDEO");
-        assertThatThrownBy(() -> video("BUNNY", UUID.randomUUID().toString(), b)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> video("VIDEO_SERVICE", UUID.randomUUID().toString(), b)).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> video("VIMEO", "x", null)).isInstanceOf(DataIntegrityViolationException.class);
-        video("BUNNY", UUID.randomUUID().toString(), null);                     // Bunny y YouTube siguen sin asset
+        video("VIDEO_SERVICE", UUID.randomUUID().toString(), null);             // the video service and YouTube have no asset
         video("YOUTUBE", "dQw4w9WgXcQ", null);
     }
 
@@ -71,7 +78,7 @@ class VideoS3SchemaTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void bunnyPermissionIsOffByDefault() {
+    void noVideoProviderIsAssignedByDefault() {
         owner.update("INSERT INTO tenant_quota(tenant_id) VALUES (?) ON CONFLICT (tenant_id) DO NOTHING", tenant);
         assertThat(owner.queryForObject("SELECT video_provider FROM tenant_quota WHERE tenant_id = ?", String.class, tenant)).isNull();
     }

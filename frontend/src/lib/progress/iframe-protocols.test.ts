@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bunnyListenMessages, parseBunnyMessage, parseVideoServiceMessage, parseYouTubeMessage, youtubeEmbedUrl, youtubeListenMessage } from './iframe-protocols';
+import { parseVideoServiceMessage, parseYouTubeMessage, youtubeEmbedUrl, youtubeListenMessage } from './iframe-protocols';
 
 describe('YouTube', () => {
   it('añade enablejsapi sin romper la URL', () => {
@@ -26,19 +26,6 @@ describe('YouTube', () => {
   it('descarta mensajes de otro origen o malformados', () => {
     expect(parseYouTubeMessage('{"event":"infoDelivery","info":{"currentTime":1}}', 'https://evil.example')).toBeNull();
     expect(parseYouTubeMessage('no es json', 'https://www.youtube-nocookie.com')).toBeNull();
-  });
-});
-
-describe('Bunny (player.js)', () => {
-  it('se suscribe a timeupdate, pause y ended', () => {
-    const msgs = bunnyListenMessages().map((m) => JSON.parse(m));
-    expect(msgs.map((m) => m.value)).toEqual(['timeupdate', 'pause', 'ended']);
-    expect(msgs.every((m) => m.context === 'player.js' && m.method === 'addEventListener')).toBe(true);
-  });
-  it('convierte los eventos', () => {
-    expect(parseBunnyMessage(JSON.stringify({ context: 'player.js', event: 'timeupdate', value: { seconds: 5, duration: 60 } }))).toEqual({ type: 'tick', time: 5, duration: 60 });
-    expect(parseBunnyMessage(JSON.stringify({ context: 'player.js', event: 'pause' }))).toEqual({ type: 'stop' });
-    expect(parseBunnyMessage(JSON.stringify({ context: 'otro', event: 'pause' }))).toBeNull();
   });
 });
 

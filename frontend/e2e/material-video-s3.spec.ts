@@ -15,7 +15,7 @@ async function call<T = unknown>(page: Page, method: string, path: string, body?
   }, { method, path, body });
 }
 
-/** axe mide el contraste con el color ya compuesto: espera a que terminen los fundidos de entrada. */
+/** axe measures contrast with the composed colour: waits for the entry fades to finish. */
 async function settled(page: Page) {
   await page.evaluate(() => Promise.race([
     Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
@@ -39,13 +39,13 @@ async function loginAs(page: Page, t: Tenant, username: string) {
 }
 
 
-/** «Editar contenido» abre el editor por apartados; el archivo entra por el «Agregar» de «Recursos de aprendizaje» de «Unidad 1». */
+/** «Editar contenido» opens the editor by blocks; the file goes in through the «Agregar» of «Recursos de aprendizaje» in «Unidad 1». */
 async function addToUnit1Resources(page: Page) {
   await page.getByRole('button', { name: 'Editar contenido' }).click();
   await page.getByRole('button', { name: 'Agregar a «Recursos de aprendizaje» de «Unidad 1»' }).click();
 }
 
-/** La portada de la ficha es la rejilla de Unidades: el estudiante entra en «Unidad 1» y abre el recurso `title`. */
+/** The course home is the grid of units: the student enters «Unidad 1» and opens the resource `title`. */
 async function openResource(page: Page, courseId: string, title: RegExp) {
   await page.getByRole('link', { name: /Unidad 1/ }).click();
   await page.waitForURL(new RegExp(`/courses/${courseId}/units/[^/?]+`));
@@ -69,7 +69,7 @@ test('a teacher uploads a video straight to storage and a student plays it nativ
   await page.getByRole('menuitem', { name: 'Archivo' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  // Un .mov se rechaza antes de pedir nada (sin permiso de Bunny solo MP4/WebM).
+  // A .mov is rejected before asking for anything (the S3 path takes MP4/WebM only).
   await dialog.getByLabel(/^Archivo/).setInputFiles({ name: 'clase.mov', mimeType: 'video/quicktime', buffer: Buffer.alloc(16, 1) });
   await expect(dialog.getByText(/Este formato de vídeo no se puede subir/)).toBeVisible();
 
@@ -77,7 +77,7 @@ test('a teacher uploads a video straight to storage and a student plays it nativ
   await dialog.getByLabel(/^Archivo/).setInputFiles({ name: 'clase.webm', mimeType: 'video/webm', buffer: webm! });
   await dialog.getByRole('button', { name: 'Subir' }).click();
   await expect(dialog).toHaveCount(0);
-  expect((await putToStorage).url()).toContain('X-Amz-Signature');          // los bytes van directos al almacenamiento
+  expect((await putToStorage).url()).toContain('X-Amz-Signature');          // the bytes go straight to storage
   await expect(page.getByRole('progressbar')).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText('Esperando la subida')).toHaveCount(0);
   await settled(page);
@@ -97,7 +97,7 @@ test('a teacher uploads a video straight to storage and a student plays it nativ
   expect(src).toMatch(new RegExp(`^${STORAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`));
   await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 15_000 }).toBeGreaterThan(0);
   const range = await phone.request.get(src!, { headers: { Range: 'bytes=0-15' } });
-  expect(range.status()).toBe(206);                                          // streaming progresivo
+  expect(range.status()).toBe(206);                                          // progressive streaming
   expect(range.headers()['content-type']).toBe('video/webm');
   await settled(phone);
   await expectAccessible(phone);

@@ -27,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Simulated own video service (VIDEO_SERVICE) on a local HttpServer (one per JVM), modeled on {@link FakeBunny}.
+ * Simulated own video service (VIDEO_SERVICE) on a local HttpServer (one per JVM).
  * AbstractIntegrationTest does not wire it: the tests point it with {@link VideoServiceTestSettings#configure}. It validates
  * {@code Authorization: Bearer API_KEY}, the strict body of {@code POST /v1/videos} (unknown field → 400) and the
  * {@code contentType} in lowercase. The state is global to the JVM: consumers call {@link #reset()} in their {@code @BeforeEach}.

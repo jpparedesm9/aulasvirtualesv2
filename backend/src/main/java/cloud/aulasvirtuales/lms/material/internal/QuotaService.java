@@ -7,7 +7,6 @@ import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.domain.TenantQuota;
 import cloud.aulasvirtuales.lms.material.internal.repo.TenantQuotaRepository;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
-import cloud.aulasvirtuales.lms.media.VideoLimits;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
@@ -42,8 +41,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  *    - File usage: READY bytes of COURSE_MATERIAL, EVENT_COVER (event covers), QUIZ_IMAGE (question images) and
  *      SCORM_PACKAGE (the {@code .zip} of a SCORM package), plus the {@link ExtraFileUsage} (the unpacked contents of SCORM packages).
- *    - Video usage: S3 + Bunny ({@link Videos#videoBytesInUse()}): actual size of the READY ones plus the declared size of the pending
- *      ones, checked before calling Bunny and again under {@link #lockInstitution()} before registering.
+ *    - Video usage: S3 + video service ({@link Videos#videoBytesInUse()}): actual size of the READY ones plus the declared size of the
+ *      pending ones, checked before creating the video and again under {@link #lockInstitution()} before registering.
  *    - Files: checked when the ticket is requested (usage + declared size of the PENDING ones from the last 24 h + requested size; it is
  *      an early check, not an atomic reservation) and again on completion (actual usage, with the file already READY). The hard
  *      guarantee is in that second check, which whoever completes must do after {@link #lockInstitution()}: this way two accepted uploads
@@ -53,15 +52,14 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
-public class QuotaService implements VideoLimits {
+public class QuotaService {
 
     public static final long BUILTIN_FILE_BYTES_LIMIT = 5_368_709_120L;   // 5 GiB per institution
     public static final long BUILTIN_MAX_FILE_BYTES = 209_715_200L;       // 200 MiB per file
-    public static final long BUILTIN_VIDEO_BYTES_LIMIT = 21_474_836_480L; // 20 GiB of video per institution (S3 + Bunny, ADR-0028)
+    public static final long BUILTIN_VIDEO_BYTES_LIMIT = 21_474_836_480L; // 20 GiB of video per institution (S3 + video service, ADR-0028)
     public static final long BUILTIN_MAX_VIDEO_BYTES = 1_073_741_824L;    // 1 GiB per video
     static final long VIDEO_SERVICE_MAX_VIDEO_BYTES = 5_000_000_000L;      // video service cutoff (5 decimal GB, spec §3.2)
     static final String DEFAULT_MEETINGS_PROVIDER = "REALTIMEKIT";        // meeting provider when neither the institution nor the platform chose one
-    static final long BUILTIN_BUNNY_CUT_MAX_BYTES = 5_368_709_120L;       // base of Bunny's anti-cost cutoff with no value of its own (the one from before V13)
 
     /**
      * A PENDING ticket counts in the early check for this long. After that it is considered abandoned and stops counting
@@ -111,8 +109,8 @@ public class QuotaService implements VideoLimits {
      * platform's) capped by the technical limit of the PUT.
      *
      * Without a superadmin override, the video limit is the plan's when quotas are enforced (ADR-0101); otherwise, the platform's. The
-     * per-video maximum is further capped according to the destination: on S3 a video is a single PUT (technical limit), Bunny (TUS)
-     * accepts what is configured and the video service cuts off at 5 GB.
+     * per-video maximum is further capped according to the destination: on S3 a video is a single PUT (technical limit) and the video
+     * service cuts off at 5 GB.
      */
     public QuotaView current() {
         Defaults d = defaults();
@@ -125,7 +123,7 @@ public class QuotaService implements VideoLimits {
                 .orElseGet(() -> ent.quotasEnforced() && !ent.exempt() && ent.videoBytesLimit() != null ? ent.videoBytesLimit() : d.videoBytesLimit());
         long videoMax = o.map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes());
         MediaProvider destination = destinationOf(o);
-        // On S3 a video is a single PUT: never more than its technical limit. Bunny (TUS) accepts what is configured; the video service cuts off at 5 GB.
+        // On S3 a video is a single PUT: never more than its technical limit. The video service cuts off at 5 GB.
         if (destination == MediaProvider.S3) videoMax = Math.min(videoMax, assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO));
         else if (destination == MediaProvider.VIDEO_SERVICE) videoMax = Math.min(videoMax, VIDEO_SERVICE_MAX_VIDEO_BYTES);
         long fileUsed = fileBytes(assets::readyBytes);
@@ -134,26 +132,10 @@ public class QuotaService implements VideoLimits {
                 videos.videoBytesInUse(), videoLimit, videoMax, destination);
     }
 
-    /**
-     * Function: maxVideoBytes
-     *
-     * Base of Bunny's anti-cost cutoff (media uses it to detect uploads far larger than declared): the institution's maximum, or the
-     * platform's if one was saved. With neither it does NOT drop to the new S3 built-in value (1 GiB) but keeps the previous one (5 GiB):
-     * Bunny still accepts large videos and a video created under the old maximum that is still being encoded at deploy time must not be
-     * deleted (ADR-0028).
-     */
-    @Override
-    public long maxVideoBytes() {
-        return override().map(TenantQuota::getMaxVideoBytes)
-                .orElseGet(() -> positive(settings.snapshot().values().get(SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES), BUILTIN_BUNNY_CUT_MAX_BYTES));
-    }
-
     /** Provider assigned to the current institution by the superadmin; empty = the platform default (spec §3.2). */
     public Optional<MediaProvider> videoProviderOverride() {
         return override().map(TenantQuota::getVideoProvider);
     }
-
-    public boolean bunnyConfigured() { return videos.bunnyConfigured(); }
 
     public boolean videoServiceConfigured() { return videos.videoServiceConfigured(); }
 
@@ -173,7 +155,6 @@ public class QuotaService implements VideoLimits {
         if (assigned == null) return videos.videoServiceConfigured() ? MediaProvider.VIDEO_SERVICE : MediaProvider.S3;
         return switch (assigned) {
             case VIDEO_SERVICE -> videos.videoServiceConfigured() ? MediaProvider.VIDEO_SERVICE : MediaProvider.S3;
-            case BUNNY -> videos.bunnyConfigured() ? MediaProvider.BUNNY : MediaProvider.S3;
             default -> MediaProvider.S3;
         };
     }
@@ -320,7 +301,7 @@ public class QuotaService implements VideoLimits {
     }
 
     /**
-     * Before creating the video in Bunny, and again after {@link #lockInstitution()} (with the course already locked) before registering it.
+     * Before creating the video, and again after {@link #lockInstitution()} (with the course already locked) before registering it.
      * Usage already includes what the pending videos declared, so the reservation is the registration itself.
      */
     public void checkVideoUpload(long sizeBytes) {

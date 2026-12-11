@@ -24,7 +24,7 @@ vi.mock('./upload-task', () => ({ createVideoUploadTask: vi.fn(() => fakeTask())
 
 const pendingMaterial = (status: string): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES',
   title: 'V', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: null,
-  video: { videoId: 'm', provider: 'BUNNY', externalId: 'g', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null } }] }] });
+  video: { videoId: 'm', provider: 'VIDEO_SERVICE', externalId: 'g', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null } }] }] });
 
 describe('useCourseMaterial polling', () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -43,7 +43,7 @@ describe('useCourseMaterial polling', () => {
     return { before, after, later: fetch.mock.calls.length };
   };
 
-  it('refreshes every 10 s while BUNNY videos are pending', async () => {
+  it('refreshes every 10 s while video-service videos are pending', async () => {
     const r = await run(pendingMaterial('PROCESSING'));
     expect(r.after).toBe(r.before + 1);
     expect(r.later).toBeGreaterThan(r.after);
@@ -122,28 +122,28 @@ describe('useCourseMaterial ingest wait', () => {
     await waitFor(() => expect(result.current.data).toBeDefined());
     await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
     const mid = fetch.mock.calls.length;
-    expect(mid).toBeGreaterThan(5);   // sigue sondeando dentro de la espera
+    expect(mid).toBeGreaterThan(5);   // keeps polling within the wait
     await act(async () => { await vi.advanceTimersByTimeAsync(6 * 60_000); });
     const done = fetch.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    expect(fetch.mock.calls.length).toBe(done);   // se rindió
+    expect(fetch.mock.calls.length).toBe(done);   // it gave up
   });
 });
 
 describe('uploadVideo', () => {
   beforeEach(() => vi.restoreAllMocks());
 
-  it('refreshes the material and quota on every real state change, not on paused/queued', () => {
+  it('refreshes the material and quota on every real state change, not on queued', () => {
     const qc = new QueryClient();
     const invalidate = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue();
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
     const { result } = renderHook(() => useMaterialActions('c1'), { wrapper });
     const task = result.current.uploadVideo('s1', new File(['x'], 'a.mp4')) as unknown as Record<string, any>;
     task.emit({ state: 'uploading' });
-    expect(invalidate).toHaveBeenCalledTimes(2);          // material + cuota
-    task.emit({ progress: 0.5 });                          // mismo estado: nada
+    expect(invalidate).toHaveBeenCalledTimes(2);          // material + quota
+    task.emit({ progress: 0.5 });                          // same state: nothing
     expect(invalidate).toHaveBeenCalledTimes(2);
-    task.emit({ state: 'paused' });
+    task.emit({ state: 'queued' });
     task.emit({ state: 'uploading' });
     expect(invalidate).toHaveBeenCalledTimes(4);
     for (const s of ['processing', 'done'] as const) task.emit({ state: s });
@@ -247,7 +247,7 @@ describe('useMaterialActions', () => {
         return Response.json({});
       }
       gets += 1;
-      // el servidor ya aplicó ambos movimientos cuando llega el refetch final
+      // the server has applied both moves by the time the final refetch arrives
       const [a, b, c] = three.sections;
       return Response.json({ ...three, sections: [a, c, b] });
     });
@@ -267,7 +267,7 @@ describe('useMaterialActions', () => {
 
     posts[0]!.release();
     await first;
-    // el segundo POST sale solo cuando termina el primero; sin refetch ni vuelta al orden viejo mientras haya uno en vuelo
+    // the second POST is only sent when the first ends; no refetch nor return to the old order while one is in flight
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(gets).toBe(1);
     expect(order()).toEqual(['s1', 's3', 's2']);
@@ -290,13 +290,13 @@ describe('useMaterialActions', () => {
     await result.current.setPublishWhenReady('i1', true);
     expect(calls[0]).toEqual({ url: '/bff/tenant/items/i1/publish-when-ready', method: 'PUT', body: '{"enabled":true}' });
 
-    const withVideo = (status: string, provider = 'BUNNY'): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES',
+    const withVideo = (status: string, provider = 'VIDEO_SERVICE'): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES',
       title: 'V', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: null,
       video: { videoId: 'm', provider: provider as never, externalId: 'g', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null } }] }] });
     expect(hasPendingVideos(withVideo('PROCESSING'))).toBe(true);
     expect(hasPendingVideos(withVideo('READY'))).toBe(false);
     expect(hasPendingVideos(material)).toBe(false);
-    // Servicio de vídeo: también se refresca solo mientras se crea o procesa (el webhook/sondeo del backend lo deja READY).
+    // Video service: it also refreshes by itself while being created or processed (the backend webhook/poll leaves it READY).
     expect(hasPendingVideos(withVideo('CREATED', 'VIDEO_SERVICE'))).toBe(true);
     expect(hasPendingVideos(withVideo('PROCESSING', 'VIDEO_SERVICE'))).toBe(true);
     expect(hasPendingVideos(withVideo('READY', 'VIDEO_SERVICE'))).toBe(false);

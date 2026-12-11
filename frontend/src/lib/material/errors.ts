@@ -6,14 +6,14 @@ export { UnsupportedFileTypeError };
 
 type T = (key: string, values?: Record<string, string | number>) => string;
 
-/** Traduce los errores del material (claves de `material.*`); el resto cae en el mensaje del backend o en `fallback`. */
+/** Translates material errors (`material.*` keys); the rest falls back to the backend message or to `fallback`. */
 export function materialErrorMessage(e: unknown, t: T, fallback: string): string {
   if (e instanceof UnsupportedFileTypeError) return t('fileTypeInvalid');
   if (!isApiError(e)) return fallback;
-  // `quota: 'video'` en el problema distingue la cuota/tamaño de vídeo (Bunny) de la de archivos.
+  // `quota: 'video'` in the problem tells the video quota/size apart from the file one.
   const video = (e.problem as { quota?: string } | undefined)?.quota === 'video';
   switch (e.code) {
-    // Sin cifra no se inventa «0 B»: mensaje sin número.
+    // Without a figure, «0 B» is not made up: message without a number.
     case 'QUOTA_EXCEEDED':
       return typeof e.problem?.availableBytes === 'number'
         ? t(video ? 'videoQuotaExceeded' : 'quotaExceeded', { available: formatBytes(e.problem.availableBytes) })
@@ -23,7 +23,7 @@ export function materialErrorMessage(e: unknown, t: T, fallback: string): string
         ? t(video ? 'videoTooLarge' : 'fileTooLarge', { max: formatBytes(e.problem.maxBytes) })
         : t(video ? 'videoTooLargeShort' : 'fileTooLargeGeneric');
     case 'LINK_INVALID': return t('linkInvalid');
-    // El backend también usa ASSET_INVALID para tamaño, objeto no subido o desajuste: no se afirma que sea el tipo.
+    // The backend also uses ASSET_INVALID for size, object not uploaded or mismatch: we do not claim it is the type.
     case 'ASSET_INVALID': return t('assetInvalid');
     case 'FORBIDDEN': return t('forbidden');
     case 'CONFLICT': return t('conflict');
@@ -36,7 +36,7 @@ export function materialErrorMessage(e: unknown, t: T, fallback: string): string
   }
 }
 
-/** Texto para `UploadTask.error` (código de la API o de la propia subida: UPLOAD_FAILED, PROCESSING_FAILED, PROCESSING_TIMEOUT, WAITING_CONNECTION). */
+/** Text for `UploadTask.error` (API code or one of the upload itself: UPLOAD_FAILED, PROCESSING_FAILED, PROCESSING_TIMEOUT, WAITING_CONNECTION). */
 export function uploadErrorText(code: string | undefined, t: T): string {
   switch (code) {
     case 'MEDIA_NOT_CONFIGURED': return t('videoUnavailable');
@@ -56,7 +56,7 @@ export function uploadErrorText(code: string | undefined, t: T): string {
   }
 }
 
-/** Como {@link materialErrorMessage}, pero en la ruta de programar un VALIDATION significa «la fecha no es futura». */
+/** Like {@link materialErrorMessage}, but on the scheduling path a VALIDATION means «the date is not in the future». */
 export function scheduleErrorMessage(e: unknown, t: T, fallback: string): string {
   if (isApiError(e) && e.code === 'VALIDATION') return t('scheduleInvalid');
   return materialErrorMessage(e, t, fallback);

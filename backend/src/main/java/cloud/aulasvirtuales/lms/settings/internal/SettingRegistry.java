@@ -24,10 +24,6 @@ final class SettingRegistry {
     private static final Pattern BUCKET = Pattern.compile("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$");
     private static final Pattern REGION = Pattern.compile("^[a-z0-9-]{1,32}$");
     private static final Pattern CREDENTIAL = Pattern.compile("^\\S{8,256}$");
-    private static final Pattern LIBRARY_ID = Pattern.compile("^[0-9]{1,12}$");
-    /** DNS host without scheme, port or path, with at least one dot and not a literal IPv4 (e.g. vz-1234abcd-567.b-cdn.net). */
-    private static final Pattern HOSTNAME = Pattern.compile("^(?=.{1,253}$)(?!\\d{1,3}(?:\\.\\d{1,3}){3}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$");
-
     private static final Pattern VS_PROJECT_ID = Pattern.compile("^prj_[0-9A-HJKMNP-TV-Z]{26}$");
     private static final Pattern VS_API_KEY = Pattern.compile("^vp_[A-Za-z0-9_-]{20,256}$");
     private static final Pattern VS_PLAYBACK_SECRET = Pattern.compile("^[0-9a-f]{64}$");
@@ -87,11 +83,6 @@ final class SettingRegistry {
             def(SettingKeys.MATERIAL_DEFAULT_MAX_FILE_BYTES, false, SettingRegistry::bytes),
             def(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, false, SettingRegistry::bytes),
             def(SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES, false, SettingRegistry::bytes),
-            def(SettingKeys.BUNNY_LIBRARY_ID, false, v -> LIBRARY_ID.matcher(v).matches() ? null : "id de biblioteca no válido"),
-            def(SettingKeys.BUNNY_API_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave API no válida"),
-            def(SettingKeys.BUNNY_TOKEN_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave de token no válida"),
-            def(SettingKeys.BUNNY_READONLY_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave de solo lectura no válida"),
-            def(SettingKeys.BUNNY_CDN_HOST, false, v -> HOSTNAME.matcher(v).matches() ? null : "host del CDN no válido (sin https:// ni ruta)"),
             def(SettingKeys.VIDEO_SERVICE_API_BASE_URL, false, SettingRegistry::apiBaseUrl),
             def(SettingKeys.VIDEO_SERVICE_DELIVERY_BASE_URL, false, SettingRegistry::apiBaseUrl),
             def(SettingKeys.VIDEO_SERVICE_PROJECT_ID, false, v -> VS_PROJECT_ID.matcher(v).matches() ? null : "id de proyecto no válido (prj_ y 26 caracteres)"),

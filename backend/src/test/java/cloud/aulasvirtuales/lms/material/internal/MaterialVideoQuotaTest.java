@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -22,14 +22,20 @@ class MaterialVideoQuotaTest extends MaterialFlowSupport {
 
     @AfterEach
     void clearDefaults() {
-        UUID root = BunnyTestSettings.rootId(dataSource);
+        UUID root = PlatformRoot.rootId(dataSource);
         for (String k : SettingKeys.MATERIAL_DEFAULTS) settings.clear(root, k);
+    }
+
+    /** The video service console refuses to change project while any institution has its videos: leave none behind. */
+    @AfterEach
+    void deleteServiceVideos() {
+        tenantSql(jdbc -> jdbc.update("DELETE FROM media_video WHERE provider = 'VIDEO_SERVICE'"));
     }
 
     void video(String status, Long sizeBytes, Long declared) {
         tenantSql(jdbc -> jdbc.update("""
                 INSERT INTO media_video(id, tenant_id, provider, external_id, title, status, size_bytes, declared_size_bytes)
-                VALUES (?, ?, 'BUNNY', ?, 'V', ?, ?, ?)""", UUID.randomUUID(), t.tenantId(), UUID.randomUUID().toString(), status, sizeBytes, declared));
+                VALUES (?, ?, 'VIDEO_SERVICE', ?, 'V', ?, ?, ?)""", UUID.randomUUID(), t.tenantId(), UUID.randomUUID().toString(), status, sizeBytes, declared));
     }
 
     @Test
@@ -42,16 +48,16 @@ class MaterialVideoQuotaTest extends MaterialFlowSupport {
 
         video("CREATED", null, 100L);
         video("PROCESSING", null, 200L);
-        video("READY", 300L, 999L);       // real, no declarado
-        video("READY", 0L, 50L);          // Bunny aún sin tamaño: cuenta lo declarado
+        video("READY", 300L, 999L);       // service: the declared source plus the renditions
+        video("READY", 0L, 50L);          // no size reported yet: only the declared
         video("FAILED", null, 7_000L);    // no cuenta
-        assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.videoBytesUsed").isEqualTo(650);
+        assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.videoBytesUsed").isEqualTo(1_649);
         assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.fileBytesUsed").isEqualTo(0);
     }
 
     @Test
     void institutionVideoQuotaWinsOverPlatformDefaults() {
-        settings.update(BunnyTestSettings.rootId(dataSource), Map.of(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, "1000",
+        settings.update(PlatformRoot.rootId(dataSource), Map.of(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, "1000",
                 SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES, "400"));
         assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.videoBytesLimit").isEqualTo(1000);
         tenantSql(jdbc -> jdbc.update("""
@@ -63,12 +69,12 @@ class MaterialVideoQuotaTest extends MaterialFlowSupport {
     }
 
     @Test
-    void oneVideoQuotaForS3AndBunnyWhileVideoAssetsNeverCountAsFiles() {
-        video("READY", 300L, 999L);               // Bunny listo: real
+    void oneVideoQuotaForS3AndTheVideoServiceWhileVideoAssetsNeverCountAsFiles() {
+        video("READY", 300L, 999L);               // service, ready: 999 + 300
         s3Video("READY", 400, 400L, 0);           // S3 listo: real
         s3Video("CREATED", 100, null, 1);         // S3 subiendo: declarado
         s3Video("CREATED", 5_000, null, 25);      // S3 abandonado (> 24 h): no cuenta
-        assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.videoBytesUsed").isEqualTo(800);
+        assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.videoBytesUsed").isEqualTo(1_799);
         assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.fileBytesUsed").isEqualTo(0);
     }
 
@@ -85,7 +91,7 @@ class MaterialVideoQuotaTest extends MaterialFlowSupport {
         var r = api.get(teacher, quota());
         assertThat(r).bodyJson().extractingPath("$.maxVideoBytes").isEqualTo(1_073_741_824);
         assertThat(r).bodyJson().extractingPath("$.videoProvider").isEqualTo("S3");
-        setVideoProvider(MediaProvider.BUNNY);                    // con permiso pero sin Bunny configurado sigue siendo S3
+        setVideoProvider(MediaProvider.VIDEO_SERVICE);            // assigned but not configured: still S3
         assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.videoProvider").isEqualTo("S3");
     }
 }

@@ -4,14 +4,14 @@ import { renderWithProviders as render, screen, userEvent, waitFor } from '@/tes
 import { TenantVideoCard } from './tenant-video-card';
 
 const base: VideoProviderDto = {
-  tenantId: 't1', videoProvider: null, effectiveProvider: 'S3', bunnyConfigured: true, videoServiceConfigured: true,
+  tenantId: 't1', videoProvider: null, effectiveProvider: 'S3', videoServiceConfigured: true,
   s3MaxVideoBytes: 1_073_741_824, videoServiceMaxVideoBytes: 5_368_709_120,
 };
 
 describe('TenantVideoCard', () => {
   beforeEach(() => vi.restoreAllMocks());
 
-  it('offers the four options, shows the effective provider and the technical limit from the backend', async () => {
+  it('offers the three options, shows the effective provider and the technical limit from the backend', async () => {
     const { container } = render(<TenantVideoCard tenantId="t1" initial={base} />);
     expect(screen.getByRole('heading', { name: 'Proveedor de vídeo' })).toBeInTheDocument();
     expect(screen.getByText('Almacenamiento (S3)', { selector: '[data-tone]' })).toBeInTheDocument();
@@ -21,7 +21,7 @@ describe('TenantVideoCard', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Proveedor de los vídeos nuevos' }));
     expect(screen.getByRole('option', { name: 'Por defecto de la plataforma (Almacenamiento (S3))' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Almacenamiento (S3)' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Bunny Stream' })).toBeInTheDocument();
+    expect(screen.getAllByRole('option')).toHaveLength(3);
     expect(screen.getByRole('option', { name: 'Servicio de vídeo' })).toBeInTheDocument();
   });
 
@@ -41,25 +41,21 @@ describe('TenantVideoCard', () => {
   it('sends videoProvider null when going back to the platform default', async () => {
     const calls: unknown[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => { calls.push(JSON.parse(String(init?.body))); return Response.json(base); });
-    render(<TenantVideoCard tenantId="t1" initial={{ ...base, videoProvider: 'BUNNY', effectiveProvider: 'BUNNY' }} />);
+    render(<TenantVideoCard tenantId="t1" initial={{ ...base, videoProvider: 'VIDEO_SERVICE', effectiveProvider: 'VIDEO_SERVICE' }} />);
     await userEvent.click(screen.getByRole('combobox', { name: 'Proveedor de los vídeos nuevos' }));
     await userEvent.click(screen.getByRole('option', { name: /^Por defecto de la plataforma/ }));
     await waitFor(() => expect(calls).toEqual([{ videoProvider: null }]));
   });
 
-  // Por texto y no por rol: el proveedor de toasts de renderWithProviders puede tener sus propias regiones status/alert.
+  // By text and not by role: the toast provider of renderWithProviders may have its own status/alert regions.
   it('warns when the chosen provider is not configured', () => {
     render(<TenantVideoCard tenantId="t1" initial={{ ...base, videoProvider: 'VIDEO_SERVICE', videoServiceConfigured: false }} />);
     expect(screen.getByText(/El servicio de vídeo no está configurado en la plataforma/).closest('[data-tone]')).toHaveAttribute('data-tone', 'warning');
     expect(screen.getByText(/Ajustes → Servicio de vídeo/)).toBeInTheDocument();
   });
 
-  it('warns about Bunny not configured and stays quiet when the default is used', () => {
-    const { unmount } = render(<TenantVideoCard tenantId="t1" initial={{ ...base, videoProvider: 'BUNNY', bunnyConfigured: false }} />);
-    expect(screen.getByText(/Bunny Stream no está configurado en la plataforma/).closest('[data-tone]')).toHaveAttribute('data-tone', 'warning');
-    expect(screen.getByText(/Ajustes → Vídeo \(Bunny\)/)).toBeInTheDocument();
-    unmount();
-    render(<TenantVideoCard tenantId="t1" initial={{ ...base, bunnyConfigured: false, videoServiceConfigured: false }} />);
+  it('stays quiet when the default is used, even if the video service is not configured', () => {
+    render(<TenantVideoCard tenantId="t1" initial={{ ...base, videoServiceConfigured: false }} />);
     expect(screen.queryByText(/no está configurado/)).toBeNull();
   });
 
@@ -67,7 +63,7 @@ describe('TenantVideoCard', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 500, code: 'INTERNAL_ERROR' }, { status: 500 }));
     render(<TenantVideoCard tenantId="t1" initial={base} />);
     await userEvent.click(screen.getByRole('combobox', { name: 'Proveedor de los vídeos nuevos' }));
-    await userEvent.click(screen.getByRole('option', { name: 'Bunny Stream' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Servicio de vídeo' }));
     expect(await screen.findByText(/No se pudo guardar el cambio/)).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Proveedor de los vídeos nuevos' })).toHaveTextContent('Por defecto de la plataforma');
   });

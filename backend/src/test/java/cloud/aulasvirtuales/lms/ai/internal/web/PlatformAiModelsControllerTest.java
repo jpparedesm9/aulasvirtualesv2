@@ -11,7 +11,7 @@ import cloud.aulasvirtuales.lms.ai.internal.catalog.AiCatalog;
 import cloud.aulasvirtuales.lms.ai.internal.resilience.AiCircuitBreaker;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.AiTestSettings;
-import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.PlatformRoot;
 import cloud.aulasvirtuales.lms.support.FakeAnthropic;
 import cloud.aulasvirtuales.lms.support.FakeDeepInfra;
 import com.jayway.jsonpath.JsonPath;
@@ -51,7 +51,7 @@ class PlatformAiModelsControllerTest extends AbstractIntegrationTest {
         jdbc.update("DELETE FROM platform_audit WHERE action LIKE 'ai.model.%'");
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(), "$.accessToken");
-        rootId = BunnyTestSettings.rootId(dataSource);
+        rootId = PlatformRoot.rootId(dataSource);
         AiTestSettings.configure(settings, rootId);
     }
 
