@@ -44,7 +44,7 @@ class ApiResponse {
 /// Class: ApiClient
 ///
 /// HTTP client bound to one institution, so a token given to it can only travel
-/// to that host: redirects are not followed.
+/// to that host: absolute paths are refused and redirects are not followed.
 class ApiClient {
   /// Function: ApiClient
   ///
@@ -118,6 +118,11 @@ class ApiClient {
     String? bearer,
     String? ifNoneMatch,
   }) async {
+    // `dio` ignores the base URL for an absolute path, which would take the
+    // token to whatever host it names.
+    if (Uri.tryParse(path)?.hasScheme ?? true) {
+      throw const Failure(FailureKind.unknown);
+    }
     final Response<String> response;
     try {
       response = await _dio.request<String>(
@@ -145,7 +150,8 @@ class ApiClient {
 /// Turns an answer into an `ApiResponse`, or throws the `Failure` it means.
 ApiResponse _read(Response<String> response) {
   final status = response.statusCode ?? 0;
-  final etag = response.headers.value('etag');
+  // Not `Headers.value`: it throws when a server or proxy repeats the header.
+  final etag = response.headers['etag']?.firstOrNull;
   if (status == 304) return ApiResponse(status: status, etag: etag);
 
   // AulasVirtuales never redirects these routes: whoever does is something
@@ -186,11 +192,13 @@ Failure _failureOf(int status, Object? body, Headers headers) {
   if (code == 'TENANT_NOT_FOUND') return of(FailureKind.institutionNotFound);
   if (code == 'MAINTENANCE') return of(FailureKind.maintenance);
   if (status == 429) {
-    final seconds = int.tryParse(headers.value('retry-after') ?? '');
+    final seconds = int.tryParse(headers['retry-after']?.firstOrNull ?? '');
     return Failure(
       FailureKind.rateLimited,
       code: code,
-      retryAfter: Duration(seconds: seconds ?? 60),
+      retryAfter: Duration(
+        seconds: seconds != null && seconds > 0 ? seconds : 60,
+      ),
     );
   }
   if (code == 'UPSTREAM_UNAVAILABLE' || status >= 500) {

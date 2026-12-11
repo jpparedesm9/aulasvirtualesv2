@@ -4,10 +4,13 @@
 /// answer becomes a result or a `Failure`.
 library;
 
+import 'dart:typed_data';
+
 import 'package:app/core/errors/failure.dart';
 import 'package:app/core/errors/failure_messages.dart';
 import 'package:app/core/l10n/gen/app_localizations_es.dart';
 import 'package:app/core/network/api_client.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -73,6 +76,72 @@ void main() {
     final f = await failureOf(FakeReply.html('slow down', status: 429));
     expect(f.kind, FailureKind.rateLimited);
     expect(f.retryAfter, const Duration(seconds: 60));
+    for (final value in ['0', '-5', 'soon']) {
+      final reply = FakeReply.problem(
+        429,
+        'RATE_LIMITED',
+        headers: {'retry-after': value},
+      );
+      expect(
+        (await failureOf(reply)).retryAfter,
+        const Duration(seconds: 60),
+        reason: value,
+      );
+    }
+  });
+
+  test('an absolute path is refused and nothing is sent', () async {
+    for (final path in [
+      'https://other.test/x',
+      'http://other.test/x',
+      'http://inst.test/bff/app/auth/me',
+      'https:x',
+    ]) {
+      await expectLater(
+        client.get(path, bearer: 'jwt'),
+        throwsA(isA<Failure>()),
+        reason: path,
+      );
+      await expectLater(
+        client.post(path, bearer: 'jwt'),
+        throwsA(isA<Failure>()),
+        reason: path,
+      );
+    }
+    expect(server.requests, isEmpty);
+  });
+
+  test('a repeated ETag gives the first one', () async {
+    for (final status in [200, 304]) {
+      final repeating = ApiClient(
+        Uri.parse('https://inst.test'),
+        adapter: _RawAdapter(status, {
+          'etag': ['"v1"', '"v2"'],
+        }),
+      );
+      expect((await repeating.get('public/theme')).etag, '"v1"');
+    }
+  });
+
+  test('a repeated Retry-After gives the first one', () async {
+    final repeating = ApiClient(
+      Uri.parse('https://inst.test'),
+      adapter: _RawAdapter(429, {
+        'retry-after': ['30', '90'],
+      }),
+    );
+    await expectLater(
+      repeating.get('public/theme'),
+      throwsA(
+        isA<Failure>()
+            .having((f) => f.kind, 'kind', FailureKind.rateLimited)
+            .having(
+              (f) => f.retryAfter,
+              'retryAfter',
+              const Duration(seconds: 30),
+            ),
+      ),
+    );
   });
 
   test('a web page or a redirect is not an institution', () async {
@@ -234,4 +303,23 @@ void main() {
       );
     }
   });
+}
+
+/// Answers every request with an empty object and the given headers, which may
+/// repeat a name: `FakeReply` holds one value per header.
+class _RawAdapter implements HttpClientAdapter {
+  _RawAdapter(this.status, this.headers);
+
+  final int status;
+  final Map<String, List<String>> headers;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString('{}', status, headers: headers);
+
+  @override
+  void close({bool force = false}) {}
 }
