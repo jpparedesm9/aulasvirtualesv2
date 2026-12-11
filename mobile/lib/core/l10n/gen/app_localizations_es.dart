@@ -39,6 +39,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get back => 'Volver';
 
   @override
+  String get retry => 'Reintentar';
+
+  @override
   String get needHelp => '¿Necesitas ayuda?';
 
   @override

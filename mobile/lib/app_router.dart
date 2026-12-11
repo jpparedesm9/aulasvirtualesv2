@@ -13,7 +13,7 @@ import 'core/l10n/gen/app_localizations.dart';
 import 'core/router/guard.dart';
 import 'core/router/routes.dart';
 import 'core/session/accounts_controller.dart';
-import 'core/widgets/institution_logo.dart';
+import 'features/auth/presentation/login_screen.dart';
 import 'features/institutions/presentation/connect_screen.dart';
 import 'features/institutions/presentation/scan_screen.dart';
 
@@ -51,7 +51,7 @@ GoRouter buildRouter(Ref ref, {String? initialLocation}) {
       ),
       GoRoute(
         path: Routes.login,
-        builder: (context, state) => const _LoginPlaceholder(),
+        builder: (context, state) => const LoginScreen(),
       ),
       for (final (path, title) in <(String, String Function(AppLocalizations))>[
         (Routes.home, (l10n) => l10n.homeTitle),
@@ -84,33 +84,6 @@ final routerProvider = Provider<GoRouter>(
   (ref) =>
       buildRouter(ref, initialLocation: ref.watch(initialLocationProvider)),
 );
-
-/// Stands in for the login screen: it shows which institution was connected.
-class _LoginPlaceholder extends ConsumerWidget {
-  const _LoginPlaceholder();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final account = ref.watch(accountsProvider).active;
-    return Scaffold(
-      body: account == null
-          ? null
-          : Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InstitutionLogo(
-                    name: account.institutionName,
-                    logoUrl: account.logoUrl,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(account.institutionName),
-                ],
-              ),
-            ),
-    );
-  }
-}
 
 /// Stands in until the real screen exists.
 class _Placeholder extends StatelessWidget {

@@ -149,6 +149,12 @@ abstract class AppLocalizations {
   /// **'Volver'**
   String get back;
 
+  /// No description provided for @retry.
+  ///
+  /// In es, this message translates to:
+  /// **'Reintentar'**
+  String get retry;
+
   /// No description provided for @needHelp.
   ///
   /// In es, this message translates to:

@@ -9,6 +9,7 @@
   "cameraDenied": "No tienes activado el permiso de la cámara. Actívalo en los ajustes de tu teléfono o escribe la dirección.",
   "cameraUnavailable": "No pudimos abrir la cámara. Escribe la dirección.",
   "back": "Volver",
+  "retry": "Reintentar",
   "needHelp": "¿Necesitas ayuda?",
   "helpBody": "Es la dirección que usas en el navegador para entrar a tu aula virtual. Si no la sabes, pídela a tu institución.",
   "userLabel": "Correo o usuario",

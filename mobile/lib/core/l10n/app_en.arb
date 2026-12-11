@@ -9,6 +9,7 @@
   "cameraDenied": "Camera access is turned off. Turn it on in your phone's settings, or type the address.",
   "cameraUnavailable": "We couldn't open the camera. Type the address instead.",
   "back": "Back",
+  "retry": "Try again",
   "needHelp": "Need help?",
   "helpBody": "It's the address you use in the browser to get into your virtual classroom. If you don't know it, ask your institution.",
   "userLabel": "Email or username",
