@@ -341,7 +341,7 @@ jobs:
         working-directory: mobile
         run: |
           set -euo pipefail
-          flutter pub get
+          flutter pub get --enforce-lockfile
           dart format --output=none --set-exit-if-changed lib test
           flutter analyze
           flutter test
