@@ -6511,6 +6511,21 @@
     "categoryLocked": "You need the permission to create courses to change the category."
   },
   "designer": {
-    "entry": "Design with AI"
+    "entry": "Design with AI",
+    "title": "What do you want your students to learn?",
+    "contextLine": "{course} · Unit {n}: {title}",
+    "fromCourse": "taken from the course",
+    "stepsLabel": "Designer steps",
+    "steps": {
+      "describe": "Describe",
+      "plan": "Plan",
+      "generate": "Generate",
+      "edit": "Edit",
+      "publish": "Publish"
+    },
+    "plan": {
+      "saved": "Your description is saved. The unit plan arrives in the next stage.",
+      "back": "Back to describe"
+    }
   }
 }

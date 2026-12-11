@@ -6511,6 +6511,21 @@
     "categoryLocked": "Necesitas el permiso para crear cursos para cambiar la categoría."
   },
   "designer": {
-    "entry": "Diseñar con IA"
+    "entry": "Diseñar con IA",
+    "title": "¿Qué quieres que aprendan tus estudiantes?",
+    "contextLine": "{course} · Unidad {n}: {title}",
+    "fromCourse": "tomado del curso",
+    "stepsLabel": "Pasos del diseñador",
+    "steps": {
+      "describe": "Describir",
+      "plan": "Plan",
+      "generate": "Generar",
+      "edit": "Editar",
+      "publish": "Publicar"
+    },
+    "plan": {
+      "saved": "Tu descripción quedó guardada. El plan de la unidad llega en la próxima etapa.",
+      "back": "Volver a describir"
+    }
   }
 }
