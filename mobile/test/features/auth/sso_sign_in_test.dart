@@ -204,5 +204,23 @@ void main() {
         ssoFailure('failed'),
       );
     });
+
+    test('a return that is not an address: a failed sign-in', () async {
+      answers(() async => 'aulasvirtuales://[nope');
+      await expectLater(
+        SystemWebAuth().authenticate(page),
+        ssoFailure('failed'),
+      );
+    });
+
+    test('a phone without the plugin: a failed sign-in', () async {
+      // No handler at all, which is how a missing plugin answers.
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      await expectLater(
+        SystemWebAuth().authenticate(page),
+        ssoFailure('failed'),
+      );
+    });
   });
 }
