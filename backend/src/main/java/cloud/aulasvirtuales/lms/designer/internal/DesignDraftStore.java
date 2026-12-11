@@ -1,0 +1,160 @@
+package cloud.aulasvirtuales.lms.designer.internal;
+
+import cloud.aulasvirtuales.lms.designer.internal.DesignViews.Brief;
+import cloud.aulasvirtuales.lms.designer.internal.DesignViews.SourceView;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.sql.Array;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Class: DesignDraftStore
+ *
+ * Persistence of the unit design drafts ({@code unit_design}) and the reads of their sources ({@code unit_design_source}). Both tables
+ * are RLS-scoped: every query only sees the institution in the {@link TenantContext}. It checks no permission: {@link DesignAccess}
+ * does that before.
+ */
+@Component
+@Transactional
+public class DesignDraftStore {
+
+    /**
+     * Class: Row
+     *
+     * A unit's draft row. {@code briefSavedAt} is null when the row exists only because a source was added.
+     */
+    public record Row(UUID sectionId, UUID courseId, Brief brief, Instant briefSavedAt, Instant updatedAt) {
+        public boolean saved() { return briefSavedAt != null; }
+    }
+
+    /** Most level suggestions returned for a course. */
+    static final int MAX_LEVEL_SUGGESTIONS = 8;
+
+    private final JdbcClient jdbc;
+
+    public DesignDraftStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
+
+    /**
+     * Function: find
+     *
+     * The draft row of the unit, if any.
+     *
+     * Parameters:
+     *
+     *    sectionId - The unit.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Row> find(UUID sectionId) {
+        return jdbc.sql("""
+                SELECT section_id, course_id, objective, duration_weeks, level, language, tone, blocks, brief_saved_at, updated_at
+                FROM unit_design WHERE section_id = :section""")
+                .param("section", sectionId).query((rs, n) -> new Row(rs.getObject("section_id", UUID.class),
+                        rs.getObject("course_id", UUID.class), brief(rs), instant(rs, "brief_saved_at"), instant(rs, "updated_at")))
+                .optional();
+    }
+
+    /**
+     * Function: upsertBrief
+     *
+     * Creates the unit's draft or replaces its six fields, and marks it as saved ({@code brief_saved_at = now()}).
+     *
+     * Parameters:
+     *
+     *    sectionId - The unit.
+     *    courseId  - The unit's course.
+     *    b         - The six fields, already validated and trimmed.
+     *    actor     - Who saved it.
+     */
+    public void upsertBrief(UUID sectionId, UUID courseId, Brief b, UUID actor) {
+        jdbc.sql("""
+                INSERT INTO unit_design (section_id, tenant_id, course_id, objective, duration_weeks, level, language, tone, blocks,
+                                         brief_saved_at, updated_by)
+                VALUES (:section, :tenant, :course, :objective, :weeks, :level, :language, :tone, CAST(:blocks AS text[]), now(), :actor)
+                ON CONFLICT (section_id) DO UPDATE SET objective = EXCLUDED.objective, duration_weeks = EXCLUDED.duration_weeks,
+                    level = EXCLUDED.level, language = EXCLUDED.language, tone = EXCLUDED.tone, blocks = EXCLUDED.blocks,
+                    brief_saved_at = now(), updated_at = now(), updated_by = EXCLUDED.updated_by""")
+                .param("section", sectionId).param("tenant", TenantContext.require()).param("course", courseId)
+                .param("objective", b.objective()).param("weeks", b.durationWeeks()).param("level", b.level())
+                .param("language", b.language()).param("tone", b.tone()).param("blocks", b.blocks().toArray(String[]::new))
+                .param("actor", actor).update();
+    }
+
+    /**
+     * Function: latestSavedBrief
+     *
+     * The six fields of the most recently saved draft of the course; rows never saved do not count.
+     *
+     * Parameters:
+     *
+     *    courseId - The course.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Brief> latestSavedBrief(UUID courseId) {
+        return jdbc.sql("""
+                SELECT objective, duration_weeks, level, language, tone, blocks FROM unit_design
+                WHERE course_id = :course AND brief_saved_at IS NOT NULL
+                ORDER BY brief_saved_at DESC, section_id LIMIT 1""")
+                .param("course", courseId).query((rs, n) -> brief(rs)).optional();
+    }
+
+    /**
+     * Function: levelsOfSavedBriefs
+     *
+     * The levels used in the saved drafts of the course: distinct, not empty, most recently saved first, at most
+     * {@link #MAX_LEVEL_SUGGESTIONS}.
+     *
+     * Parameters:
+     *
+     *    courseId - The course.
+     */
+    @Transactional(readOnly = true)
+    public List<String> levelsOfSavedBriefs(UUID courseId) {
+        return jdbc.sql("""
+                SELECT level FROM unit_design
+                WHERE course_id = :course AND brief_saved_at IS NOT NULL AND level <> ''
+                GROUP BY level ORDER BY max(brief_saved_at) DESC, level LIMIT :max""")
+                .param("course", courseId).param("max", MAX_LEVEL_SUGGESTIONS).query(String.class).list();
+    }
+
+    /**
+     * Function: sources
+     *
+     * The sources of the unit's draft in the order they were added, with their word count computed in SQL (the text never leaves the
+     * database here).
+     *
+     * Parameters:
+     *
+     *    sectionId - The unit.
+     */
+    @Transactional(readOnly = true)
+    public List<SourceView> sources(UUID sectionId) {
+        return jdbc.sql("""
+                SELECT id, kind, title, (SELECT count(*) FROM regexp_matches(body, '\\S+', 'g'))::int AS words
+                FROM unit_design_source WHERE section_id = :section ORDER BY created_at, id""")
+                .param("section", sectionId)
+                .query((rs, n) -> new SourceView(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getString("title"),
+                        rs.getInt("words")))
+                .list();
+    }
+
+    private static Brief brief(ResultSet rs) throws SQLException {
+        Array blocks = rs.getArray("blocks");
+        return new Brief(rs.getString("objective"), rs.getInt("duration_weeks"), rs.getString("level"), rs.getString("language"),
+                rs.getString("tone"), Arrays.asList((String[]) blocks.getArray()));
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        Timestamp ts = rs.getTimestamp(column);
+        return ts == null ? null : ts.toInstant();
+    }
+}
