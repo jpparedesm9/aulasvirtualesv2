@@ -1,8 +1,8 @@
 /**
- * Diseñador de clases con IA: el borrador de diseño de cada unidad (objetivo, duración, nivel, idioma, tono y apartados), sus fuentes
- * de texto y el interruptor por institución que la plataforma enciende desde su consola. Usa la unidad y el curso del material y del
- * catálogo, el permiso del módulo de acceso, la disponibilidad de IA y de facturación, y el interruptor y su auditoría de los ajustes;
- * ningún otro módulo depende de este.
+ * Class designer with AI: the design draft of each unit (objective, duration, level, language, tone and sections), its text sources and
+ * the per-institution switch that the platform turns on from its console. It uses the unit and course of the material and catalog
+ * modules, the access module's permission, AI and billing availability, and the settings module's switch and audit trail; no other
+ * module depends on this one.
  */
 @org.springframework.modulith.ApplicationModule(displayName = "Diseñador de clases")
 package cloud.aulasvirtuales.lms.designer;
