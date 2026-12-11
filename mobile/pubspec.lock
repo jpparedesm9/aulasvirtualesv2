@@ -787,7 +787,7 @@ packages:
     source: hosted
     version: "1.2.0"
   vector_graphics_compiler:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: vector_graphics_compiler
       sha256: "921b9ed5fc647a7194dddf5451e97a551fd79077c78cc71577561009f620c061"

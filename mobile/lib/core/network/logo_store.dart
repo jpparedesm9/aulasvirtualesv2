@@ -5,17 +5,20 @@
 /// A logo lives in a file store, so this is the only request of the app to a
 /// host other than the institution. It carries no token and no cookie, speaks
 /// `https`, stops at a size cap, and what comes back is only ever decoded as an
-/// image.
+/// image, and only if decoding it fits in memory.
 library;
 
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show ImageDescriptor, ImmutableBuffer;
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:vector_graphics_compiler/vector_graphics_compiler.dart'
+    show parseWithoutOptimizers;
 
 import '../config/app_config.dart';
 import 'api_client.dart';
@@ -72,6 +75,12 @@ class LogoStore {
   /// The largest logo accepted.
   static const maxBytes = 5 * 1024 * 1024;
 
+  /// Constant: maxPixels
+  ///
+  /// The most pixels a logo may have once decoded; in an SVG, those of all the
+  /// pictures inside it together.
+  static const maxPixels = 4096 * 4096;
+
   static const _maxRedirects = 3;
 
   final Future<Directory> Function() _directory;
@@ -90,16 +99,19 @@ class LogoStore {
   /// Returns:
   ///
   ///    The logo, or null on any problem: a refused address, no connection, an
-  ///    error status or a file over the cap.
+  ///    error status, a file over `maxBytes`, a picture over `maxPixels` or one
+  ///    whose size cannot be read.
   Future<LogoImage?> load(String url) async {
     final address = Uri.tryParse(url);
     if (address == null || !_allowed(address)) return null;
     final key = sha256.convert(utf8.encode(url)).toString();
     final saved = await _read(key);
-    if (saved != null) return saved;
+    // Checked too: the copy may come from a version that did not.
+    if (saved != null) return await _fitsInMemory(saved) ? saved : null;
     try {
       final image = await _download(address);
-      if (image != null) await _write(key, image);
+      if (image == null || !await _fitsInMemory(image)) return null;
+      await _write(key, image);
       return image;
     } catch (_) {
       return null;
@@ -199,6 +211,50 @@ class LogoStore {
     } catch (_) {
       // The logo is still shown; it will be downloaded again next time.
     }
+  }
+}
+
+/// Whether drawing a logo takes a reasonable amount of memory, which its weight
+/// does not tell: a flat picture compresses to almost nothing, and a PNG or GIF
+/// is decoded whole even when shown small. Only headers are read, no pixels. A
+/// logo that cannot be measured does not fit.
+Future<bool> _fitsInMemory(LogoImage logo) async {
+  try {
+    var pixels = 0;
+    for (final picture
+        in logo.isSvg ? _picturesInside(logo.bytes) : [logo.bytes]) {
+      pixels += await _pixelsOf(picture);
+      if (pixels > LogoStore.maxPixels) return false;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// The pictures embedded in an SVG, which the renderer decodes at full size. The
+/// parser is the one the renderer uses, so none can be spelled in a way that only
+/// the renderer understands.
+Iterable<Uint8List> _picturesInside(Uint8List svg) {
+  final source = utf8.decode(svg, allowMalformed: true);
+  // The name of an element cannot be escaped: without this word there is no
+  // picture, and most logos need no parsing.
+  if (!source.contains('image')) return const [];
+  return parseWithoutOptimizers(source).images.map((image) => image.data);
+}
+
+/// The pixels an image file announces in its header.
+Future<int> _pixelsOf(Uint8List file) async {
+  final buffer = await ImmutableBuffer.fromUint8List(file);
+  try {
+    final header = await ImageDescriptor.encoded(buffer);
+    try {
+      return header.width * header.height;
+    } finally {
+      header.dispose();
+    }
+  } finally {
+    buffer.dispose();
   }
 }
 
