@@ -15,6 +15,13 @@ Decisión: [[0143-flujo-por-defecto-directo-a-main-y-despliegue-por-etiqueta]]. 
 - El `approve` se ejecuta en ese host. Los secretos `DEPLOY_SSH_*` de GitHub ya apuntan a OVH. El host está en UTC.
 - Con una migración `breaking` el job `backend` de `Release` aborta: se despliega a mano en el CT 103 y luego `make deploy-workers` (`docs/deploy.md` §6.5).
 
+### Receta probada el 2026-12-11 para una migración `breaking` (v3.0.0)
+1. Empuja la etiqueta: `Release` publica la imagen (~2 min); su job `backend` falla en 8 s sin tocar nada (esperado) y `workers` no corre.
+2. Ensayo: `ssh root@51.222.109.228 'pct exec 103 -- bash -lc "/opt/aulasvirtuales/infra/bin/deploy.sh vX.Y.Z --dry-run"'`.
+3. Despliegue real **dentro de `tmux`**: `deploy.sh` lee el `si/no` del terminal, **no** de la entrada estándar (`echo si | deploy.sh` cancela y revierte el árbol). Lanzar `tmux new -d -s deploy '... deploy.sh vX.Y.Z | tee /root/deploy.log'`, esperar el aviso y enviar `tmux send-keys -t deploy si Enter`. Tarda ~2 min en total.
+4. Workers desde esta máquina (hay sesión de `wrangler`): `make deploy-workers YES=1 WORKERS="media scorm"` desde un árbol en la etiqueta (despliega también público y admin).
+5. Verificar: readiness, portada 200, admin 302, Flyway en el CT 117.
+
 ## Reglas cortas
 - **Por defecto se trabaja directo a `main`, sin *pull request*,** salvo que el usuario pida otra cosa. Cuando el trabajo está terminado y pasó en local lo que tocaste, **fusionas y empujas a `main` sin preguntar**.
 - **Empujar `main` NO despliega.** Solo despliega una **etiqueta `vX.Y.Z`** empujada. Nunca empujes una etiqueta si el usuario no te ordenó desplegar.

@@ -7,6 +7,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## v3.0.0 (2026-12-11)
 
+- despliegue: **desplegada el 2026-12-11 en el servidor OVH** (etiqueta sobre `da25cc83`, CI nº 60 en verde). Producción no tenía videos de Bunny. `deploy.sh` a mano en el CT 103 (Flyway 66 → 68, respaldo `pre-deploy-v3.0.0`) y Workers con `make deploy-workers`. Comprobado: readiness `200`, portada `200`, admin `302`.
+
 - video: **se retira Bunny Stream** (ADR-0154; migración **V68 `breaking`**, Flyway 66 → 68). Borra los videos de Bunny y sus lecciones; desaparecen `/console/settings/bunny` y `/api/webhooks/bunny-stream`. Los videos quedan en S3, el servicio de video propio o YouTube. Se despliega a mano (`docs/deploy.md` §62); sin vuelta atrás de imagen. Las variables `MEDIA_BUNNY_*` y `MEDIA_CDN_ORIGINS` ya no existen.
 - backend: el ingreso con Google o Microsoft iniciado desde la app móvil vuelve a ella por `aulasvirtuales://` (migración **V67 aditiva**, `sso_flow.client`; Flyway 66 → 67). Variable opcional `SSO_APP_RETURN_SCHEME` (por defecto `aulasvirtuales`); si se cambia, tiene que ser igual en el backend y en el Worker público. ADR-0153, runbook y cómo verificarlo: `docs/deploy.md` §61.
 - frontend: ruta nueva `/bff/app/*` en el host de cada institución para la app móvil (con `Authorization: Bearer`, sin cookies; solo `public/`, `auth/` y `tenant/`).
