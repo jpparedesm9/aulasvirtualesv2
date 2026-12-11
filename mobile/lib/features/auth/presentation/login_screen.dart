@@ -1,7 +1,7 @@
 /// File: login_screen.dart
 ///
-/// The login of the active institution: who it is, and the way in with user and
-/// password.
+/// The login of the active institution: who it is, and the ways in, with user and
+/// password or through Google or Microsoft.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +24,8 @@ import '../../../core/widgets/error_text.dart';
 import '../../../core/widgets/institution_logo.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../data/auth_api.dart';
+import '../data/sso_sign_in.dart';
+import '../data/web_auth.dart';
 
 /// The ways into the institution at an origin; asked again each time the screen
 /// is opened.
@@ -48,6 +50,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _user = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+
+  /// The provider being signed in with; null for user and password.
+  String? _provider;
 
   /// What to say above the button, translated when shown so that it follows a
   /// change of language.
@@ -89,22 +94,55 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<void> _signIn(Account account) async {
     final user = _user.text.trim();
     final password = _password.text;
-    // The keyboard can ask again while the button is already busy.
-    if (_busy || user.isEmpty || password.isEmpty) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+    if (user.isEmpty || password.isEmpty) return;
     final api = AuthApi(ref.read(apiClientProvider(account.origin)));
     final session = ref.read(sessionManagerProvider);
-    try {
+    await _whileBusy(() async {
       await session.completeSignIn(account.id, await api.login(user, password));
+    });
+  }
+
+  Future<void> _signInWith(Account account, String provider) async {
+    // All bound to this account before the sheet opens: another one may be
+    // active, and this screen gone, by the time it closes.
+    final sso = SsoSignIn(
+      ref.read(apiClientProvider(account.origin)),
+      ref.read(webAuthProvider),
+    );
+    final session = ref.read(sessionManagerProvider);
+    await _whileBusy(provider: provider, () async {
+      if (await sso.run(provider) case SsoSignedIn(:final tokens)) {
+        await session.completeSignIn(account.id, tokens);
+      }
+    });
+  }
+
+  /// Runs one sign-in with every button off, and says why if it fails. While one
+  /// is under way another is not started: the keyboard or a second tap can ask
+  /// before the buttons turn off.
+  Future<void> _whileBusy(
+    Future<void> Function() signIn, {
+    String? provider,
+  }) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _provider = provider;
+      _error = null;
+    });
+    try {
+      await signIn();
     } on Failure catch (failure) {
       if (mounted) {
         setState(() => _error = (l10n) => failureMessage(l10n, failure));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _provider = null;
+        });
+      }
     }
   }
 
@@ -211,17 +249,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   PrimaryButton(
                     key: const Key('login-submit'),
                     label: l10n.signIn,
-                    busy: _busy,
-                    onPressed: () => _signIn(account),
+                    busy: _busy && _provider == null,
+                    onPressed: _busy ? null : () => _signIn(account),
                   ),
                   const SizedBox(height: 8),
                   TextButton(
                     key: const Key('forgot-password'),
-                    onPressed: () => ref.read(urlOpenerProvider)(
-                      Uri.parse(account.origin).resolve('/forgot-password'),
-                    ),
+                    onPressed: _busy
+                        ? null
+                        : () => ref.read(urlOpenerProvider)(
+                            Uri.parse(account.origin)
+                                .resolve('/forgot-password'),
+                          ),
                     child: Text(l10n.forgotPassword),
                   ),
+                  for (final (provider, label) in [
+                    ('google', l10n.continueWithGoogle),
+                    ('microsoft', l10n.continueWithMicrosoft),
+                  ])
+                    if (methods.value?.contains(provider) ?? false) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        key: Key('sso-$provider'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: _busy
+                            ? null
+                            : () => _signInWith(account, provider),
+                        child: Text(
+                          _provider == provider ? l10n.signingIn : label,
+                        ),
+                      ),
+                    ],
                   // Without the list of ways in, the password form still works.
                   if (methods.error case final failure?) ...[
                     const SizedBox(height: 16),
@@ -235,7 +295,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     TextButton(
                       key: const Key('methods-retry'),
-                      onPressed: methods.isLoading
+                      onPressed: _busy || methods.isLoading
                           ? null
                           : () => ref.invalidate(
                               _authMethodsProvider(account.origin),
