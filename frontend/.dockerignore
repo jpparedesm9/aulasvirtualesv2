@@ -8,3 +8,7 @@ playwright-report
 test-results
 e2e
 README.md
+# Unit tests never go into the image: `next build` type-checks every file it finds,
+# and contrast.test.ts imports a fixture from backend/, outside this build context.
+**/*.test.ts
+**/*.test.tsx

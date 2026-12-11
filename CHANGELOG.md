@@ -5,6 +5,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- backend: el ingreso con Google o Microsoft iniciado desde la app móvil vuelve a ella por `aulasvirtuales://` (migración **V67 aditiva**, `sso_flow.client`; Flyway 66 → 67). Variable opcional `SSO_APP_RETURN_SCHEME` (por defecto `aulasvirtuales`); si se cambia, tiene que ser igual en el backend y en el Worker público. ADR-0153, runbook y cómo verificarlo: `docs/deploy.md` §61.
+- frontend: ruta nueva `/bff/app/*` en el host de cada institución para la app móvil (con `Authorization: Bearer`, sin cookies; solo `public/`, `auth/` y `tenant/`).
+- frontend: el regreso central de Google y Microsoft rechaza cualquier dirección fuera de la lista de permitidas (el esquema de la app, o `/bff/sso/finish` y `/login` por `https`); hay que probar el ingreso web tras desplegar. Backend antes que Workers.
+
 ## v2.24.0 (2026-12-09)
 
 - despliegue: **desplegada el 2026-12-09 por GitHub Actions** (ejecución `Release` nº 10; etiqueta anotada sobre `af32ebd0`, CI nº 56 en verde y `approve v2.24.0 120` en el host). Sin migraciones ni variables obligatorias nuevas. Comprobado desde fuera: readiness `200`, portada `200`, admin `302`, `/api/public/files/` con clave `prv/` `404`.

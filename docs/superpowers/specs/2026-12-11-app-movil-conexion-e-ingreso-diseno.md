@@ -187,7 +187,7 @@ Vive bajo `/bff/` porque `proxy.ts` ya deja pasar ese prefijo. *(Decisión de di
 
 En las consolas de Google y Microsoft no cambia nada: la dirección de regreso sigue siendo la del dominio principal.
 
-**Por qué es seguro.** En Android otra app podría registrar el mismo esquema y recibir el pase. No le sirve: el canje exige el vínculo, que solo existe en la memoria de la app que inició el flujo, y el pase muere a los 60 s y al primer intento. Es la misma defensa que hoy protege la web.
+**Por qué es seguro.** En Android otra app podría registrar el mismo esquema y recibir el pase. No le sirve: el canje exige el vínculo, que solo existe en la memoria de la app que inició el flujo, y el pase muere a los 60 s y al primer intento. Es la misma defensa que hoy protege la web. Esa defensa cubre el robo del pase de un flujo ajeno, **no** el caso en que el atacante inicia él el flujo (y por tanto tiene el vínculo), envía a la víctima la dirección del proveedor y además tiene en el teléfono de la víctima una app maliciosa que reclama `aulasvirtuales://`: ver «Riesgos que quedan» en [[0153-app-movil-flutter-una-app-muchas-instituciones]] (`memory/decisions/0153-app-movil-flutter-una-app-muchas-instituciones.md`).
 
 ### 8.3 Flujo completo de Google/Microsoft en la app
 

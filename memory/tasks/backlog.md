@@ -1,7 +1,7 @@
 ---
 tipo: backlog
-actualizado: 2026-11-23
-tags: [tarea, backlog, pagoplux, cobros, frente-e, calificador, cuestionarios, scorm, frente-d, sso]
+actualizado: 2026-12-11
+tags: [tarea, backlog, app-movil, pagoplux, cobros, frente-e, calificador, cuestionarios, scorm, frente-d, sso]
 ---
 
 # Backlog
@@ -11,6 +11,17 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 ## App móvil (2026-12-11) — ver [[0153-app-movil-flutter-una-app-muchas-instituciones]]
 - [ ] **Sesión perdida si no llega la respuesta de un refresco:** el backend rota el token y nunca vuelve a entregar el par; la persona tiene que ingresar de nuevo. Arreglarlo (re-entregar el par dentro de la gracia) cambia la detección de robo de `TokenService` y necesita diseño propio. Aceptado para la etapa 1.
 - [ ] **Siguientes etapas:** cursos, aula, calendario, avisos, *push*, modo sin conexión; publicar en App Store y Google Play.
+
+## App móvil: antes de distribuirla a nadie (2026-12-11) — ver [[0153-app-movil-flutter-una-app-muchas-instituciones]]
+- [ ] **App Links (Android) y Universal Links (iOS)** para el regreso del ingreso con Google/Microsoft: requisito para publicar la app. Cierran el riesgo de que otra app reclame `aulasvirtuales://`.
+- [ ] **Firma real de publicación en Android:** hoy la compilación *release* se firma con las claves de depuración (`mobile/android/app/build.gradle.kts`).
+- [ ] **Texto del permiso de cámara de iOS también en inglés** (`InfoPlist.strings`); hoy solo está en español en `Info.plist`.
+- [ ] **Android:** declarar `<uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>` para no excluir teléfonos sin enfoque automático.
+- [ ] **Limitar el escáner a códigos QR.**
+- [ ] **Reintentar la cámara** después de que la persona concede el permiso.
+- [ ] **Aviso propio para un certificado TLS inválido:** hoy se muestra como «sin conexión».
+- [ ] **La etiqueta del usuario se corta** con el tamaño de letra más grande de iOS.
+- [ ] **Sin probar nunca:** cuentas reales de Google y Microsoft, el ingreso con ellas de ida y vuelta en Android, el escaneo de un QR real y teléfonos físicos.
 
 ## Tras la tabla de cursos (2026-11-23) — ver [[0145-gestion-de-cursos-en-tabla]]
 - [x] **Navegador contra una pila real de `/admin/courses`** (hecho el 2026-11-23, ver [[estado-actual]]; quedan sin probar con datos reales los filtros «Visibles», categoría y período) (tabla, búsqueda, cada filtro de estado, editar, eliminar, curso `readOnly`, móvil, y `/courses` en tarjetas): pendiente de la comprobación del controlador; ver [[estado-actual]].
@@ -23,7 +34,7 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 - [ ] Los gestores acotados a una categoría no pueden abrir `/admin/courses` (el menú y la ruta piden las capacidades de la raíz); valorar mostrarles su subárbol.
 - [ ] Tras borrar la única fila de la página N, `placeholderData` enseña la página N hasta que carga la N-1; y si el PATCH funciona pero el movimiento de categoría falla, el mensaje es genérico.
 - [ ] `frontend/scripts/check-bundle.mjs` conserva comentarios en español (norma: comentarios en inglés); traducirlos en una pasada aparte.
-- [ ] **`make up` no funciona hoy:** la imagen Docker del frontend falla en `pnpm build` (`src/lib/theme/contrast.test.ts` importa `backend/src/test/resources/theming/contrast-cases.json`, fuera del contexto de Docker). Excluir las pruebas del `tsconfig` de la imagen o copiar el archivo; ajeno a la tabla de cursos (2026-11-23).
+- [x] **La imagen Docker del frontend no compilaba** (rompía `make up`): `pnpm build` comprobaba los tipos de `src/lib/theme/contrast.test.ts`, que importa `backend/src/test/resources/theming/contrast-cases.json`, fuera del contexto de Docker. Resuelto el 2026-12-11: `frontend/.dockerignore` deja `*.test.ts` y `*.test.tsx` fuera de la imagen; `pnpm typecheck` los sigue comprobando. La imagen compila y `/api/health` responde 200; `make up` completo no se probó.
 
 ## Tras `v2.13.0` (2026-11-19) — ver [[estado-actual]] y [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]]
 - [ ] **El 503 `SERVICE_BUSY` no cubre los filtros.** Con el pool agotado o la base reiniciándose, una petición que resuelve la institución con la caché fría falla en `TenantContextFilter` (antes de Spring MVC) y sale como 500 con traza `ERROR` de Tomcat. Visto una vez durante el despliegue. Arreglo: capturar ahí las mismas tres excepciones y escribir el problema con `ProblemAdvice.write`.

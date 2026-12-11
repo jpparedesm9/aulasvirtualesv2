@@ -48,9 +48,16 @@ class SystemWebAuth implements WebAuth {
       return Uri.parse(result);
     } on PlatformException catch (e) {
       if (e.code == 'CANCELED') return null;
-      throw const Failure(FailureKind.sso, code: 'failed');
+      throw _failed;
+    } on MissingPluginException {
+      throw _failed;
+    } on FormatException {
+      // What came back is not an address.
+      throw _failed;
     }
   }
+
+  static const _failed = Failure(FailureKind.sso, code: 'failed');
 }
 
 /// Variable: webAuthProvider

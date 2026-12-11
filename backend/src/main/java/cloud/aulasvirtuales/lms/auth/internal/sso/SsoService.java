@@ -111,6 +111,16 @@ public class SsoService {
      * Function: start
      *
      * Start of a flow from the web: {@link #start(String, String, String, String)} with the {@code web} client.
+     *
+     * Parameters:
+     *
+     *    provider    - Provider ({@code google} or {@code microsoft}).
+     *    next        - Internal path to return to after sign-in.
+     *    requestHost - Request host.
+     *
+     * Returns:
+     *
+     *    The provider URL and the browser binding.
      */
     public Started start(String provider, String next, String requestHost) {
         return start(provider, next, requestHost, CLIENT_WEB);

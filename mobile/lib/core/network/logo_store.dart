@@ -100,7 +100,7 @@ class LogoStore {
   ///
   ///    The logo, or null on any problem: a refused address, no connection, an
   ///    error status, a file over `maxBytes`, a picture over `maxPixels` or one
-  ///    whose size cannot be read.
+  ///    whose size cannot be read, or an SVG using a pattern.
   Future<LogoImage?> load(String url) async {
     final address = Uri.tryParse(url);
     if (address == null || !_allowed(address)) return null;
@@ -217,12 +217,13 @@ class LogoStore {
 /// Whether drawing a logo takes a reasonable amount of memory, which its weight
 /// does not tell: a flat picture compresses to almost nothing, and a PNG or GIF
 /// is decoded whole even when shown small. Only headers are read, no pixels. A
-/// logo that cannot be measured does not fit.
+/// logo that cannot be measured does not fit, nor does an SVG using a pattern.
 Future<bool> _fitsInMemory(LogoImage logo) async {
   try {
+    final pictures = logo.isSvg ? _picturesInside(logo.bytes) : [logo.bytes];
+    if (pictures == null) return false;
     var pixels = 0;
-    for (final picture
-        in logo.isSvg ? _picturesInside(logo.bytes) : [logo.bytes]) {
+    for (final picture in pictures) {
       pixels += await _pixelsOf(picture);
       if (pixels > LogoStore.maxPixels) return false;
     }
@@ -232,15 +233,18 @@ Future<bool> _fitsInMemory(LogoImage logo) async {
   }
 }
 
-/// The pictures embedded in an SVG, which the renderer decodes at full size. The
-/// parser is the one the renderer uses, so none can be spelled in a way that only
-/// the renderer understands.
-Iterable<Uint8List> _picturesInside(Uint8List svg) {
+/// The pictures embedded in an SVG, which the renderer decodes at full size, or
+/// null if it uses a pattern: the renderer draws the tile of one at whatever size
+/// it declares. The parser is the one the renderer uses, so neither can be
+/// spelled in a way that only the renderer understands.
+Iterable<Uint8List>? _picturesInside(Uint8List svg) {
   final source = utf8.decode(svg, allowMalformed: true);
-  // The name of an element cannot be escaped: without this word there is no
-  // picture, and most logos need no parsing.
-  if (!source.contains('image')) return const [];
-  return parseWithoutOptimizers(source).images.map((image) => image.data);
+  // The name of an element cannot be escaped: without these words there is no
+  // picture and no pattern, and most logos need no parsing.
+  if (!source.contains('image') && !source.contains('pattern')) return const [];
+  final drawing = parseWithoutOptimizers(source);
+  if (drawing.patternData.isNotEmpty) return null;
+  return drawing.images.map((image) => image.data);
 }
 
 /// The pixels an image file announces in its header.
