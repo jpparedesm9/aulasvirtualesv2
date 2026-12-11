@@ -27,7 +27,7 @@ class SsoStoresTest extends AbstractIntegrationTest {
         TestFixtures.ProvisionedTenant t = fixtures.provision("sso-f");
         String hash = UUID.randomUUID().toString();
         flows.saveAndFlush(new SsoFlow(hash, t.tenantId(), "google", "nonce", "verifier", "aula.example.test", "/cursos", "bind",
-                Instant.now().plusSeconds(600)));
+                Instant.now().plusSeconds(600), "web"));
 
         var first = flows.consumeByStateHash(hash);
         assertThat(first).isPresent();
@@ -45,12 +45,12 @@ class SsoStoresTest extends AbstractIntegrationTest {
         String hash = UUID.randomUUID().toString();
         passes.saveAndFlush(new SsoPass(hash, t.tenantId(), t.adminUserId(), "bind", now.plusSeconds(60)));
 
-        assertThat(passes.consume(hash, other.tenantId(), now)).isEmpty();            // otra institución
-        assertThat(passes.consume(hash, t.tenantId(), now.plusSeconds(61))).isEmpty(); // caducado
+        assertThat(passes.consume(hash, other.tenantId(), now)).isEmpty();            // another institution
+        assertThat(passes.consume(hash, t.tenantId(), now.plusSeconds(61))).isEmpty(); // expired
         var used = passes.consume(hash, t.tenantId(), now);
         assertThat(used).isPresent();
         assertThat(used.get().getUserId()).isEqualTo(t.adminUserId());
-        assertThat(passes.consume(hash, t.tenantId(), now)).isEmpty();                 // ya usado
+        assertThat(passes.consume(hash, t.tenantId(), now)).isEmpty();                 // already used
     }
 
     @Test
@@ -60,7 +60,7 @@ class SsoStoresTest extends AbstractIntegrationTest {
         TenantSignInConfig saved = new TenantSignInConfig("google", true, 1, TenantSignInConfig.Signup.DOMAINS, List.of("colegio.edu.ec"));
 
         TenantContext.runAs(t.tenantId(), () -> {
-            assertThat(store.find("google")).isEmpty();                                // sin fila = deshabilitado
+            assertThat(store.find("google")).isEmpty();                                // no row = disabled
             store.save(saved);
             assertThat(store.find("google")).contains(saved);
             assertThat(store.list()).containsExactly(saved);

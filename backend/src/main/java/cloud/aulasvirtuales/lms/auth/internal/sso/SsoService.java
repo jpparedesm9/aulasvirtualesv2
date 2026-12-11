@@ -41,11 +41,11 @@ import org.springframework.stereotype.Service;
  * The three server pieces of Google and Microsoft sign-in (spec §5):
  *
  * - {@link #start}, at the institution: creates a single-use flow ({@code state}, {@code nonce}, PKCE verifier, return host,
- *   sanitized {@code next}, browser binding) and returns the provider URL and the binding, which the BFF stores in the
- *   {@code av_sso} cookie.
+ *   sanitized {@code next}, browser binding, client) and returns the provider URL and the binding, which the BFF stores in the
+ *   {@code av_sso} cookie (the mobile app keeps it itself).
  * - {@link #callback}, on the main domain and without an institution: consumes the flow, validates the ID token, resolves the account at
- *   the flow's institution and issues a 60 s pass tied to institution, account and binding; returns the return address to the
- *   institution's host (which always comes from the stored flow, never from the request).
+ *   the flow's institution and issues a 60 s pass tied to institution, account and binding; returns the return address, either to the
+ *   institution's host or to the mobile app's scheme (which always comes from the stored flow, never from the request).
  * - {@link #exchange}, at the institution: pass + binding -> the usual session tokens.
  *
  * The random values are 32 bytes of {@link SecureRandom} in base64url; in the database only their SHA-256 ({@link TokenService#hash}),
@@ -63,6 +63,9 @@ public class SsoService {
     /** Microsoft's {@code code} values exceed a kilobyte. */
     private static final int MAX_CODE = 4096;
     private static final int MAX_NEXT = 1024;
+    /** Values of {@code sso_flow.client}: who started the flow, and therefore where it returns to. */
+    private static final String CLIENT_WEB = "web";
+    private static final String CLIENT_APP = "app";
 
     /**
      * Class: Started
@@ -107,6 +110,15 @@ public class SsoService {
     /**
      * Function: start
      *
+     * Start of a flow from the web: {@link #start(String, String, String, String)} with the {@code web} client.
+     */
+    public Started start(String provider, String next, String requestHost) {
+        return start(provider, next, requestHost, CLIENT_WEB);
+    }
+
+    /**
+     * Function: start
+     *
      * Start at the institution in context. {@code requestHost} is the request's host (the one forwarded by the BFF), which
      * {@code TenantContextFilter} has already resolved to this institution: it will be the return host. Unknown provider, without platform
      * credentials or not enabled at the institution -> 422 {@code VALIDATION} with {@code errors[0].reason = not_enabled}; discovery
@@ -116,7 +128,9 @@ public class SsoService {
      *
      *    provider    - Provider ({@code google} or {@code microsoft}).
      *    next        - Internal path to return to after sign-in; it is sanitized and discarded if it is not a safe relative path.
+     *                  Ignored for app flows.
      *    requestHost - Request host.
+     *    client      - {@code app} if the mobile app starts the flow; any other value, or null, is the web.
      *
      * Returns:
      *
@@ -126,7 +140,7 @@ public class SsoService {
      *
      *    DomainException with {@code NOT_FOUND} if the context is the platform one.
      */
-    public Started start(String provider, String next, String requestHost) {
+    public Started start(String provider, String next, String requestHost, String client) {
         if (TenantContext.isPlatform()) throw new DomainException(ErrorCode.NOT_FOUND);
         UUID tenantId = TenantContext.require();
         if (provider == null || !PROVIDERS.contains(provider) || !providers.configured(provider)
@@ -140,8 +154,10 @@ public class SsoService {
         } catch (SsoFailure e) {
             throw unavailable(e.code());
         }
+        boolean app = CLIENT_APP.equals(client);
         flows.save(new SsoFlow(TokenService.hash(state), tenantId, provider, nonce, verifier, returnHost(tenantId, requestHost),
-                sanitizeNext(next), TokenService.hash(binding), Instant.now().plus(props.flowTtl())));
+                app ? null : sanitizeNext(next), TokenService.hash(binding), Instant.now().plus(props.flowTtl()),
+                app ? CLIENT_APP : CLIENT_WEB));
         return new Started(url, binding);
     }
 
@@ -150,11 +166,14 @@ public class SsoService {
     /**
      * Function: callback
      *
-     * Return from the provider (platform context). Returns {@code ORIGIN/bff/sso/finish?pase=…},
-     * {@code ORIGIN/login?sso_error=CODE[&next=…]} (origin: {@link #returnOrigin}) or {@code null} if the {@code state} is
-     * unknown or was already used (it is not known which institution to return to). An expired flow that has not been purged yet, or one of an
-     * institution that is no longer active, returns to its institution with {@code failed}.
+     * Return from the provider (platform context). For a web flow, returns {@code ORIGIN/bff/sso/finish?pase=…} or
+     * {@code ORIGIN/login?sso_error=CODE[&next=…]} (origin: {@link #returnOrigin}); for an app flow,
+     * {@link OidcProperties#appReturn} with {@code pase=…} or {@code error=CODE}. Returns {@code null} if the {@code state} is
+     * unknown or was already used (it is not known where to return to). An expired flow that has not been purged yet, or one of an
+     * institution that is no longer active, returns with {@code failed}.
      * It never throws: any failure after consuming the flow ends up as {@code failed}.
+     *
+     * Web or app is read only from the stored flow, never from this request.
      *
      * Parameters:
      *
@@ -179,21 +198,23 @@ public class SsoService {
             log.info("sso return with an unknown or already used state");
             return null;
         }
-        String origin = returnOrigin(flow);
-        if (origin == null) return null;
+        // An app flow needs no return host, so it is decided first: it gets back to the app even if the host lookup would fail.
+        boolean app = CLIENT_APP.equals(flow.getClient());
+        String origin = app ? null : returnOrigin(flow);
+        if (!app && origin == null) return null;
         try {
             UUID userId = signIn(flow, provider, code, error);
             String pass = randomToken();
             passes.save(new SsoPass(TokenService.hash(pass), flow.getTenantId(), userId, flow.getBindingHash(),
                     Instant.now().plus(props.passTtl())));
             log.info("sso {} sign-in for tenant {} resolved user {}", flow.getProvider(), flow.getTenantId(), userId);
-            return origin + "/bff/sso/finish?pase=" + pass;
+            return app ? props.appReturn("pase=" + pass) : origin + "/bff/sso/finish?pase=" + pass;
         } catch (SsoFailure e) {
             log.info("sso {} sign-in for tenant {} ended in {} ({})", flow.getProvider(), flow.getTenantId(), e.code(), e.getMessage());
-            return loginWithError(origin, flow.getNextPath(), e.code());
+            return app ? props.appReturn("error=" + e.code()) : loginWithError(origin, flow.getNextPath(), e.code());
         } catch (RuntimeException e) {
             log.error("sso {} sign-in for tenant {} failed unexpectedly: {}", flow.getProvider(), flow.getTenantId(), e.getClass().getName());
-            return loginWithError(origin, flow.getNextPath(), "failed");
+            return app ? props.appReturn("error=failed") : loginWithError(origin, flow.getNextPath(), "failed");
         }
     }
 
@@ -288,7 +309,7 @@ public class SsoService {
         return new DomainException(ErrorCode.INVALID_CREDENTIALS);
     }
 
-    // ------------------------------------------------------------------ ayudas
+    // ------------------------------------------------------------------ helpers
 
     private static DomainException unavailable(String ssoError) {
         return new DomainException(ErrorCode.VALIDATION).withProperty("errors", List.of(Map.of("field", "provider", "reason", ssoError)));

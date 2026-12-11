@@ -5,8 +5,11 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Flujo de inicio de sesión en curso. Tabla global sin RLS (el regreso central no tiene institución en contexto), por eso
- * {@code tenantId} es una columna normal y no un {@code @TenantId}. {@code state} y el vínculo con el navegador se guardan hasheados.
+ * Class: SsoFlow
+ *
+ * Sign-in flow in progress. Global table without RLS (the central return has no institution in context), which is why
+ * {@code tenantId} is a plain column and not a {@code @TenantId}. The {@code state} and the browser binding are stored hashed.
+ * {@code client} says who started it, {@code web} or {@code app} (the mobile app), and decides where the central return goes.
  */
 @Entity
 @Table(name = "sso_flow")
@@ -21,11 +24,12 @@ public class SsoFlow {
     @Column(name = "binding_hash", nullable = false) private String bindingHash;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
     @Column(name = "expires_at", nullable = false) private Instant expiresAt;
+    @Column(nullable = false) private String client;
 
     protected SsoFlow() { }
 
     public SsoFlow(String stateHash, UUID tenantId, String provider, String nonce, String codeVerifier, String returnHost,
-                   String nextPath, String bindingHash, Instant expiresAt) {
+                   String nextPath, String bindingHash, Instant expiresAt, String client) {
         this.stateHash = stateHash;
         this.tenantId = tenantId;
         this.provider = provider;
@@ -35,6 +39,7 @@ public class SsoFlow {
         this.nextPath = nextPath;
         this.bindingHash = bindingHash;
         this.expiresAt = expiresAt;
+        this.client = client;
     }
 
     public String getStateHash() { return stateHash; }
@@ -47,5 +52,6 @@ public class SsoFlow {
     public String getBindingHash() { return bindingHash; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getExpiresAt() { return expiresAt; }
+    public String getClient() { return client; }
     public boolean isExpired(Instant now) { return !expiresAt.isAfter(now); }
 }

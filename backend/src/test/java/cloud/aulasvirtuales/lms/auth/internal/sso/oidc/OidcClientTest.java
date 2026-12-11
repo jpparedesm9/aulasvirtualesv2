@@ -29,7 +29,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Cliente OIDC contra el Google y el Microsoft simulados de {@link FakeOidc} (sin Spring: HTTP real a 127.0.0.1). */
+/** OIDC client against the fake Google and Microsoft of {@link FakeOidc} (no Spring: real HTTP to 127.0.0.1). */
 class OidcClientTest {
 
     static final String CLIENT_ID = "client-123.apps.example";
@@ -58,7 +58,7 @@ class OidcClientTest {
     void tearDown() { fake.reset(); }
 
     OidcClient clientWithTimeout(Duration timeout) {
-        OidcProperties props = new OidcProperties("https://aulasvirtuales.cloud/", fake.baseUrl(), fake.baseUrl(), timeout, null, null, null, null);
+        OidcProperties props = new OidcProperties("https://aulasvirtuales.cloud/", fake.baseUrl(), fake.baseUrl(), timeout, null, null, null, null, null);
         return new OidcClient(props, new OidcDiscovery(props), providers);
     }
 
@@ -87,7 +87,7 @@ class OidcClientTest {
         return out;
     }
 
-    /** Falla con el aviso genérico y por el motivo esperado (el mensaje, que solo va al registro). */
+    /** Fails with the generic notice and for the expected reason (the message, which only goes to the log). */
     static void assertFailed(ThrowingCallable call, String reason) {
         assertThatThrownBy(call).isInstanceOfSatisfying(SsoFailure.class, e -> {
             assertThat(e.code()).isEqualTo("failed");
@@ -163,7 +163,7 @@ class OidcClientTest {
         fake.tokenFor(plain, new PlainJWT(new PlainHeader(), google("n").build()).serialize());
         assertFailed(() -> client.exchange("google", plain, "v", "n"), "not a signed JWT");
 
-        // HS256 con el secreto del cliente como clave: el ataque clásico de confusión de algoritmo
+        // HS256 with the client secret as the key: the classic algorithm confusion attack
         SignedJWT hmac = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.HS256).keyID(fake.signingKey().getKeyID()).build(), google("n").build());
         hmac.sign(new MACSigner((SECRET + SECRET).getBytes(StandardCharsets.UTF_8)));
         String hs = code();
@@ -222,16 +222,16 @@ class OidcClientTest {
         fake.tokenFor(code, fake.sign(microsoft(TENANT, "n").issuer(fake.baseUrl() + "/" + OTHER_TENANT + "/v2.0").build()));
         assertFailed(() -> client.exchange("microsoft", code, "v", "n"), "issuer mismatch");
 
-        String template = code();   // el issuer con plantilla de la metadata de common nunca vale
+        String template = code();   // the templated issuer of the common metadata is never valid
         fake.tokenFor(template, fake.sign(microsoft(TENANT, "n").issuer(fake.baseUrl() + "/{tenantid}/v2.0").build()));
         assertFailed(() -> client.exchange("microsoft", template, "v", "n"), "issuer mismatch");
     }
 
     @Test
     void rejectsProviderErrorAndMissingCredentials() {
-        assertFailed(() -> client.exchange("google", "code-nobody-knows", "v", "n"), "status 400 error=invalid_grant");   // el proveedor responde invalid_grant
+        assertFailed(() -> client.exchange("google", "code-nobody-knows", "v", "n"), "status 400 error=invalid_grant");   // the provider answers invalid_grant
 
-        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofSeconds(5), null, null, null, null);
+        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofSeconds(5), null, null, null, null, null);
         SsoProviders none = new SsoProviders() {
             @Override public boolean configured(String provider) { return false; }
 
@@ -254,7 +254,7 @@ class OidcClientTest {
     @Test
     void stalledTokenBodyFailsWithinTheTimeout() {
         OidcClient impatient = clientWithTimeout(Duration.ofMillis(500));
-        impatient.authorizationUrl("google", "s", "n", "c");   // descubrimiento ya en caché: el plazo que se mide es el del canje
+        impatient.authorizationUrl("google", "s", "n", "c");   // discovery already cached: the timeout being measured is that of the code exchange
         String code = code();
         fake.tokenWithStalledBody(code, fake.sign(google("n").build()), Duration.ofSeconds(5));
         long start = System.nanoTime();
@@ -264,7 +264,7 @@ class OidcClientTest {
 
     @Test
     void stalledDiscoveryAndKeysBodiesFailWithinTheTimeout() {
-        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofMillis(500), null, null, null, null);
+        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofMillis(500), null, null, null, null, null);
         OidcDiscovery discovery = new OidcDiscovery(props);
         fake.stallBody(FakeOidc.GOOGLE_DISCOVERY_PATH, Duration.ofSeconds(5));
         fake.stallBody(FakeOidc.MICROSOFT_DISCOVERY_PATH, Duration.ofSeconds(5));
@@ -274,7 +274,7 @@ class OidcClientTest {
         assertThatThrownBy(() -> discovery.metadata("microsoft")).isInstanceOf(OidcDiscovery.DiscoveryException.class);
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(3));
 
-        // JWKS: descubrimiento en caché, token servido al momento, el cuerpo del JWKS se cuelga
+        // JWKS: discovery cached, token served at once, the JWKS body hangs
         fake.reset();
         OidcClient impatient = new OidcClient(props, discovery, providers);
         impatient.authorizationUrl("google", "s", "n", "c");
@@ -309,14 +309,14 @@ class OidcClientTest {
 
     @Test
     void cachedKeysKeepWorkingWhenTheirRefreshFails() throws Exception {
-        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofMillis(500), null, null, null, null);
+        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofMillis(500), null, null, null, null, null);
         OidcClient shortLived = new OidcClient(props, new OidcDiscovery(props), providers, Duration.ofSeconds(1));
         String first = code();
         fake.tokenFor(first, fake.sign(google("n").build()));
         shortLived.exchange("google", first, "v", "n");
         assertThat(fake.hits(FakeOidc.GOOGLE_JWKS_PATH)).isEqualTo(1);
 
-        // vencen las claves en caché y el JWKS del proveedor se cuelga: el ingreso sigue con las últimas claves buenas
+        // the cached keys expire and the provider's JWKS hangs: sign-in carries on with the last good keys
         Thread.sleep(1_100);
         fake.stallBody(FakeOidc.GOOGLE_JWKS_PATH, Duration.ofSeconds(5));
         String second = code();
@@ -365,8 +365,8 @@ class OidcClientTest {
         assertThat(fake.hits(FakeOidc.GOOGLE_JWKS_PATH)).isEqualTo(1);
         assertThat(fake.hits(FakeOidc.GOOGLE_TOKEN_PATH)).isEqualTo(3);
 
-        // el botón «Probar» de los ajustes usa fetch: siempre pregunta al proveedor
-        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofSeconds(5), null, null, null, null);
+        // the «Probar» button of the settings uses fetch: it always asks the provider
+        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofSeconds(5), null, null, null, null, null);
         OidcDiscovery discovery = new OidcDiscovery(props);
         discovery.metadata("google");
         discovery.fetch("google");

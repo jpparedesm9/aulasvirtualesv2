@@ -11,15 +11,17 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Inicio y canje del ingreso con Google y Microsoft, en el host de la institución (los llama el BFF; públicos, sin Bearer).
- * {@code POST /start {provider, next}} → {@code {authorizationUrl, binding}}; {@code POST /exchange {pase, binding}} → el mismo
- * {@link AuthDtos.TokenResponse} que {@code /api/auth/login}.
+ * Class: SsoAuthController
+ *
+ * Start and redemption of Google and Microsoft sign-in, on the institution's host (called by the BFF; public, no Bearer).
+ * {@code POST /start {provider, next, client?}} -> {@code {authorizationUrl, binding}}, where {@code client: "app"} makes the flow return
+ * to the mobile app; {@code POST /exchange {pase, binding}} -> the same {@link AuthDtos.TokenResponse} as {@code /api/auth/login}.
  */
 @RestController
 @RequestMapping("/api/auth/sso")
 public class SsoAuthController {
 
-    public record StartRequest(String provider, String next) { }
+    public record StartRequest(String provider, String next, String client) { }
 
     public record ExchangeRequest(String pase, String binding) { }
 
@@ -33,7 +35,7 @@ public class SsoAuthController {
 
     @PostMapping("/start")
     public SsoService.Started start(@RequestBody StartRequest body, HttpServletRequest req) {
-        return sso.start(body.provider(), body.next(), proxy.host(req));
+        return sso.start(body.provider(), body.next(), proxy.host(req), body.client());
     }
 
     @PostMapping("/exchange")

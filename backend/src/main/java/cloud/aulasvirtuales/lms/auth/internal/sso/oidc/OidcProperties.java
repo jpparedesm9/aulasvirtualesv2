@@ -5,15 +5,28 @@ import java.util.Locale;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * callbackBaseUrl: origen del que cuelga el {@code redirect_uri} ({@code <base>/sso/callback/{provider}}).
- * googleIssuer: emisor de Google. microsoftAuthority: autoridad de Microsoft sin la ruta {@code /common/v2.0}.
- * timeout: tope de cada llamada al proveedor. flowTtl: vida del flujo en curso. passTtl: vida del pase de un solo uso.
- * returnScheme y returnPort: cómo se arma la vuelta del regreso central al host de la institución
- * ({@code <returnScheme>://<host>[:<returnPort>]/…}); por defecto {@code https} y sin puerto; en dev y e2e {@code http} y {@code 3000}.
+ * Class: OidcProperties
+ *
+ * Settings of Google and Microsoft sign-in ({@code app.sso}).
+ *
+ * Parameters:
+ *
+ *    callbackBaseUrl    - Origin the {@code redirect_uri} hangs from ({@code <base>/sso/callback/{provider}}).
+ *    googleIssuer       - Google's issuer.
+ *    microsoftAuthority - Microsoft's authority without the {@code /common/v2.0} path.
+ *    timeout            - Cap of each call to the provider.
+ *    flowTtl            - Lifetime of the in-progress flow.
+ *    passTtl            - Lifetime of the one-time pass.
+ *    returnScheme       - Scheme of the way back from the central return to the institution's host
+ *                         ({@code <returnScheme>://<host>[:<returnPort>]/…}); {@code https} by default, {@code http} in dev and e2e.
+ *    returnPort         - Port of that way back; none by default, {@code 3000} in dev and e2e.
+ *    appReturnScheme    - Custom URL scheme of the mobile app, where the flows it started return to; {@code aulasvirtuales} by default.
+ *                         Web schemes are rejected, so an app return can never become a web redirect.
  */
 @ConfigurationProperties("app.sso")
 public record OidcProperties(String callbackBaseUrl, String googleIssuer, String microsoftAuthority,
-                             Duration timeout, Duration flowTtl, Duration passTtl, String returnScheme, String returnPort) {
+                             Duration timeout, Duration flowTtl, Duration passTtl, String returnScheme, String returnPort,
+                             String appReturnScheme) {
 
     public OidcProperties {
         if (callbackBaseUrl == null || callbackBaseUrl.isBlank()) callbackBaseUrl = "https://aulasvirtuales.cloud";
@@ -28,14 +41,53 @@ public record OidcProperties(String callbackBaseUrl, String googleIssuer, String
         if (!returnPort.isEmpty() && (!returnPort.matches("[1-9][0-9]{0,4}") || Integer.parseInt(returnPort) > 65535)) {
             throw new IllegalArgumentException("app.sso.return-port: 1-65535 or empty");
         }
+        appReturnScheme = appReturnScheme == null || appReturnScheme.isBlank() ? "aulasvirtuales" : appReturnScheme.trim();
+        if (!appReturnScheme.matches("[a-z][a-z0-9+.-]*") || appReturnScheme.equals("http") || appReturnScheme.equals("https")) {
+            throw new IllegalArgumentException("app.sso.app-return-scheme: a custom lowercase URL scheme, not http or https");
+        }
     }
 
-    /** {@code <returnScheme>://<host>[:<returnPort>]}: origen de la vuelta a la institución (sin barra final). */
+    /**
+     * Function: returnOrigin
+     *
+     * Parameters:
+     *
+     *    host - Institution's host.
+     *
+     * Returns:
+     *
+     *    {@code <returnScheme>://<host>[:<returnPort>]}: origin of the way back to the institution (no trailing slash).
+     */
     public String returnOrigin(String host) {
         return returnScheme + "://" + host + (returnPort.isEmpty() ? "" : ":" + returnPort);
     }
 
-    /** {@code <callbackBaseUrl sin barras finales>/sso/callback/{provider}}: el {@code redirect_uri} registrado en el proveedor. */
+    /**
+     * Function: appReturn
+     *
+     * Parameters:
+     *
+     *    query - Query string of the return, already safe to place in a URL.
+     *
+     * Returns:
+     *
+     *    {@code <appReturnScheme>://sso?<query>}: the way back to the mobile app.
+     */
+    public String appReturn(String query) {
+        return appReturnScheme + "://sso?" + query;
+    }
+
+    /**
+     * Function: redirectUri
+     *
+     * Parameters:
+     *
+     *    provider - Provider ({@code google} or {@code microsoft}).
+     *
+     * Returns:
+     *
+     *    {@code <callbackBaseUrl without trailing slashes>/sso/callback/{provider}}: the {@code redirect_uri} registered at the provider.
+     */
     public String redirectUri(String provider) {
         return callbackBaseUrl.replaceAll("/+$", "") + "/sso/callback/" + provider;
     }

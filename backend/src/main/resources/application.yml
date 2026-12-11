@@ -237,6 +237,8 @@ app:
     # http and 3000 (the local frontend); in production https and no port.
     return-scheme: ${SSO_RETURN_SCHEME:https}
     return-port: ${SSO_RETURN_PORT:}
+    # Custom URL scheme of the mobile app: flows it started return to <app-return-scheme>://sso?pase=… or ?error=… (never http or https).
+    app-return-scheme: ${SSO_APP_RETURN_SCHEME:aulasvirtuales}
   settings:
     master-key: ${SETTINGS_MASTER_KEY:}
     cache-ttl: 30s
