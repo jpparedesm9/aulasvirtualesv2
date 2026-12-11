@@ -5057,3 +5057,57 @@ Cloudflare no guarda en caché `/api/*` por defecto. Para que los logos no llegu
 1. Pon de nuevo la «URL pública» del Worker en el portal (`https://s3.aulasvirtuales.cloud`) y su origen en `STORAGE_ORIGINS`. Las filas guardan la clave, no la URL: no hay que tocar datos.
 2. `SCORM_CONTENT_BASE_URL` de vuelta al Worker de contenido y `SCORM_BACKEND_DELIVERY=false`; reinicia el backend.
 3. El host de contenido de 60.2 se puede quitar después.
+
+## 61. App móvil, etapa 1: ruta `/bff/app` y regreso del ingreso a la app (**V67 aditiva**, sin etiqueta ni despliegue)
+
+Spec `docs/superpowers/specs/2026-12-11-app-movil-conexion-e-ingreso-diseno.md` · plan `docs/superpowers/plans/2026-12-11-app-movil-conexion-e-ingreso.md` · ADR [[0153-app-movil-flutter-una-app-muchas-instituciones]] (`memory/decisions/0153-app-movil-flutter-una-app-muchas-instituciones.md`). Implementado en `main`, **sin desplegar**. Esta sección es la parte del servidor; la app (`mobile/`) no la publica el despliegue.
+
+**Migración `V67__sso_flow_client.sql` (aditiva):** columna `sso_flow.client` (`web` por defecto, o `app`): quién empezó el ingreso con Google o Microsoft, para devolver a la persona a la web o a la app. Un backend anterior no la escribe y recibe `web`. Flyway 66 → 67.
+
+**Qué cambia en el frontend (Worker público):**
+
+- **Ruta nueva `/bff/app/*` en el host de cada institución**, por donde la app llega al backend. Gemela de `/bff/*` con `Authorization: Bearer`: no lee ni escribe cookies y no comprueba el origen. Solo reenvía `public/`, `auth/` y `tenant/`; `platform/`, y cualquier ruta en un host de plataforma, es `404`. Las rutas del Worker en Cloudflare no cambian.
+- **El regreso central de Google y Microsoft (`/sso/callback/{provider}`) rechaza cualquier dirección que no esté en la lista de permitidas:** `<esquema de la app>://sso…`, o `https` con la ruta `/bff/sso/finish` o `/login` (`http` solo con `COOKIE_SECURE=false`; el host no se comprueba, por los dominios propios). Lo demás acaba en `/?sso_error=failed`. **Afecta también al ingreso web**, así que hay que probarlo (paso 3 de 61.2).
+
+**Variables.** `SSO_APP_RETURN_SCHEME`, el esquema por el que se vuelve a la app. **Por defecto `aulasvirtuales` en los dos lados: no hay que poner nada.** Si se cambia, tiene que ser **idéntico** en:
+
+- el **backend**: añadirlo al entorno del contenedor `app` (`infra/compose.prod.yml` no lo pasa; ponerlo solo en el `.env` no hace nada);
+- el **Worker público**: en `vars` de `frontend/wrangler.jsonc`;
+- y la app, que lo lleva compilado (`mobile/lib/core/config/app_config.dart` y `mobile/android/app/src/main/AndroidManifest.xml`).
+
+Si el backend y el Worker no coinciden, el Worker rechaza el regreso y el ingreso con Google o Microsoft desde la app acaba en la portada con `sso_error=failed`. Ni `http` ni `https` ni un valor que no sea un esquema en minúsculas valen: el backend no arranca y el Worker falla al leer su configuración.
+
+### 61.1 Orden de despliegue: backend ANTES que frontend
+
+Se sigue el flujo de [[como-desplegar]] (§6.5.6 y §6.5.7), con una etiqueta nueva menor: primero el backend (Flyway 66 → 67) y después los Workers. Un backend anterior ignora el `client: "app"` de la app y la devolvería a la web.
+
+### 61.2 Cómo verificar después de desplegar
+
+1. `SELECT max(version::int) FROM flyway_schema_history WHERE success;` devuelve 67.
+2. La ruta de la app (cambia `<institución>` por una real, p. ej. `testing`):
+
+   ```bash
+   # 200 con los datos de la institución
+   curl -s -w '\n%{http_code}\n' https://<institución>.aulasvirtuales.cloud/bff/app/public/tenant
+   # 401: llega al backend, que pide sesión
+   curl -s -o /dev/null -w '%{http_code}\n' https://<institución>.aulasvirtuales.cloud/bff/app/auth/me
+   # 404 los dos: host de plataforma, y prefijo `platform/`
+   curl -s -o /dev/null -w '%{http_code}\n' https://aulasvirtuales.cloud/bff/app/public/tenant
+   curl -s -o /dev/null -w '%{http_code}\n' https://<institución>.aulasvirtuales.cloud/bff/app/platform/tenants
+   ```
+
+3. **Ingreso web con Google o Microsoft** en una institución que lo tenga activo: tiene que terminar dentro de la institución, **no** en `/?sso_error=failed`. Si cae ahí, la lista de permitidos está rechazando la dirección que devuelve el backend (revisar `SSO_RETURN_SCHEME`, que en producción es `https`).
+4. El inicio del ingreso desde la app, en esa misma institución: responde `200` con `authorizationUrl` y `binding` (cambia `google` por `microsoft` si es el que tiene; un `422` es que ese proveedor no está activo). El flujo que crea caduca solo a los 10 minutos.
+
+   ```bash
+   curl -s -X POST -H 'content-type: application/json' -d '{"provider":"google","client":"app"}' \
+     https://<institución>.aulasvirtuales.cloud/bff/app/auth/sso/start
+   ```
+
+El regreso completo a la app (cuentas reales de Google y Microsoft, en un teléfono) **no se ha probado nunca**.
+
+### 61.3 Vuelta atrás
+
+- **V67 es aditiva:** la imagen anterior del backend arranca con ella; no hay nada que deshacer.
+- Volver atrás los Workers quita `/bff/app`: la app deja de funcionar y la web sigue igual.
+- Volver atrás solo el backend: la web y el ingreso con contraseña de la app siguen; el ingreso con Google o Microsoft desde la app deja de volver a ella.
