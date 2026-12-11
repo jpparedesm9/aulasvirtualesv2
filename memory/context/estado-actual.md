@@ -8,7 +8,7 @@ tags: [contexto, app-movil, flutter, nexora, disenador-ia, propuesta, manual-loc
 
 # Estado actual
 
-> [!note] 2026-12-11: app móvil en Flutter, etapa 1 construida y probada en simulador y emulador ([[0153-app-movil-flutter-una-app-muchas-instituciones]]); en `main` local, sin `push` ni despliegue
+> [!note] 2026-12-11: app móvil en Flutter, etapa 1 construida y probada en simulador y emulador ([[0153-app-movil-flutter-una-app-muchas-instituciones]]); en `main`, sin desplegar
 > Conectar institución (dirección o QR), ingreso con contraseña y Google/Microsoft, varias instituciones, inicio mínimo y configuración. En `mobile/`; backend (migración V67) y frontend (`/bff/app`, regreso del SSO a la app) incluidos. Cómo ejecutarla: `mobile/README.md`. Diseño: `docs/superpowers/specs/2026-12-11-app-movil-conexion-e-ingreso-diseno.md`; plan: `docs/superpowers/plans/2026-12-11-app-movil-conexion-e-ingreso.md`.
 >
 > **Verificado de verdad** contra una pila local desechable, con un usuario de ejemplo:
@@ -19,7 +19,9 @@ tags: [contexto, app-movil, flutter, nexora, disenador-ia, propuesta, manual-loc
 >
 > **Sin verificar:** Google y Microsoft con cuentas reales; en Android la ida y vuelta del SSO por el navegador (Chrome recién instalado pide aceptar sus condiciones; solo se probó que el regreso `aulasvirtuales://sso?error=…` llega a la app); leer un QR con una cámara; teléfonos físicos; compilaciones de publicación.
 >
-> **Pendiente:** un SVG con `<pattern>` enorme todavía no se rechaza al guardar el logo; el aviso de la cámara en iOS solo está en español; con la letra al máximo en iOS la etiqueta «Correo o usuario» se corta; Android firma la versión de publicación con las claves de depuración. La imagen Docker del frontend no compila (`contrast.test.ts` importa un archivo de `backend/`; es anterior a esta función).
+> **Revisión final (2026-12-11):** la app rechaza los logos SVG que usan `<pattern>` y muestra las iniciales; el servidor tiene su sección de despliegue (`docs/deploy.md` §61).
+>
+> **Pendiente antes de repartir la app** (lista completa en [[backlog]]): enlaces verificados (App Links / Universal Links); el aviso de la cámara en iOS solo está en español; con la letra al máximo en iOS la etiqueta «Correo o usuario» se corta; Android firma la versión de publicación con las claves de depuración. La imagen Docker del frontend no compila (`contrast.test.ts` importa un archivo de `backend/`; es anterior a esta función).
 
 > [!note] 2026-12-09: `v2.24.0` desplegada a producción (Workers opcionales, perfil `classroom` de Nexora, detalle del error de CORS)
 > Etiqueta `v2.24.0` sobre `af32ebd0` (CI nº 56 en verde), con `approve v2.24.0 120` del usuario en el host. `Release` nº 10 en verde. Comprobado desde fuera: readiness `200`, portada `200`, admin `302`; `GET /api/public/files/<clave prv/>` da `404` y `/api/dev/scorm/*` no existe (`401`, `SCORM_BACKEND_DELIVERY` apagado). Producción sigue con los Workers; las reuniones nuevas de Nexora usan el perfil `classroom`.
