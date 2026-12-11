@@ -24,6 +24,7 @@
   "addInstitution": "Add institution",
   "sessionExpired": "Session expired",
   "signedOut": "Signed out",
+  "institutionOptions": "Options for {name}",
   "removeInstitution": "Remove institution",
   "removeConfirm": "Remove {name} from this phone?",
   "cancel": "Cancel",

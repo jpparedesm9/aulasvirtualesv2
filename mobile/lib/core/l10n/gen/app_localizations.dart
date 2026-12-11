@@ -239,6 +239,12 @@ abstract class AppLocalizations {
   /// **'Sin sesión'**
   String get signedOut;
 
+  /// No description provided for @institutionOptions.
+  ///
+  /// In es, this message translates to:
+  /// **'Opciones de {name}'**
+  String institutionOptions(String name);
+
   /// No description provided for @removeInstitution.
   ///
   /// In es, this message translates to:

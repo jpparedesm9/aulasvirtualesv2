@@ -24,6 +24,14 @@
   "addInstitution": "Agregar institución",
   "sessionExpired": "Sesión vencida",
   "signedOut": "Sin sesión",
+  "institutionOptions": "Opciones de {name}",
+  "@institutionOptions": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "removeInstitution": "Quitar institución",
   "removeConfirm": "¿Quitar {name} de este teléfono?",
   "@removeConfirm": {

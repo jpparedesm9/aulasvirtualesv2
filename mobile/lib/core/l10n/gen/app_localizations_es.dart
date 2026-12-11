@@ -85,6 +85,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get signedOut => 'Sin sesión';
 
   @override
+  String institutionOptions(String name) {
+    return 'Opciones de $name';
+  }
+
+  @override
   String get removeInstitution => 'Quitar institución';
 
   @override

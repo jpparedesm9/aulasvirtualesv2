@@ -16,8 +16,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/session/account.dart';
 import '../../../core/session/accounts_controller.dart';
-import '../../../core/session/institution_api.dart';
-import '../../../core/session/institution_brand.dart';
+import '../../../core/session/brand_refresh.dart';
 import '../../../core/session/session_manager.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/error_text.dart';
@@ -62,7 +61,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void initState() {
     super.initState();
     final account = ref.read(accountsProvider).active;
-    if (account != null) _refreshBrand(account);
+    if (account != null) ref.read(brandRefresherProvider).refresh(account);
   }
 
   @override
@@ -70,25 +69,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _user.dispose();
     _password.dispose();
     super.dispose();
-  }
-
-  /// Saves the name and logo of the institution if they changed. A failure is
-  /// ignored: what is saved stays on screen.
-  Future<void> _refreshBrand(Account account) async {
-    final client = ref.read(apiClientProvider(account.origin));
-    final InstitutionBrand? brand;
-    try {
-      brand = await InstitutionApi(client).refreshBrand(account);
-    } on Failure {
-      return;
-    }
-    if (brand == null || !mounted) return;
-    // Applied to the account as it is now: its session may have changed while
-    // the institution was asked. A host that now claims to be another
-    // institution changes nothing.
-    final current = ref.read(accountsProvider).byId(account.id);
-    if (current == null || current.tenantId != brand.tenantId) return;
-    await ref.read(accountsProvider.notifier).save(current.withBrand(brand));
   }
 
   Future<void> _signIn(Account account) async {

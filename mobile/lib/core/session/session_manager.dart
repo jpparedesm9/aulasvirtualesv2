@@ -8,6 +8,8 @@
 /// account.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../errors/failure.dart';
@@ -168,17 +170,38 @@ class SessionManager {
   /// Closes the session. The phone is cleared first and always; then the server
   /// is asked to revoke the refresh token, and a failure there is ignored.
   Future<void> signOut(String accountId) async {
+    final revoke = await _clear(accountId);
+    await revoke();
+  }
+
+  /// Function: removeAccount
+  ///
+  /// Closes the session and forgets the institution. It completes as soon as the
+  /// phone is cleared; the server is asked to revoke the refresh token behind.
+  Future<void> removeAccount(String accountId) async {
+    // In this order: removing deletes the token the revoke needs.
+    final revoke = await _clear(accountId);
+    unawaited(revoke());
+    await _accounts.remove(accountId);
+  }
+
+  /// Removes the session from the phone.
+  ///
+  /// Returns what is left to do, asking the server to revoke it, which keeps its
+  /// own copy of the refresh token.
+  Future<Future<void> Function()> _clear(String accountId) async {
+    Future<void> nothing() async {}
     final account = _find(accountId);
-    if (account == null) return;
+    if (account == null) return nothing;
     final accessToken = _accessTokens[accountId];
     _newGeneration(accountId);
     final marked = _accounts.markSignedOut(accountId);
     final refreshToken = await _readToken(accountId);
     await _deleteToken(accountId);
     await marked;
-    if (refreshToken != null) {
-      await _revoke(_client(account), refreshToken, accessToken);
-    }
+    if (refreshToken == null) return nothing;
+    final client = _client(account);
+    return () => _revoke(client, refreshToken, accessToken);
   }
 
   Future<String> _startRefresh(String accountId) {

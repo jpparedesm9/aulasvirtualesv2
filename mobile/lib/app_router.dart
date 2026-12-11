@@ -14,7 +14,9 @@ import 'core/router/guard.dart';
 import 'core/router/routes.dart';
 import 'core/session/accounts_controller.dart';
 import 'features/auth/presentation/login_screen.dart';
+import 'features/home/presentation/home_screen.dart';
 import 'features/institutions/presentation/connect_screen.dart';
+import 'features/institutions/presentation/institutions_screen.dart';
 import 'features/institutions/presentation/scan_screen.dart';
 
 /// Function: buildRouter
@@ -53,16 +55,19 @@ GoRouter buildRouter(Ref ref, {String? initialLocation}) {
         path: Routes.login,
         builder: (context, state) => const LoginScreen(),
       ),
-      for (final (path, title) in <(String, String Function(AppLocalizations))>[
-        (Routes.home, (l10n) => l10n.homeTitle),
-        (Routes.institutions, (l10n) => l10n.institutionsTitle),
-        (Routes.settings, (l10n) => l10n.settingsTitle),
-      ])
-        GoRoute(
-          path: path,
-          builder: (context, state) =>
-              _Placeholder(title(AppLocalizations.of(context))),
-        ),
+      GoRoute(
+        path: Routes.home,
+        builder: (context, state) => const HomeScreen(),
+      ),
+      GoRoute(
+        path: Routes.institutions,
+        builder: (context, state) => const InstitutionsScreen(),
+      ),
+      GoRoute(
+        path: Routes.settings,
+        builder: (context, state) =>
+            _Placeholder(AppLocalizations.of(context).settingsTitle),
+      ),
     ],
   );
   ref.onDispose(() {
