@@ -2,13 +2,15 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-12-11
+actualizado: 2026-12-12
 tags: [contexto, app-movil, flutter, nexora, disenador-ia, propuesta, manual-local, intellij, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc, cursos, administracion, tabla]
 ---
 
 # Estado actual
 
-> [!note] 2026-12-11: diseñador de clases con IA, etapa 1 «Describir» construida; en `main`, sin desplegar y apagada por institución ([[0155-disenador-de-clases-modulo-propio-e-interruptor-por-institucion]])
+> [!success] 2026-12-12: **v3.1.0 desplegada en producción (OVH)** — diseñador de clases con IA, etapa 1 «Describir», apagado por institución. Etiqueta `v3.1.0` sobre `44dfea3f`, `Release` nº 12 verde (reintento de `backend`/`workers`), Flyway V68→V69, 3 réplicas `backend:v3.1.0` sanas (`infra-app-37`, `-38`, `infra-platform-app-1`), portada 200, admin 302, Workers desplegados. Para verlo: encender el interruptor de cada institución en la consola. El primer intento falló porque los secretos `DEPLOY_SSH_HOST`/`_KNOWN_HOSTS` seguían apuntando al Hetzner (ver [[como-desplegar]]).
+
+> [!note] 2026-12-11: diseñador de clases con IA, etapa 1 «Describir» construida; apagada por institución ([[0155-disenador-de-clases-modulo-propio-e-interruptor-por-institucion]])
 > Primera pantalla del diseñador, aprobada por el cliente. En la cabecera de la unidad, el docente con permiso de edición ve el botón «Diseñar con IA» (degradado iris) que abre `/courses/{curso}/units/{unidad}/design`: objetivo, duración, nivel, idioma, tono, apartados y fuentes de texto pegado (máximo 5). «Guardar borrador» guarda; «Proponer plan» guarda y lleva a un paso 2 que solo avisa que el plan con IA llega en la etapa siguiente (aún no se llama a la IA). Se retiró del diseño el «Formato de la lección principal».
 >
 > **Interruptor por institución, apagado de fábrica:** se enciende en la consola de la plataforma (tarjeta «Diseñador de clases con IA» en la página del tenant). Apagado, no hay botón y las rutas dan 404. Backend: módulo `designer`, migración `V69` (`unit_design`, `unit_design_source`, `designer_access`, RLS forzada; `designer_access` fuera del respaldo). Por eso desplegar una etiqueta no cambia nada para nadie hasta encenderlo.

@@ -8,6 +8,11 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Despliegue v3.1.0: un `Permission denied (publickey)` del CI no siempre es la llave (2026-12-12) — ver [[como-desplegar]]
+- El job `backend` falló a los 8 s con `Permission denied (publickey)` y la llave estaba bien en OVH. El sshd de OVH no mostraba **ningún** intento de GitHub; el del Hetzner sí (IP de Azure a las 23:36 hora de Guayaquil). Los secretos `DEPLOY_SSH_HOST` y `DEPLOY_SSH_KNOWN_HOSTS` seguían apuntando al Hetzner pese a que la nota decía lo contrario. Lección: **contrastar los registros de ambos servidores** antes de tocar `authorized_keys`, y no fiarse de una nota que dice que un secreto «ya apunta» a un sitio sin verlo.
+- Un `known_hosts` del Hetzner permite llegar hasta la autenticación, por eso el error fue de llave y no de huella del host.
+- El `approve` no se gasta si el script no arranca: tras corregir los secretos bastó «Re-run failed jobs» sobre el mismo `Release`, sin etiqueta nueva.
+
 ## Diseñador de clases, etapa 1: lo que enseñó construirlo con subagentes (2026-12-11) — ver [[0155-disenador-de-clases-modulo-propio-e-interruptor-por-institucion]]
 - **Un espacio de nombres de i18n nuevo no sirve hasta registrarlo en su zona.** `frontend/src/i18n/zones.ts` decide qué mensajes carga cada ruta: `designer` va en la zona `course` y `platformDesigner` en la `console`. Sin registrar, la pantalla enseña las claves en crudo y las pruebas con proveedor local siguen en verde. Un revisor lo cazó en la tarea 6.
 - **Los tipos generados viejos de `.next/` rompen `pnpm typecheck`.** Tras retirar una página (`settings/bunny`), `.next/types` y `.next/dev/types` seguían apuntando a ella. Son carpetas ignoradas por git: se borran y el chequeo vuelve a verde.
