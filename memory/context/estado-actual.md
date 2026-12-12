@@ -8,6 +8,15 @@ tags: [contexto, app-movil, flutter, nexora, disenador-ia, propuesta, manual-loc
 
 # Estado actual
 
+> [!note] 2026-12-11: diseñador de clases con IA, etapa 1 «Describir» construida; en `main`, sin desplegar y apagada por institución ([[0155-disenador-de-clases-modulo-propio-e-interruptor-por-institucion]])
+> Primera pantalla del diseñador, aprobada por el cliente. En la cabecera de la unidad, el docente con permiso de edición ve el botón «Diseñar con IA» (degradado iris) que abre `/courses/{curso}/units/{unidad}/design`: objetivo, duración, nivel, idioma, tono, apartados y fuentes de texto pegado (máximo 5). «Guardar borrador» guarda; «Proponer plan» guarda y lleva a un paso 2 que solo avisa que el plan con IA llega en la etapa siguiente (aún no se llama a la IA). Se retiró del diseño el «Formato de la lección principal».
+>
+> **Interruptor por institución, apagado de fábrica:** se enciende en la consola de la plataforma (tarjeta «Diseñador de clases con IA» en la página del tenant). Apagado, no hay botón y las rutas dan 404. Backend: módulo `designer`, migración `V69` (`unit_design`, `unit_design_source`, `designer_access`, RLS forzada; `designer_access` fuera del respaldo). Por eso desplegar una etiqueta no cambia nada para nadie hasta encenderlo.
+>
+> **Verificado:** `./mvnw verify` completo (5650 pruebas, 0 fallos), frontend 5918 pruebas, lint y tipos limpios, presupuesto de bundle OK (ruta nueva 253 KB). Cada tarea y la rama completa pasaron revisión; la revisión final no halló nada crítico y sus arreglos están dentro. Diseño: `docs/superpowers/specs/2026-12-11-disenador-de-clases-etapa-1-describir-diseno.md`; plan: `docs/superpowers/plans/2026-12-11-disenador-de-clases-etapa-1-describir.md`.
+>
+> **Pendiente (etapa 2 en adelante):** plan con IA, generación de contenido, más fuentes (archivos, enlaces). Menores aplazados: el menú de la app y «Atrás» del navegador no avisan de cambios sin guardar; el borrador no se refresca si otro docente guarda a la vez; la lista de fuentes no se actualiza sola tras un 404 de otra pestaña.
+
 > [!note] 2026-12-11: `v3.0.0` desplegada a producción en OVH: Bunny Stream retirado ([[0154-retirar-bunny-stream]]) y servidor de la app móvil (`V67`)
 > Etiqueta `v3.0.0` sobre `da25cc83` (CI nº 60 en verde). Producción tenía **0 videos de Bunny**; `V68` solo quitó 5 ajustes. Flyway 66 → 68, respaldo `pre-deploy-v3.0.0`. Como `V68` es *breaking*, el job `backend` de `Release` abortó a propósito (la imagen sí se publicó): `deploy.sh` a mano en el CT 103 y Workers con `make deploy-workers` local. Comprobado: readiness `200`, portada `200`, admin `302`, `/platform/console/settings/bunny` `404`, CSP sin Bunny, los 9 videos intactos. La biblioteca en la cuenta de Bunny hay que borrarla allí. Receta: [[como-desplegar]]
 

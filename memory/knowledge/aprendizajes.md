@@ -8,6 +8,13 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Diseñador de clases, etapa 1: lo que enseñó construirlo con subagentes (2026-12-11) — ver [[0155-disenador-de-clases-modulo-propio-e-interruptor-por-institucion]]
+- **Un espacio de nombres de i18n nuevo no sirve hasta registrarlo en su zona.** `frontend/src/i18n/zones.ts` decide qué mensajes carga cada ruta: `designer` va en la zona `course` y `platformDesigner` en la `console`. Sin registrar, la pantalla enseña las claves en crudo y las pruebas con proveedor local siguen en verde. Un revisor lo cazó en la tarea 6.
+- **Los tipos generados viejos de `.next/` rompen `pnpm typecheck`.** Tras retirar una página (`settings/bunny`), `.next/types` y `.next/dev/types` seguían apuntando a ella. Son carpetas ignoradas por git: se borran y el chequeo vuelve a verde.
+- **Un botón que se deshabilita al llegar al tope pierde el foco.** El «Pegar texto» con `disabled` al llegar a 5 fuentes mandaba el foco a `<body>`. Se usa `aria-disabled` más un guardia en el `onClick`.
+- **El tope de fuentes por unidad se cierra con `SELECT … FOR UPDATE` sobre la fila del borrador** (tras un `INSERT … ON CONFLICT DO NOTHING`), en una sola transacción; la prueba lanza dos altas en paralelo y espera `201` + `422`.
+- **Con muchos archivos sin seguimiento en el árbol, el commit de cada tarea lleva rutas explícitas** (nunca `git add -A`).
+
 ## App móvil: lo que solo apareció al ejecutarla de verdad (2026-12-11) — ver [[0153-app-movil-flutter-una-app-muchas-instituciones]]
 - **iOS nombra la app en el aviso de «Ingresar» con `CFBundleName`, no con `CFBundleDisplayName`.** Flutter deja ahí el nombre del paquete (`app`) y el aviso decía «“app” quiere usar … para ingresar». Todas las pruebas estaban en verde; ahora `mobile/test/platform_config_test.dart` exige los dos.
 - **Android no resuelve `*.localhost`** (macOS sí). Para probar en el emulador hace falta un DNS temporal que conteste `127.0.0.1` y arrancarlo con `-dns-server`, más `adb reverse`. Un dominio como `nip.io` no sirve: la app exige `https` fuera de `localhost`.
