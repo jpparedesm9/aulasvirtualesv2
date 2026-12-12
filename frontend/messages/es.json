@@ -170,6 +170,16 @@
     "saveError": "No se pudo guardar el cambio. Inténtalo de nuevo.",
     "loadError": "No se pudo cargar el estado de mantenimiento de esta institución."
   },
+  "platformDesigner": {
+    "title": "Diseñador de clases con IA",
+    "description": "Mientras el recorrido esté en construcción, solo las instituciones con el interruptor encendido lo ven.",
+    "switch": "Diseñador de clases con IA",
+    "enabled": "Activado",
+    "disabled": "Desactivado",
+    "saved": "Diseñador guardado",
+    "error": "No se pudo guardar el cambio. Inténtalo de nuevo.",
+    "loadError": "No se pudo cargar el estado del diseñador de clases de esta institución."
+  },
   "accessibility": {
     "title": "Accesibilidad",
     "subtitle": "Declaración de accesibilidad de {tenant}",

@@ -277,6 +277,8 @@ export interface MaintenanceView {
 }
 /** Platform hold of an institution (`GET|PUT /api/platform/tenants/{id}/maintenance`). */
 export interface PlatformHoldDto { hold: boolean; message: string | null }
+/** Class designer access of an institution (GET/PUT /api/platform/tenants/{id}/designer; platform admins only). */
+export interface DesignerAccessDto { tenantId: string; enabled: boolean }
 
 /** Notices (`/api/tenant/notifications`): mirror of the backend DTOs. */
 export type NotificationMode = 'ALL' | 'IN_APP' | 'NONE';

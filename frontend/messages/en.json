@@ -170,6 +170,16 @@
     "saveError": "Could not save the change. Please try again.",
     "loadError": "Could not load the maintenance state of this institution."
   },
+  "platformDesigner": {
+    "title": "AI class designer",
+    "description": "While the journey is under construction, only institutions with the switch on can see it.",
+    "switch": "AI class designer",
+    "enabled": "On",
+    "disabled": "Off",
+    "saved": "Designer saved",
+    "error": "Could not save the change. Try again.",
+    "loadError": "Could not load the class designer state for this institution."
+  },
   "accessibility": {
     "title": "Accessibility",
     "subtitle": "Accessibility statement of {tenant}",
