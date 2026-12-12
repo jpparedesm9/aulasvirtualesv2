@@ -28,8 +28,9 @@ const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 /**
  * Function: SourcesField
  *
- * Lists the sources of the cached draft. "Paste text" is disabled at `MAX_SOURCES`, with the reason shown as visible help and
- * tied to the button with `aria-describedby`.
+ * Lists the sources of the cached draft. At `MAX_SOURCES` "Paste text" is `aria-disabled` (not `disabled`) so it stays focusable:
+ * adding the fifth source disables it before the dialog hands focus back, and a natively disabled button would drop focus to the
+ * page. The reason is visible help tied to the button with `aria-describedby`, and the click does nothing.
  */
 export function SourcesField({ sectionId, draft }: SourcesFieldProps) {
   const t = useTranslations('designer.sources');
@@ -64,8 +65,9 @@ export function SourcesField({ sectionId, draft }: SourcesFieldProps) {
             ))}
           </ul>
         ) : null}
-        <Button ref={pasteRef} variant="secondary" size="sm" disabled={full} aria-describedby={full ? limitId : undefined}
-          leading={<ClipboardPaste className="size-icon-sm" {...ICON} />} onClick={() => setPasting(true)}>
+        <Button ref={pasteRef} variant="secondary" size="sm" aria-disabled={full || undefined} aria-describedby={full ? limitId : undefined}
+          className="aria-disabled:opacity-50 aria-disabled:hover:bg-fill-subtle aria-disabled:active:scale-100"
+          leading={<ClipboardPaste className="size-icon-sm" {...ICON} />} onClick={() => { if (!full) setPasting(true); }}>
           {t('paste')}
         </Button>
       </div>

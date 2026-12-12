@@ -68,19 +68,26 @@ describe('SourcesField', () => {
   it('pasteButtonDisabledAtFiveSourcesWithTheReason', () => {
     render(<SourcesField sectionId="s2" draft={draft([1, 2, 3, 4, 5].map((n) => source(n)))} />);
     const paste = screen.getByRole('button', { name: 'Pegar texto' });
-    expect(paste).toBeDisabled();
+    // aria-disabled, not disabled: the button stays in the tab order so focus can land on it (see the paste dialog test).
+    expect(paste).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText('Ya agregaste las 5 fuentes permitidas.')).toBeVisible();
     expect(paste).toHaveAccessibleDescription('Ya agregaste las 5 fuentes permitidas.');
   });
 
+  it('clickingPasteAtTheLimitDoesNotOpenTheDialog', async () => {
+    render(<SourcesField sectionId="s2" draft={draft([1, 2, 3, 4, 5].map((n) => source(n)))} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Pegar texto' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('pasteButtonIsEnabledBelowTheLimitWithoutTheReason', () => {
     render(<SourcesField sectionId="s2" draft={draft([1, 2, 3, 4].map((n) => source(n)))} />);
-    expect(screen.getByRole('button', { name: 'Pegar texto' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Pegar texto' })).not.toHaveAttribute('aria-disabled');
     expect(screen.queryByText('Ya agregaste las 5 fuentes permitidas.')).toBeNull();
   });
 
   it('noFileOrVideoButtons', () => {
     render(<SourcesField sectionId="s2" draft={draft([source(1)])} />);
-    expect(screen.queryByRole('button', { name: /archivo|adjuntar|video|subir/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /archivo|adjuntar|video|subir|file|upload|attach/i })).toBeNull();
   });
 });

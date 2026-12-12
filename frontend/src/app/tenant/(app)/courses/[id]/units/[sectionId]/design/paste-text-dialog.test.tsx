@@ -61,6 +61,48 @@ describe('PasteTextDialog', () => {
     expect(pasteButton()).toHaveFocus();
   });
 
+  it('focusLandsOnPasteTextOrLimitNoticeWhenFifthSourceIsAdded', async () => {
+    const four = [1, 2, 3, 4].map((n): DesignSource => ({ id: `src${n}`, kind: 'TEXT', title: `Fuente ${n}`, words: 3 }));
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json(draft([...four, { id: 'src5', kind: 'TEXT', title: 'Quinta', words: 2 }])));
+    render(<DescribeStep sectionId="s2" draft={draft(four)} courseHref="/courses/c1" onProposed={vi.fn()} />);
+    const dialog = await openDialog();
+    await userEvent.type(titleInput(dialog), 'Quinta');
+    await userEvent.type(bodyInput(dialog), 'Texto de la quinta');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Agregar' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // At the limit «Pegar texto» is aria-disabled, so it can still take focus; focus must never fall to the page.
+    expect(pasteButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(pasteButton());
+  });
+
+  it('cannotBeDismissedWhileTheSourceIsBeingSaved', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      await gate;
+      return Response.json(draft([{ id: 'src1', kind: 'TEXT', title: body.title, words: 4 }]));
+    });
+    step();
+    const dialog = await openDialog();
+    await userEvent.type(titleInput(dialog), 'Guía');
+    await userEvent.type(bodyInput(dialog), 'Texto de la guía');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Agregar' }));
+
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled());
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('list', { name: 'Fuentes agregadas' })).toHaveTextContent('Guía');
+  });
+
   it('emptiesTheFieldsWhenTheDialogIsOpenedAgain', async () => {
     step();
     let dialog = await openDialog();

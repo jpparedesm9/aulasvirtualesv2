@@ -3,6 +3,8 @@ import { useTranslations } from 'next-intl';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Dialog, DialogContent, DialogFooter, Field, Input, Textarea } from '@/components/ui';
 import { useAddSource } from '@/lib/designer/hooks';
+import type { DesignDraft } from '@/lib/designer/types';
+import type { UseMutationResult } from '@tanstack/react-query';
 import { SOURCE_BODY_MAX, SOURCE_TITLE_MAX } from '@/lib/designer/types';
 import { materialErrorMessage } from '@/lib/material/errors';
 
@@ -23,15 +25,17 @@ export interface PasteTextDialogProps {
  * Function: PasteTextDialog
  *
  * Controlled dialog. The form lives inside the content, so closing the dialog unmounts it and the next opening starts empty.
+ * While the source is being saved the dialog cannot be dismissed (Escape, the close button and Cancel are ignored).
  * Focus goes back to whoever opened it (the "Paste text" button) through the shared dialog focus return.
  */
 export function PasteTextDialog({ open, onOpenChange, sectionId }: PasteTextDialogProps) {
   const t = useTranslations('designer.sources');
   const tc = useTranslations('common');
+  const add = useAddSource(sectionId);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (next || !add.isPending) onOpenChange(next); }}>
       <DialogContent title={t('dialogTitle')} description={t('dialogBody')} closeLabel={tc('close')}>
-        <PasteForm sectionId={sectionId} onClose={() => onOpenChange(false)} />
+        <PasteForm add={add} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -40,12 +44,11 @@ export function PasteTextDialog({ open, onOpenChange, sectionId }: PasteTextDial
 /** Type: FormErrors - Inline errors of the form (a missing title or text). */
 type FormErrors = { title?: boolean; body?: boolean };
 
-function PasteForm({ sectionId, onClose }: { sectionId: string; onClose: () => void }) {
+function PasteForm({ add, onClose }: { add: UseMutationResult<DesignDraft, Error, { title: string; body: string }>; onClose: () => void }) {
   const t = useTranslations('designer.sources');
   const tc = useTranslations('common');
   const tm = useTranslations('material');
   const te = useTranslations('errors');
-  const add = useAddSource(sectionId);
   const uid = useId();
   const titleRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -82,7 +85,7 @@ function PasteForm({ sectionId, onClose }: { sectionId: string; onClose: () => v
       </Field>
       {serverError ? <Alert tone="danger">{serverError}</Alert> : null}
       <DialogFooter className="mt-0">
-        <Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button>
+        <Button variant="secondary" disabled={add.isPending} onClick={onClose}>{tc('cancel')}</Button>
         <Button type="submit" loading={add.isPending}>{t('add')}</Button>
       </DialogFooter>
     </form>
