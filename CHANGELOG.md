@@ -5,6 +5,12 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+## v3.1.0 (2026-12-11)
+
+- designer: **diseñador de clases con IA, etapa 1 «Describir»** (ADR-0155; migración **V69 aditiva**, Flyway 68 → 69: `unit_design`, `unit_design_source`, `designer_access`, con RLS forzada; `designer_access` queda fuera del respaldo). El docente con permiso de edición ve «Diseñar con IA» en la cabecera de la unidad y abre `/courses/{curso}/units/{unidad}/design`: objetivo, duración, nivel, idioma, tono, apartados y hasta 5 fuentes de texto pegado; «Proponer plan» guarda y avisa que el plan con IA llega en la etapa siguiente (aún no se llama a ningún modelo). API nueva: `GET`/`PUT /api/tenant/sections/{id}/design`, `POST`/`DELETE …/design/sources`, `GET /api/tenant/designer/availability`.
+- platform: **interruptor por institución, apagado de fábrica** (`GET`/`PUT /api/platform/tenants/{id}/designer`, auditado `designer.access.update`; tarjeta «Diseñador de clases con IA» en la página del tenant de la consola). Apagado, no hay botón y las rutas dan 404; por eso desplegar no cambia nada para nadie hasta encenderlo en cada institución.
+- frontend: variante `ai` del botón (degradado iris) y ruta nueva `…/units/[sectionId]/design` (253 KB, dentro del presupuesto).
+
 ## v3.0.0 (2026-12-11)
 
 - despliegue: **desplegada el 2026-12-11 en el servidor OVH** (etiqueta sobre `da25cc83`, CI nº 60 en verde). Producción no tenía videos de Bunny. `deploy.sh` a mano en el CT 103 (Flyway 66 → 68, respaldo `pre-deploy-v3.0.0`) y Workers con `make deploy-workers`. Comprobado: readiness `200`, portada `200`, admin `302`.
