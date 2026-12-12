@@ -221,6 +221,15 @@ class DesignSourcesTest extends DesignerTestSupport {
     }
 
     @Test
+    void teacherOfAnotherCourseGets403() {
+        String id = TenantApi.json(added(sectionId, "Fuente", "texto"), "$.sources[0].id");
+        String outsider = teacherOfAnotherCourse();
+        assertThat(addSource(outsider, sectionId, "Intrusa", "texto")).hasStatus(403);
+        assertThat(removeSource(outsider, sectionId, id)).hasStatus(403);
+        assertThat(titles(ok(getDesign(teacher, sectionId)))).containsExactly("Fuente");
+    }
+
+    @Test
     void switchOffGives404() {
         String id = TenantApi.json(added(sectionId, "Fuente", "texto"), "$.sources[0].id");
 

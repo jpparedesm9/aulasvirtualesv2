@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
  * Class: DesignerBackupContributor
  *
  * Backs up the class designer drafts and their sources. It runs after the course material (order 70), whose units
- * ({@code course_section}) the drafts reference, and before the quizzes (76). The sources follow their draft, so the parent row
+ * ({@code course_section}) the drafts reference, and before the activity modules (75+). The sources follow their draft, so the parent row
  * is always inserted first.
  *
  * {@code designer_access} is left out on purpose: the switch is set by the platform, and restoring a backup must not change it.

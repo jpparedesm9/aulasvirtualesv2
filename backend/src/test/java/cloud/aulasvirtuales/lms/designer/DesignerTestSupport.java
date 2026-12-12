@@ -107,6 +107,22 @@ public abstract class DesignerTestSupport extends AbstractIntegrationTest {
         return TenantApi.json(s, "$.id");
     }
 
+    /**
+     * Function: teacherOfAnotherCourse
+     *
+     * Creates a second course in the main institution and a teacher who is enrolled only in that course.
+     *
+     * Returns:
+     *
+     *    The access token of that teacher, who has no role in the main course.
+     */
+    protected String teacherOfAnotherCourse() {
+        String other = course(api, admin, "DSG9", "Otro curso del colegio");
+        UUID otherTeacher = UUID.fromString(api.createUser(admin, "profe-otro"));
+        enrol(api, admin, other, otherTeacher, "teacher");
+        return api.login("profe-otro", "ClaveUser123");
+    }
+
     /** Creates another unit of the main course as the main teacher; returns its id. */
     protected String newUnit() { return section(api, teacher, courseId); }
 

@@ -164,6 +164,14 @@ class DesignDraftTest extends DesignerTestSupport {
     }
 
     @Test
+    void teacherOfAnotherCourseGets403() {
+        String outsider = teacherOfAnotherCourse();
+        assertThat(getDesign(outsider, sectionId)).hasStatus(403);
+        assertThat(putDesign(outsider, sectionId, brief("x", 2, "", "es", "WARM"))).hasStatus(403);
+        assertThat(TenantApi.<Boolean>json(ok(getDesign(teacher, sectionId)), "$.saved")).isFalse();
+    }
+
+    @Test
     void unknownSectionIs404() {
         String unknown = java.util.UUID.randomUUID().toString();
         assertThat(getDesign(teacher, unknown)).hasStatus(404);
