@@ -36,7 +36,7 @@ function mockApi(cal: CalendarPage = page({ deadlines: [deadline({ itemId: 'c', 
 }
 
 const view = (over: Partial<Parameters<typeof UnitView>[0]> = {}) => {
-  // En producción la ruta es la de la página abierta; aquí sigue a `sectionId` salvo que una prueba la mueva a propósito.
+  // In production the route is the open page's; here it follows `sectionId` unless a test moves it on purpose.
   nav.path = `/courses/c1/units/${over.sectionId ?? 's2'}`;
   return render(<UnitView courseId="c1" course={course} sectionId="s2" view="student" canEdit={false} timezone="America/Guayaquil" initialMaterial={units} {...over} />);
 };
@@ -230,7 +230,7 @@ describe('UnitView', () => {
     nav.push.mockClear();
     await userEvent.click(screen.getByRole('button', { name: /Vídeo: la recta/ }));
     expect(nav.push).toHaveBeenCalledWith('/courses/c1/learn?item=b&preview=1');
-    // La lista de unidades del editor también muestra la bloqueada (está programada).
+    // The editor's unit list also shows the locked one (it is scheduled).
     expect(within(screen.getByRole('navigation', { name: 'Unidades' })).getByRole('link', { name: /Matrices/ })).toBeInTheDocument();
   });
 
@@ -256,9 +256,9 @@ describe('UnitView', () => {
   });
 
   describe('clock', () => {
-    // «Clase en vivo» de la unidad: 15:00Z–16:00Z del 3 de noviembre de 2026; «Unirse» desde las 14:45Z.
+    // The unit's live class: 15:00Z-16:00Z on 3 November 2026; the join button is available from 14:45Z.
     const live = () => mockApi(page({ events: [event({ section: unit })] }));
-    // Solo el reloj y el intervalo: las esperas de Testing Library y de React Query siguen con temporizadores reales.
+    // Only the clock and the interval: Testing Library and React Query waits keep using real timers.
     beforeEach(() => vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }));
     afterEach(() => vi.useRealTimers());
 
@@ -281,7 +281,7 @@ describe('UnitView', () => {
       expect(await within(region).findByRole('heading', { level: 3, name: 'Clase en vivo' })).toBeInTheDocument();
       expect(within(region).getByRole('link', { name: 'Unirse' })).toBeInTheDocument();
       expect(screen.getByText(/^Próxima clase:/)).toBeInTheDocument();
-      // Al terminar deja de ser la próxima clase.
+      // Once it ends it is no longer the next class.
       act(() => { vi.advanceTimersByTime(31 * 60_000); });
       expect(within(region).queryByRole('heading', { level: 3, name: 'Clase en vivo' })).toBeNull();
       expect(within(region).getByText('No hay clases programadas')).toBeInTheDocument();

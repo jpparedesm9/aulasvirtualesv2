@@ -2,10 +2,12 @@
 import { useTranslations } from 'next-intl';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Dialog, DialogContent, DialogFooter, Field, Input, Textarea } from '@/components/ui';
-import { useAddSource } from '@/lib/designer/hooks';
+import { designerApi } from '@/lib/designer/api';
+import { designKey, useAddSource } from '@/lib/designer/hooks';
 import type { DesignDraft } from '@/lib/designer/types';
-import type { UseMutationResult } from '@tanstack/react-query';
+import { useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { SOURCE_BODY_MAX, SOURCE_TITLE_MAX } from '@/lib/designer/types';
+import { isApiError } from '@/lib/api/problem';
 import { materialErrorMessage } from '@/lib/material/errors';
 
 /**
@@ -35,7 +37,7 @@ export function PasteTextDialog({ open, onOpenChange, sectionId }: PasteTextDial
   return (
     <Dialog open={open} onOpenChange={(next) => { if (next || !add.isPending) onOpenChange(next); }}>
       <DialogContent title={t('dialogTitle')} description={t('dialogBody')} closeLabel={tc('close')}>
-        <PasteForm add={add} onClose={() => onOpenChange(false)} />
+        <PasteForm add={add} sectionId={sectionId} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -44,7 +46,8 @@ export function PasteTextDialog({ open, onOpenChange, sectionId }: PasteTextDial
 /** Type: FormErrors - Inline errors of the form (a missing title or text). */
 type FormErrors = { title?: boolean; body?: boolean };
 
-function PasteForm({ add, onClose }: { add: UseMutationResult<DesignDraft, Error, { title: string; body: string }>; onClose: () => void }) {
+function PasteForm({ add, sectionId, onClose }: { add: UseMutationResult<DesignDraft, Error, { title: string; body: string }>; sectionId: string; onClose: () => void }) {
+  const qc = useQueryClient();
   const t = useTranslations('designer.sources');
   const tc = useTranslations('common');
   const tm = useTranslations('material');
@@ -68,7 +71,13 @@ function PasteForm({ add, onClose }: { add: UseMutationResult<DesignDraft, Error
       await add.mutateAsync({ title: title.trim(), body: body.trim() });
       onClose();
     } catch (err) {
-      setServerError(materialErrorMessage(err, tm, te('generic')));
+      if (isApiError(err) && (err.status === 404 || (err.code === 'VALIDATION' && err.problem?.field === 'sources'))) {
+        // The list on screen is stale (a source was added from another tab, or the draft is gone): re-read it from the server.
+        void designerApi.get(sectionId).then((fresh) => qc.setQueryData(designKey(sectionId), fresh)).catch(() => undefined);
+      }
+      setServerError(isApiError(err) && err.code === 'VALIDATION' && err.problem?.field === 'sources'
+        ? t('limit')
+        : materialErrorMessage(err, tm, te('generic')));
     }
   };
 

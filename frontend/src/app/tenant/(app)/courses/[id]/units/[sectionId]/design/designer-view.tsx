@@ -98,7 +98,7 @@ export function DesignerView({ courseId, course, unit, draft, step }: DesignerVi
       </header>
       {step === 'plan'
         ? <PlanStep backHref={designHref} />
-        : <DescribeStep sectionId={unit.id} draft={current} courseHref={courseHref} onDirtyChange={setDirty} onProposed={() => router.push(`${designHref}?step=plan`)} />}
+        : <DescribeStep sectionId={unit.id} draft={current} onDirtyChange={setDirty} onProposed={() => router.push(`${designHref}?step=plan`)} />}
       {dialog}
     </div>
   );

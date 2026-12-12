@@ -19,12 +19,12 @@ vi.mock('next-intl/server', () => ({
 }));
 vi.mock('@/lib/auth/server', () => ({
   requireSession: mocks.requireSession,
-  // Versión mínima del helper real: el principal nulo es 404 y el resto se espera en paralelo.
+  // Minimal version of the real helper: a null principal is a 404 and the rest is awaited in parallel.
   loadWithPrimary: async (primary: Promise<unknown>, rest: Promise<unknown>[]) => { const p = await primary; if (p == null) throw new Error('NEXT_NOT_FOUND'); return [p, ...(await Promise.all(rest))]; },
   serverApiOrNull: async () => ({ id: 'c1', shortName: 'MAT', fullName: 'Matemática' }),
   serverApi: async (path: string) => {
     mocks.state.paths.push(path);
-    // Sin periodo cerrado ver como editor coincide con editar; `viewAsEditor` lo separa (curso de solo lectura).
+    // Without a closed term, viewing as editor matches editing; `viewAsEditor` separates them (read-only course).
     if (path.endsWith('/access')) return { canUpdate: mocks.state.canUpdate, canViewAsEditor: mocks.state.viewAsEditor ?? mocks.state.canUpdate };
     if (path === '/api/tenant/designer/availability') {
       if (mocks.state.designer === 'fail') throw new Error('availability down');
@@ -51,7 +51,7 @@ describe('/courses/[id]/units/[sectionId]', () => {
   beforeEach(() => {
     Object.assign(mocks.state, { designer: { enabled: false }, canUpdate: false, viewAsEditor: null, roles: ['student'], paths: [], material: units });
     mocks.requireSession.mockReset();
-    // Como el helper real: `load` corre con el token y su resultado llega en `data`.
+    // Like the real helper: `load` runs with the token and its result arrives in `data`.
     mocks.requireSession.mockImplementation(async (_path: string, load: (t: string) => Promise<unknown>) => ({ me: { id: 'u1' }, access: 'tok', data: await load('tok') }));
   });
 

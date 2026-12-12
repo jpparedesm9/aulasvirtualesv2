@@ -34,7 +34,7 @@ function serverFails() {
 
 const onProposed = vi.fn();
 const step = (d: DesignDraft = draft(), extra: { onDirtyChange?: (dirty: boolean) => void } = {}) =>
-  render(<DescribeStep sectionId="s2" draft={d} courseHref="/courses/c1" onProposed={onProposed} {...extra} />);
+  render(<DescribeStep sectionId="s2" draft={d} onProposed={onProposed} {...extra} />);
 
 const objective = () => screen.getByRole('textbox', { name: 'Describe el objetivo de aprendizaje' });
 const blockToggle = (name: string) => screen.getByRole('button', { name });

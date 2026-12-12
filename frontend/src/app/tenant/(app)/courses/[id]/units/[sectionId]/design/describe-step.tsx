@@ -23,8 +23,6 @@ import { SourcesField } from './sources-field';
 export interface DescribeStepProps {
   sectionId: string;
   draft: DesignDraft;
-  /** Course page, where the step goes back to when the teacher leaves the designer. */
-  courseHref: string;
   /** Called once the teacher asks for a plan and the brief is saved. */
   onProposed: () => void;
   /** Told whenever the form starts or stops having changes the server does not have. */

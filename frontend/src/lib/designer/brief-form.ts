@@ -3,26 +3,8 @@ import { OBJECTIVE_MIN_FOR_PLAN, type DesignBrief } from './types';
 /**
  * File: designer/brief-form.ts
  *
- * Pure rules of the "Describe" form: word counting, pending-changes detection and the validation required to propose a plan.
+ * Pure rules of the "Describe" form: pending-changes detection and the validation required to propose a plan.
  */
-
-/**
- * Function: countWords
- *
- * Counts the words of a text, splitting on runs of whitespace.
- *
- * Parameters:
- *
- *    text - Any text.
- *
- * Returns:
- *
- *    The number of words; 0 for an empty or whitespace-only text.
- */
-export function countWords(text: string): number {
-  const trimmed = text.trim();
-  return trimmed === '' ? 0 : trimmed.split(/\s+/).length;
-}
 
 /**
  * Function: isBriefDirty

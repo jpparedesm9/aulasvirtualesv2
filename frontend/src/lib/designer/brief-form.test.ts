@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countWords, isBriefDirty, validateForPlan } from './brief-form';
+import { isBriefDirty, validateForPlan } from './brief-form';
 import type { DesignBrief } from './types';
 
 const brief = (over: Partial<DesignBrief> = {}): DesignBrief => ({
@@ -10,12 +10,6 @@ const brief = (over: Partial<DesignBrief> = {}): DesignBrief => ({
   tone: 'WARM',
   blocks: ['RESOURCES', 'ACTIVITIES', 'ASSESSMENT', 'PROJECT', 'LIVE'],
   ...over,
-});
-
-describe('countWords', () => {
-  it('counts an empty text as zero', () => expect(countWords('')).toBe(0));
-  it('counts a whitespace-only text as zero', () => expect(countWords('  \n\t ')).toBe(0));
-  it('splits on any run of whitespace', () => expect(countWords('a  b\nc')).toBe(3));
 });
 
 describe('isBriefDirty', () => {

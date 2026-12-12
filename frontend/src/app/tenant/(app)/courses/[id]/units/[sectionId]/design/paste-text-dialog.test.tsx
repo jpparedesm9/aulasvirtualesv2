@@ -29,7 +29,7 @@ function serverFails() {
 }
 
 const step = (extra: { onDirtyChange?: (dirty: boolean) => void } = {}) =>
-  render(<DescribeStep sectionId="s2" draft={draft()} courseHref="/courses/c1" onProposed={vi.fn()} {...extra} />);
+  render(<DescribeStep sectionId="s2" draft={draft()} onProposed={vi.fn()} {...extra} />);
 
 const pasteButton = () => screen.getByRole('button', { name: 'Pegar texto' });
 const openDialog = async () => {
@@ -65,7 +65,7 @@ describe('PasteTextDialog', () => {
     const four = [1, 2, 3, 4].map((n): DesignSource => ({ id: `src${n}`, kind: 'TEXT', title: `Fuente ${n}`, words: 3 }));
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       Response.json(draft([...four, { id: 'src5', kind: 'TEXT', title: 'Quinta', words: 2 }])));
-    render(<DescribeStep sectionId="s2" draft={draft(four)} courseHref="/courses/c1" onProposed={vi.fn()} />);
+    render(<DescribeStep sectionId="s2" draft={draft(four)} onProposed={vi.fn()} />);
     const dialog = await openDialog();
     await userEvent.type(titleInput(dialog), 'Quinta');
     await userEvent.type(bodyInput(dialog), 'Texto de la quinta');
@@ -152,6 +152,31 @@ describe('PasteTextDialog', () => {
     expect(titleInput(dialog)).toHaveValue('Guía');
     expect(bodyInput(dialog)).toHaveValue('Texto de la guía');
     expect(within(dialog).getByRole('button', { name: 'Agregar' })).toBeEnabled();
+  });
+
+  it('sixthSourceFromAnotherTabShowsTheLimitMessageAndRefreshesTheList', async () => {
+    const four = [1, 2, 3, 4].map((n): DesignSource => ({ id: `src${n}`, kind: 'TEXT', title: `Fuente ${n}`, words: 3 }));
+    const five = [...four, { id: 'src5', kind: 'TEXT', title: 'Desde otra pestaña', words: 2 } as DesignSource];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), method: init?.method ?? 'GET', body: undefined });
+      if (init?.method === 'POST') {
+        return Response.json({ status: 422, code: 'VALIDATION', detail: 'Too many sources', field: 'sources' }, { status: 422, headers: { 'content-type': 'application/problem+json' } });
+      }
+      return Response.json(draft(five));
+    });
+    render(<DescribeStep sectionId="s2" draft={draft(four)} onProposed={vi.fn()} />);
+    const dialog = await openDialog();
+    await userEvent.type(titleInput(dialog), 'Sexta');
+    await userEvent.type(bodyInput(dialog), 'Texto de la sexta');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Agregar' }));
+
+    expect(await within(dialog).findByText('Ya agregaste las 5 fuentes permitidas.')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Too many sources')).toBeNull();
+    await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.url === '/bff/tenant/sections/s2/design')).toBe(true));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('list', { name: 'Fuentes agregadas' })).toHaveTextContent('Desde otra pestaña');
   });
 
   it('typingInTheBriefIsNotLostWhenASourceIsAdded', async () => {
