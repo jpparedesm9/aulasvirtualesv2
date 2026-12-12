@@ -10,6 +10,7 @@ import { DURATION_WEEKS, LANGUAGES, LEVEL_MAX, OBJECTIVE_MAX, TONES, type Design
 import { BLOCKS, BLOCK_META } from '@/lib/material/blocks';
 import { materialErrorMessage } from '@/lib/material/errors';
 import { cn } from '@/lib/utils/cn';
+import { SourcesField } from './sources-field';
 
 /**
  * File: describe-step.tsx
@@ -138,7 +139,7 @@ export function DescribeStep({ sectionId, draft, onProposed, onDirtyChange }: De
           <Textarea ref={objectiveRef} id={ids.objective} rows={5} maxLength={OBJECTIVE_MAX} placeholder={t('objectivePlaceholder')}
             value={form.objective} onChange={(e) => update({ objective: e.target.value })} />
         </Field>
-        {/* The sources row (pasted texts) goes here, inside the objective box. */}
+        <SourcesField sectionId={sectionId} draft={draft} />
       </div>
 
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">

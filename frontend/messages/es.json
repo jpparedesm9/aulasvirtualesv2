@@ -6565,6 +6565,24 @@
         "confirm": "Salir",
         "cancel": "Seguir editando"
       }
+    },
+    "sources": {
+      "list": "Fuentes agregadas",
+      "paste": "Pegar texto",
+      "dialogTitle": "Pegar texto",
+      "dialogBody": "Pega un texto que el diseñador deba tener en cuenta, por ejemplo unos apuntes o una lectura.",
+      "titleLabel": "Título",
+      "bodyLabel": "Texto",
+      "bodyCount": "{count}/{max}",
+      "add": "Agregar",
+      "chip": "{title} · {words, plural, one {# palabra} other {# palabras}}",
+      "remove": "Quitar «{title}»",
+      "removeConfirm": "¿Quitar «{title}»?",
+      "removeConfirmBody": "El diseñador dejará de usar este texto.",
+      "confirmRemove": "Quitar",
+      "limit": "Ya agregaste las 5 fuentes permitidas.",
+      "titleRequired": "Escribe un título para la fuente.",
+      "bodyRequired": "Pega el texto de la fuente."
     }
   }
 }

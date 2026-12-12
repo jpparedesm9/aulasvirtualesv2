@@ -6565,6 +6565,24 @@
         "confirm": "Leave",
         "cancel": "Keep editing"
       }
+    },
+    "sources": {
+      "list": "Added sources",
+      "paste": "Paste text",
+      "dialogTitle": "Paste text",
+      "dialogBody": "Paste a text the designer should take into account, such as your notes or a reading.",
+      "titleLabel": "Title",
+      "bodyLabel": "Text",
+      "bodyCount": "{count}/{max}",
+      "add": "Add",
+      "chip": "{title} · {words, plural, one {# word} other {# words}}",
+      "remove": "Remove “{title}”",
+      "removeConfirm": "Remove “{title}”?",
+      "removeConfirmBody": "The designer will no longer use this text.",
+      "confirmRemove": "Remove",
+      "limit": "You have already added the 5 sources allowed.",
+      "titleRequired": "Write a title for the source.",
+      "bodyRequired": "Paste the text of the source."
     }
   }
 }
